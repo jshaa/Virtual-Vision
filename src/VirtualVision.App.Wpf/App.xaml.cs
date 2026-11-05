@@ -1,35 +1,72 @@
 using System.Windows;
 using System.Windows.Threading;
+using Serilog.Core;
 using VirtualVision.Application.Running;
 using VirtualVision.Bridge.Grpc;
+using VirtualVision.Infrastructure.Hosting;
+using VirtualVision.Infrastructure.Licensing;
 using VirtualVision.Infrastructure.Plugins;
 using VirtualVision.Services;
 using VirtualVision.ViewModels;
 
 namespace VirtualVision;
 
-/// <summary>Application entry point: wires the object graph and turns unexpected errors into visible messages.</summary>
+/// <summary>Application entry point: wires the object graph and turns unexpected errors into crash reports and visible messages.</summary>
 public partial class App : System.Windows.Application
 {
-    private const int DefaultBridgePort = 50051;
+    private AppPaths _paths = null!;
+    private Logger _log = null!;
 
     /// <inheritdoc />
     protected override void OnStartup(StartupEventArgs e)
     {
         ArgumentNullException.ThrowIfNull(e);
         base.OnStartup(e);
-        DispatcherUnhandledException += OnDispatcherUnhandledException;
-        TaskScheduler.UnobservedTaskException += (_, args) => args.SetObserved();
 
-        var plugins = new PluginLoader().LoadAll(System.IO.Path.Combine(AppContext.BaseDirectory, "plugins"));
-        var registry = new DriverRegistry(plugins.Plugins.Select(p => p.Driver));
+        _paths = AppPaths.Default();
+        _log = AppLogging.Create(_paths.LogDirectory);
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException += OnFatalException;
+        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+
+        var settings = AppSettings.Load(_paths.SettingsFile, out var settingsProblem);
+        if (settingsProblem is not null)
+        {
+            _log.Warning("Settings file problem, using defaults: {Problem}", settingsProblem);
+        }
+
+        var license = new SignedLicenseService(_paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow);
+        _log.Information("Started {Version}. License: {License}", typeof(App).Assembly.GetName().Version, license.Current.Message);
+
+        var loader = new PluginLoader(SignedLicenseService.PluginPolicy(license));
+        var bundled = loader.LoadAll(Path.Combine(AppContext.BaseDirectory, "plugins"));
+        var machineWide = loader.LoadAll(_paths.MachinePluginDirectory);
+        var plugins = bundled.Plugins.Concat(machineWide.Plugins).ToList();
+        var failures = bundled.Failures.Concat(machineWide.Failures).ToList();
+        foreach (var failure in failures)
+        {
+            _log.Warning("Plugin not loaded: {Directory}: {Reason}", failure.Directory, failure.Reason);
+        }
+
+        var registry = new DriverRegistry(plugins.Select(p => p.Driver));
         var controller = new RunController(registry, async session =>
         {
-            var bridge = await GrpcBridgeHost.StartAsync(session, DefaultBridgePort);
+            var bridge = await GrpcBridgeHost.StartAsync(session, settings.BridgePort);
             return (bridge, bridge.Address);
         });
 
-        var shell = new ShellViewModel(registry, controller, new WpfUserDialogs(), plugins.Failures);
+        var shell = new ShellViewModel(registry, controller, new WpfUserDialogs(), failures, license.Current.DisplayText);
+        if (license.Current.Status is LicenseStatus.Expired or LicenseStatus.Invalid)
+        {
+            shell.StatusText = license.Current.Message;
+        }
+
+        shell.ProjectOpened += path =>
+        {
+            settings.AddRecent(path);
+            SaveSettings(settings);
+        };
+
         if (e.Args.Length > 0)
         {
             shell.OpenProjectFile(e.Args[0]);
@@ -43,9 +80,47 @@ public partial class App : System.Windows.Application
         new MainWindow(shell).Show();
     }
 
+    /// <inheritdoc />
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _log?.Information("Exited.");
+        _log?.Dispose();
+        base.OnExit(e);
+    }
+
+    private void SaveSettings(AppSettings settings)
+    {
+        try
+        {
+            settings.Save(_paths.SettingsFile);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Warning("Could not save settings: {Problem}", ex.Message);
+        }
+    }
+
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        MessageBox.Show("예기치 않은 오류가 발생했습니다.\n\n" + e.Exception.Message, "VirtualVision", MessageBoxButton.OK, MessageBoxImage.Error);
+        var report = AppLogging.WriteCrashReport(_paths.CrashDirectory, "UI thread", e.Exception);
+        _log.Error(e.Exception, "Unhandled UI exception. Report: {Report}", report);
+        MessageBox.Show($"예기치 않은 오류가 발생했습니다.\n\n{e.Exception.Message}\n\n오류 보고서: {report}", "VirtualVision", MessageBoxButton.OK, MessageBoxImage.Error);
         e.Handled = true;
+    }
+
+    private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
+    {
+        _log.Error(e.Exception, "Unobserved task exception.");
+        e.SetObserved();
+    }
+
+    private void OnFatalException(object sender, UnhandledExceptionEventArgs e)
+    {
+        if (e.ExceptionObject is Exception exception)
+        {
+            var report = AppLogging.WriteCrashReport(_paths.CrashDirectory, "background thread", exception);
+            _log.Fatal(exception, "Fatal exception. Report: {Report}", report);
+            _log.Dispose();
+        }
     }
 }

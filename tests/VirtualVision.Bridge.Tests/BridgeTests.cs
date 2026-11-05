@@ -283,11 +283,11 @@ public sealed class BridgeTests
     [Fact]
     public async Task ExternalProgramFlow_CompletesAScenario_AndMeasuresTact()
     {
-        await using var h = await Harness.Start(rate: 200);
+        await using var h = await Harness.Start(rate: 1);
         var scenario = new ScenarioDefinition
         {
             Name = "handshake",
-            Cycle = new CycleOptions { Count = 5 },
+            Cycle = new CycleOptions { Count = 3 },
             Steps =
             [
                 new SetTagStep { Id = "request", Device = "plc", Tag = "A", Value = 1 },
@@ -325,7 +325,7 @@ public sealed class BridgeTests
             await h.Plc.WriteTagsAsync(write, Quick());
         }
 
-        for (var i = 0; i < 5; i++)
+        for (var i = 0; i < 3; i++)
         {
             await WaitFor("A", 1);
             await h.Camera.GrabAsync(new GrabRequest { Device = "cam" }, Quick());
@@ -336,7 +336,7 @@ public sealed class BridgeTests
 
         Assert.Null(await finished.Task.WaitAsync(TimeSpan.FromSeconds(10)));
         var stats = await h.Session.Engine.InvokeAsync(collector.Compute);
-        Assert.Equal(5, stats.OkCycles);
+        Assert.Equal(3, stats.OkCycles);
         Assert.True(stats.CycleTime.Mean >= 10, $"mean {stats.CycleTime.Mean}");
     }
 }

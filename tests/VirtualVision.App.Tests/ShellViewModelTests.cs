@@ -318,9 +318,10 @@ public sealed class ShellViewModelTests
             await trigger.ExecuteCommand.ExecuteAsync(null);
             Assert.Equal("트리거됨", trigger.Result);
 
-            await TickUntil(shell, () => shell.Devices[0].Values.Any(v => v.Name == "프레임" && v.Value == "1"));
+            await TickUntil(shell, () =>
+                shell.Devices[0].Values.Any(v => v.Name == "프레임" && v.Value == "1")
+                && shell.Logs.Any(l => l.Kind == "camera.frame"));
             Assert.Equal(DeviceHealth.Running, shell.Devices[0].Health);
-            Assert.Contains(shell.Logs, l => l.Kind == "camera.frame");
         }
     }
 

@@ -5,6 +5,7 @@ using VirtualVision.Application.Running;
 using VirtualVision.Application.Scenarios;
 using VirtualVision.Bridge.Grpc;
 using VirtualVision.Engine;
+using VirtualVision.Infrastructure.Licensing;
 using VirtualVision.Infrastructure.Plugins;
 
 namespace VirtualVision.Cli;
@@ -21,6 +22,9 @@ public static class Program
                                      [--cycles N] [--seed N] [--report 출력경로]
           vv plugins
           vv import <config.json> <출력폴더>
+          vv license id
+          vv license keygen <개인키.pem> <공개키.pem>
+          vv license sign <개인키.pem> <출력.vvlic> <사용자> <에디션> [--machine ID] [--expires yyyy-MM-dd] [--feature 이름]...
         """;
 
     /// <summary>Runs the command line.</summary>
@@ -70,6 +74,8 @@ public static class Program
                 return ListPlugins();
             case "import" when options.Positional.Count == 2:
                 return Import(options);
+            case "license" when options.Positional.Count >= 1:
+                return LicenseCommand(options);
             default:
                 return Fail(Usage);
         }
@@ -77,7 +83,9 @@ public static class Program
 
     private static PluginLoadResult LoadPlugins()
     {
-        var result = new PluginLoader().LoadAll(Path.Combine(AppContext.BaseDirectory, "plugins"));
+        var paths = VirtualVision.Infrastructure.Hosting.AppPaths.Default();
+        var license = new SignedLicenseService(paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow);
+        var result = new PluginLoader(SignedLicenseService.PluginPolicy(license)).LoadAll(Path.Combine(AppContext.BaseDirectory, "plugins"));
         foreach (var failure in result.Failures)
         {
             Console.Error.WriteLine($"경고: 플러그인을 불러오지 못했습니다 ({failure.Directory}): {failure.Reason}");
@@ -246,6 +254,44 @@ public static class Program
         return plugins.Failures.Count > 0 ? 1 : 0;
     }
 
+    /// <summary>Vendor tooling. The private key must stay outside the repository and off customer machines.</summary>
+    private static int LicenseCommand(Options options)
+    {
+        switch (options.Positional[0])
+        {
+            case "id":
+                Console.WriteLine(MachineIdentity.Current());
+                return 0;
+            case "keygen" when options.Positional.Count == 3:
+                if (File.Exists(options.Positional[1]))
+                {
+                    return Fail("개인키 파일이 이미 있습니다. 덮어쓰면 발급된 라이선스가 모두 무효가 되므로 중단합니다.");
+                }
+
+                var (privateKey, publicKey) = SignedLicenseService.GenerateKeyPair();
+                File.WriteAllText(options.Positional[1], privateKey);
+                File.WriteAllText(options.Positional[2], publicKey);
+                Console.WriteLine("키를 생성했습니다. 공개키를 ProductLicenseKey.PublicKeyPem에 넣고, 개인키는 저장소 밖에 안전하게 보관하세요.");
+                return 0;
+            case "sign" when options.Positional.Count == 5:
+                var payload = new LicensePayload
+                {
+                    Licensee = options.Positional[3],
+                    Edition = options.Positional[4],
+                    Features = options.Features,
+                    MachineId = options.Machine,
+                    ExpiresUtc = options.Expires is { } expires
+                        ? DateTimeOffset.ParseExact(expires, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal)
+                        : null,
+                };
+                File.WriteAllText(options.Positional[2], SignedLicenseService.Issue(payload, File.ReadAllText(options.Positional[1])));
+                Console.WriteLine($"발급: {options.Positional[2]}");
+                return 0;
+            default:
+                return Fail(Usage);
+        }
+    }
+
     private static int Import(Options options)
     {
         var (project, scenario) = LegacyConfigImporter.Import(options.Positional[0]);
@@ -277,6 +323,12 @@ public static class Program
         public int? Port { get; private set; }
 
         public double? Rate { get; private set; }
+
+        public string? Machine { get; private set; }
+
+        public string? Expires { get; private set; }
+
+        public List<string> Features { get; } = [];
 
         public double? MaxFailureRate { get; private set; }
 
@@ -312,6 +364,15 @@ public static class Program
                         break;
                     case "--rate":
                         options.Rate = double.Parse(Value(), CultureInfo.InvariantCulture);
+                        break;
+                    case "--machine":
+                        options.Machine = Value();
+                        break;
+                    case "--expires":
+                        options.Expires = Value();
+                        break;
+                    case "--feature":
+                        options.Features.Add(Value());
                         break;
                     case "--max-failure-rate":
                         options.MaxFailureRate = double.Parse(Value(), CultureInfo.InvariantCulture);

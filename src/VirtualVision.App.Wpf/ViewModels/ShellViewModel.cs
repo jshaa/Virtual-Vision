@@ -208,6 +208,9 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Raised when the device list is replaced, so views can frame the new layout.</summary>
     public event Action? ProjectReplaced;
 
+    /// <summary>Raised with the file path when a project file is opened or saved, for the recent projects list.</summary>
+    public event Action<string>? ProjectOpened;
+
     /// <summary>The placed devices.</summary>
     public ObservableCollection<DeviceItemViewModel> Devices { get; } = [];
 
@@ -449,6 +452,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         {
             var project = ProjectStore.Load(path);
             ReplaceProject(new ProjectEditor(project, path));
+            ProjectOpened?.Invoke(path);
             return true;
         }
         catch (Exception ex) when (ex is DefinitionException or IOException or UnauthorizedAccessException)
@@ -718,6 +722,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         {
             ProjectStore.Save(path, _editor.Project);
             _editor.MarkSaved(path);
+            ProjectOpened?.Invoke(path);
             StatusText = "저장됨: " + path;
             return true;
         }

@@ -3,6 +3,10 @@
     <Description>Plugin loading, settings, logging and licensing.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Serilog" />
+    <PackageReference Include="Serilog.Sinks.File" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\VirtualVision.Abstractions\VirtualVision.Abstractions.csproj" />
   </ItemGroup>
 </Project>
