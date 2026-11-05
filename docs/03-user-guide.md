@@ -33,7 +33,37 @@ dotnet build VirtualVision.sln
 
 외곽이 겹치면 해당 디바이스에 빨간 점선이 표시되고 캔버스 아래에 경고가 나타납니다. 경고일 뿐 실행을 막지는 않습니다.
 
-**3D 모델**: 속성 패널에서 STL, OBJ 등을 불러옵니다. **파일 단위(mm, cm, m, inch)를 꼭 지정하세요.** 크기를 자동으로 맞추지 않습니다. 모델이 이상하게 크거나 작다면 단위가 틀린 것입니다. STEP, IGES는 CAD 프로그램에서 STL로 내보낸 뒤 불러옵니다.
+### CAD로 장비 배치
+
+왼쪽 위 **CAD 불러오기...**로 장비를 실제 크기로 배치합니다. 이미 배치한 장비의 형상을 바꾸려면 속성 패널의 **CAD 변경**을 씁니다.
+
+| 형식 | 단위 | 비고 |
+|---|---|---|
+| STEP (`.step`, `.stp`), IGES | 파일에 선언된 단위를 mm로 자동 변환 | CAD 변환기 필요 (아래 참고). 조립품의 위치 관계 유지 |
+| STL, OBJ | **파일에 단위 정보가 없음.** 직접 지정 | |
+| SolidWorks (`.SLDPRT`, `.SLDASM`) | **직접 읽을 수 없음** | SolidWorks에서 STEP으로 내보낸 뒤 불러오기 |
+
+불러오기 화면에서 다음을 정합니다.
+
+1. **단위**: 도면 단위를 고릅니다(mm, cm, inch, ft, m). 같은 1 m 장비는 어떤 단위의 도면이든 같은 크기로 놓입니다.
+2. **위쪽 방향**: 파일의 어느 축이 위인지 고릅니다. SolidWorks는 기본이 +Y라 그대로 두면 장비가 눕습니다. 오른쪽 미리보기에서 바르게 섰는지 확인하세요.
+3. **실측값으로 보정**: 단위를 모르면 아는 치수 하나만 입력합니다. 예를 들어 높이 1900 mm를 입력하면 전체 크기가 그에 맞춰집니다.
+
+실제 크기는 mm, cm, m로 동시에 표시되고, 격자 한 칸의 실제 길이도 함께 나옵니다. 값이 비정상적이면(가장 긴 변이 5 mm 미만이거나 50 m 초과) 경고합니다. **크기를 자동으로 맞추지는 않습니다.** 모델이 이상하게 크거나 작다면 단위가 틀린 것입니다.
+
+배치 후 크기를 바꾸려면 속성 패널의 **단위·방향**을 누릅니다. 2D 캔버스, 겹침 검사, 3D 뷰가 모두 이 크기를 사용합니다. CAD 파일이 사라져도 프로젝트에 저장된 크기로 배치는 유지되고, 3D에는 같은 크기의 상자가 표시됩니다. 프로젝트와 CAD 파일이 같은 드라이브에 있으면 상대 경로로 저장되어 폴더째 옮겨도 연결이 유지됩니다.
+
+**CAD 변환기 설치 (STEP, IGES용, 최초 1회, Python 3.10 이상 필요):**
+
+```bash
+vv cad setup
+```
+
+화면 없이 치수만 확인할 수도 있습니다.
+
+```bash
+vv cad inspect "D:/[virtual]/etc/작업테이블.STL" --up plusY
+```
 
 ### 수동 모드
 
@@ -72,6 +102,7 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 | `vv serve` | 실시간(또는 `--mode lockstep`)으로 대기. 외부 프로그램 연동 |
 | `vv plugins` | 불러온 플러그인 목록 |
 | `vv import` | 이전 버전 `config.json`을 프로젝트와 시나리오로 변환 |
+| `vv cad` | CAD 변환기 설치, 파일 치수 확인 |
 | `vv license` | 장비 ID 확인, 키 생성, 라이선스 발급 |
 
 종료 코드: 0 성공, 1 실행/판정 실패, 2 입력 오류. CI에서 그대로 쓸 수 있습니다.
@@ -129,6 +160,8 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 | PLC | `modbus-exception` | 예외 코드 |
 | PLC | `modbus-no-response`, `modbus-disconnect` | |
 | PLC | `stuck-tag` | text: 태그 이름 |
+| Mitsubishi PLC | `mc-delay`, `mc-error` | 추가 지연(ms), 종단 코드 |
+| Mitsubishi PLC | `mc-no-response`, `mc-disconnect`, `stuck-tag` | |
 | Camera | `drop-frame`, `wrong-result`, `reject-trigger` | |
 | Camera | `frame-delay` | 추가 지연(ms) |
 | Motion | `servo-alarm`, `following-error`, `limit-trip` | 이동 중 발생 지점 (0~1) |
@@ -150,7 +183,7 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe serve samples/line-a/line-a.vvpro
 
 ### 방법 A: 프로토콜 그대로 (코드 수정 없음)
 
-실제 PLC에 접속하던 프로그램은 **IP와 포트만 바꾸면** 됩니다. 샘플 프로젝트 주소는 Modbus TCP `127.0.0.1:1502`, 텍스트 TCP `127.0.0.1:30000`입니다.
+실제 PLC에 접속하던 프로그램은 **IP와 포트만 바꾸면** 됩니다. 샘플 프로젝트 주소는 Modbus TCP `127.0.0.1:1502`, 텍스트 TCP `127.0.0.1:30000`입니다. Mitsubishi MC 프로토콜(SLMP)은 팔레트의 **PLC (Mitsubishi MELSEC)**를 쓰며 기본 포트는 `5000`입니다. MX Component로 접속하는 프로그램은 아직 연결되지 않습니다. 벤더별 현황은 [벤더 연결 방안](06-vendor-connection.md)을 참고하세요.
 
 [sdk/cpp/modbus_client.cpp](../sdk/cpp/modbus_client.cpp)는 라이브러리 없이 Winsock만 쓰는 C++ 예제입니다. Visual Studio 개발자 프롬프트에서 빌드합니다.
 
@@ -201,6 +234,7 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe import path/to/config.json import
 | 프로젝트, 시나리오 | 사용자가 지정 (`.vvproj`, `.json`) |
 | 로그 | `%AppData%\VirtualVision\logs` (14일 보관) |
 | 크래시 리포트 | `%AppData%\VirtualVision\crash` |
+| CAD 변환기, 변환 캐시 | `%AppData%\VirtualVision\cad-python`, `cad-cache` |
 | 설정 | `%AppData%\VirtualVision\settings.json` (`bridgePort` 등) |
 | 라이선스 | `%ProgramData%\VirtualVision\license.vvlic` |
 | 추가 플러그인 | `%ProgramData%\VirtualVision\plugins` |

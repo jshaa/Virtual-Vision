@@ -4,7 +4,7 @@
 
 - **실제 프로그램을 그대로 연결**: Modbus TCP, 텍스트 TCP로 접속하거나 gRPC(C#, C++, Python)를 사용합니다.
 - **반복 가능한 실행**: 같은 시드면 트레이스 해시까지 동일합니다. 라인 28시간 분량을 2초 안에 돌릴 수 있습니다.
-- **실제 치수 기반 배치**: 2D 편집기와 3D 뷰가 mm 단위의 같은 모델을 공유합니다.
+- **실제 치수 기반 배치**: CAD 파일의 단위가 무엇이든 실측 크기로 놓입니다 (1000 mm = 100 cm = 1 m). 2D 편집기와 3D 뷰가 같은 모델을 공유합니다.
 
 ## 빠른 시작
 
@@ -43,11 +43,12 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe run samples/line-a/line-a.vvproj 
 | `src/VirtualVision.Bridge.Grpc` | 외부 프로그램용 gRPC API |
 | `src/VirtualVision.App.Wpf` | 화면 |
 | `src/VirtualVision.Cli` | 무인 실행 도구 `vv` |
-| `plugins/` | PLC(Modbus), Motion, Camera, IO, 텍스트 TCP 드라이버 |
+| `plugins/` | PLC(Modbus, Mitsubishi MC), Motion, Camera, IO, 일반 장비, 텍스트 TCP 드라이버 |
 | `sdk/` | proto와 C#, Python, C++ 샘플 |
 | `samples/` | 샘플 프로젝트와 시나리오 |
 | `tests/` | 테스트 프로젝트 |
 | `tools/smoke` | 실제 앱을 조작하는 UI 스모크 테스트 |
+| `tools/cad` | STEP, IGES 변환기 |
 
 ## 문서
 
@@ -58,3 +59,4 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe run samples/line-a/line-a.vvproj 
 | [03-user-guide.md](docs/03-user-guide.md) | 실행 방법, 시나리오 작성, 외부 프로그램 연동 |
 | [04-driver-guide.md](docs/04-driver-guide.md) | 드라이버 플러그인과 실기 어댑터 개발 |
 | [05-status.md](docs/05-status.md) | 구현 현황, 미구현 항목, 알려진 한계 |
+| [06-vendor-connection.md](docs/06-vendor-connection.md) | Basler, DALSA, Mitsubishi, Contec 무수정 연결 방안 |
