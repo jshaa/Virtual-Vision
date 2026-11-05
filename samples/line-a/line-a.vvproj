@@ -1,0 +1,66 @@
+{
+  // Sample line: part arrives on a sensor, the camera inspects it, the gantry moves it, the PLC counts it.
+  "schema": "vv.project/1",
+  "name": "샘플 라인 A",
+  "units": "mm",
+  "seed": 42,
+  "devices": [
+    {
+      "id": "plc1",
+      "type": "plc.modbus",
+      "displayName": "라인 PLC",
+      "pose": { "x": 200, "y": 1500 },
+      "settings": {
+        "responseDelayMs": 2,
+        "tags": [
+          { "name": "Part.Present", "address": "coil:0", "type": "bool" },
+          { "name": "Vision.Trigger", "address": "coil:1", "type": "bool" },
+          { "name": "Vision.Done", "address": "coil:2", "type": "bool" },
+          { "name": "Vision.Result", "address": "holding:0", "type": "int16" },
+          { "name": "Line.Count", "address": "holding:10", "type": "int32" }
+        ]
+      },
+      "faces": [ { "protocol": "modbus-tcp", "settings": { "host": "127.0.0.1", "port": 1502 } } ]
+    },
+    {
+      "id": "cam1",
+      "type": "camera.virtual",
+      "displayName": "검사 카메라",
+      "pose": { "x": 1000, "y": 500, "z": 900 },
+      "settings": { "exposureMs": 8, "processingMs": 60, "jitterMs": 5, "width": 640, "height": 480, "ngRate": 0.0 }
+    },
+    {
+      "id": "gantry",
+      "type": "motion.virtual",
+      "displayName": "갠트리",
+      "pose": { "x": 1800, "y": 500 },
+      "settings": {
+        "settleMs": 10,
+        "axes": [
+          { "name": "X", "minMm": 0, "maxMm": 1500, "homeMm": 0, "homeVelocityMmPerS": 300, "homeAccelerationMmPerS2": 2000 },
+          { "name": "Z", "minMm": 0, "maxMm": 300, "homeMm": 0, "homeVelocityMmPerS": 100, "homeAccelerationMmPerS2": 1000 }
+        ]
+      }
+    },
+    {
+      "id": "io1",
+      "type": "io.virtual",
+      "displayName": "그리퍼 IO",
+      "pose": { "x": 200, "y": 500 },
+      "settings": { "inputs": 8, "outputs": 8 }
+    },
+    {
+      "id": "robot",
+      "type": "tcp.text",
+      "displayName": "로봇 제어기",
+      "pose": { "x": 2600, "y": 500 },
+      "settings": {
+        "macros": [
+          { "name": "피킹 준비", "payload": "PICKING_READY" },
+          { "name": "배치 완료", "payload": "PLACE_DONE" }
+        ]
+      },
+      "faces": [ { "protocol": "text-tcp", "settings": { "mode": "server", "host": "127.0.0.1", "port": 30000 } } ]
+    }
+  ]
+}

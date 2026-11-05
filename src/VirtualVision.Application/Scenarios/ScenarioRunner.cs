@@ -1,0 +1,814 @@
+using System.Globalization;
+using VirtualVision.Abstractions;
+using VirtualVision.Engine;
+
+namespace VirtualVision.Application.Scenarios;
+
+/// <summary>How a cycle ended.</summary>
+public enum CycleStatus
+{
+    /// <summary>Every step succeeded.</summary>
+    Ok,
+
+    /// <summary>A camera reported a result other than the expected one.</summary>
+    Ng,
+
+    /// <summary>A step or the cycle exceeded its time limit.</summary>
+    Timeout,
+
+    /// <summary>A step failed, such as a rejected move or a device alarm.</summary>
+    Failed,
+
+    /// <summary>The abort message arrived, or the run was aborted.</summary>
+    Aborted,
+}
+
+/// <summary>Timing of one step in one cycle.</summary>
+/// <param name="Id">The step's name.</param>
+/// <param name="DurationMs">How long it took, in simulation time.</param>
+public readonly record struct StepTiming(string Id, double DurationMs);
+
+/// <summary>The outcome of one cycle.</summary>
+/// <param name="Index">1-based cycle number.</param>
+/// <param name="Status">How it ended.</param>
+/// <param name="DurationMs">Cycle time in simulation time, excluding the wait for the cycle's start trigger.</param>
+/// <param name="StartTime">When the cycle clock started.</param>
+/// <param name="FailedStep">The step that failed, if any.</param>
+/// <param name="Failure">Why it failed, if it did.</param>
+/// <param name="Steps">Timing of the completed steps.</param>
+public sealed record CycleResult(int Index, CycleStatus Status, double DurationMs, SimTime StartTime, string? FailedStep, string? Failure, IReadOnlyList<StepTiming> Steps);
+
+/// <summary>
+/// Executes a scenario on the engine thread as a state machine with no async/await, so its ordering is fully determined
+/// by the event queue. Every wait goes through a run object that is cancelled when its cycle ends, which is what stops a
+/// callback from an aborted cycle ever touching the next one.
+/// </summary>
+public sealed class ScenarioRunner
+{
+    /// <summary>The trace source of scenario events.</summary>
+    public const string TraceSource = "scenario";
+
+    private readonly SimulationEngine _engine;
+    private readonly DeviceHost _host;
+    private readonly ScenarioDefinition _scenario;
+    private readonly int _cycleCount;
+    private readonly Dictionary<string, MessageInbox> _inboxes = new(StringComparer.Ordinal);
+    private readonly List<StepRun> _activeRuns = [];
+    private readonly Dictionary<string, int> _pendingSignals = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<Action>> _signalWaiters = new(StringComparer.Ordinal);
+    private readonly List<StepTiming> _stepTimings = [];
+
+    private int _cycleIndex;
+    private SimTime _cycleStart;
+    private ScheduleHandle _cycleTimeout;
+    private bool _inCycle;
+    private bool _stopping;
+    private string _currentActivity = "대기";
+
+    /// <summary>Creates a runner. Use <see cref="ScenarioValidator"/> first to report problems before anything moves.</summary>
+    /// <param name="engine">The engine the devices run on.</param>
+    /// <param name="host">The devices.</param>
+    /// <param name="scenario">The scenario.</param>
+    /// <param name="cycleCount">Overrides the scenario's cycle count.</param>
+    public ScenarioRunner(SimulationEngine engine, DeviceHost host, ScenarioDefinition scenario, int? cycleCount = null)
+    {
+        _engine = engine;
+        _host = host;
+        _scenario = scenario;
+        _cycleCount = cycleCount ?? scenario.Cycle.Count;
+    }
+
+    /// <summary>Raised on the engine thread after each cycle.</summary>
+    public event Action<CycleResult>? CycleCompleted;
+
+    /// <summary>Raised on the engine thread when the run has ended. The argument is the reason it stopped early, if any.</summary>
+    public event Action<string?>? Finished;
+
+    /// <summary>True once the run has ended.</summary>
+    public bool IsFinished { get; private set; }
+
+    /// <summary>Number of completed cycles.</summary>
+    public int CompletedCycles { get; private set; }
+
+    /// <summary>What the scenario is doing or waiting for, for display and for diagnosing a stall.</summary>
+    public string CurrentActivity => _currentActivity;
+
+    /// <summary>Begins the run. Call on the engine thread.</summary>
+    public void Start()
+    {
+        foreach (var device in _host.Devices)
+        {
+            if (device.GetCapability<IMessageChannel>() is { } channel)
+            {
+                var inbox = new MessageInbox();
+                _inboxes[device.Id] = inbox;
+                channel.MessageReceived += message => OnMessage(device.Id, inbox, message);
+            }
+        }
+
+        _engine.Publish(TraceSource, "run.start", _scenario.Name);
+        if (_scenario.Setup.Count > 0)
+        {
+            RunSequence(_scenario.Setup, setup: true, result =>
+            {
+                if (result.Status != CycleStatus.Ok)
+                {
+                    Finish("초기화 실패: " + result.Failure);
+                    return;
+                }
+
+                BeginNextCycle();
+            });
+        }
+        else
+        {
+            BeginNextCycle();
+        }
+    }
+
+    /// <summary>Delivers a signal from an external program to a waitSignal step. Call on the engine thread.</summary>
+    /// <param name="name">The signal name.</param>
+    public void Signal(string name)
+    {
+        _engine.Publish(TraceSource, "signal", name);
+        if (_signalWaiters.TryGetValue(name, out var waiters) && waiters.Count > 0)
+        {
+            var waiter = waiters[0];
+            waiters.RemoveAt(0);
+            waiter();
+            return;
+        }
+
+        _pendingSignals[name] = _pendingSignals.GetValueOrDefault(name) + 1;
+    }
+
+    /// <summary>Ends the run. A running cycle ends as aborted. Call on the engine thread.</summary>
+    /// <param name="reason">Why the run is ending.</param>
+    public void Abort(string reason)
+    {
+        if (IsFinished)
+        {
+            return;
+        }
+
+        _stopping = true;
+        if (_inCycle)
+        {
+            EndCycle(CycleStatus.Aborted, null, reason);
+        }
+        else
+        {
+            CancelActiveRuns();
+            Finish(reason);
+        }
+    }
+
+    private static string Format(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    private void Finish(string? reason)
+    {
+        if (IsFinished)
+        {
+            return;
+        }
+
+        IsFinished = true;
+        _currentActivity = "종료";
+        _engine.Publish(TraceSource, "run.end", reason ?? string.Empty);
+        Finished?.Invoke(reason);
+    }
+
+    private void OnMessage(string deviceId, MessageInbox inbox, string message)
+    {
+        if (_inCycle && _scenario.AbortOn is { } abort && abort.Device == deviceId && abort.EqualsText == message)
+        {
+            EndCycle(CycleStatus.Aborted, null, "중단 메시지 수신: " + message);
+            return;
+        }
+
+        inbox.Add(message);
+    }
+
+    private void BeginNextCycle()
+    {
+        if (_stopping || _cycleIndex >= _cycleCount)
+        {
+            Finish(null);
+            return;
+        }
+
+        _cycleIndex++;
+        _stepTimings.Clear();
+        _inCycle = true;
+        _cycleStart = _engine.Now;
+        _engine.Publish(TraceSource, "cycle.begin", _cycleIndex.ToString(CultureInfo.InvariantCulture));
+        if (!StartsWithTrigger())
+        {
+            ArmCycleTimeout();
+        }
+
+        RunSequence(_scenario.Steps, setup: false, result => EndCycle(result.Status, result.FailedStep, result.Failure));
+    }
+
+    private bool StartsWithTrigger() => _scenario.Steps.Exists(s => s.StartsCycle);
+
+    private void ArmCycleTimeout()
+    {
+        _cycleTimeout = _engine.Schedule(SimDuration.FromMilliseconds(_scenario.Cycle.TimeoutMs), () =>
+            EndCycle(CycleStatus.Timeout, _currentActivity, $"사이클 제한 시간 {Format(_scenario.Cycle.TimeoutMs)}ms 초과"));
+    }
+
+    private void EndCycle(CycleStatus status, string? failedStep, string? failure)
+    {
+        if (!_inCycle)
+        {
+            return;
+        }
+
+        _inCycle = false;
+        _engine.Cancel(_cycleTimeout);
+        CancelActiveRuns();
+
+        var duration = (_engine.Now - _cycleStart).TotalMilliseconds;
+        var result = new CycleResult(_cycleIndex, status, duration, _cycleStart, failedStep, failure, [.. _stepTimings]);
+        CompletedCycles++;
+        var severity = status == CycleStatus.Ok ? SimEventSeverity.Info : SimEventSeverity.Warning;
+        _engine.Publish(TraceSource, "cycle.end", $"{_cycleIndex} {status} {Format(duration)}ms {failedStep} {failure}".TrimEnd(), severity);
+        CycleCompleted?.Invoke(result);
+
+        if (status != CycleStatus.Ok)
+        {
+            RecoverAfterFailure();
+            if (string.Equals(_scenario.Cycle.OnFailure, "stop", StringComparison.OrdinalIgnoreCase))
+            {
+                _stopping = true;
+            }
+        }
+
+        if (_stopping)
+        {
+            Finish(status == CycleStatus.Ok ? null : "실패로 중단: " + failure);
+            return;
+        }
+
+        // Always continue from the queue rather than recursing, so very long runs cannot exhaust the stack.
+        _engine.Schedule(SimDuration.FromMilliseconds(_scenario.Cycle.IntervalMs), BeginNextCycle);
+    }
+
+    private void RecoverAfterFailure()
+    {
+        foreach (var inbox in _inboxes.Values)
+        {
+            inbox.Clear();
+        }
+
+        _pendingSignals.Clear();
+        foreach (var device in _host.Devices)
+        {
+            if (device.Health is DeviceHealth.Alarm or DeviceHealth.Faulted)
+            {
+                device.Reset();
+            }
+        }
+    }
+
+    private void CancelActiveRuns()
+    {
+        var runs = _activeRuns.ToArray();
+        _activeRuns.Clear();
+        foreach (var run in runs)
+        {
+            run.Cancel();
+        }
+    }
+
+    private void RunSequence(IReadOnlyList<ScenarioStep> steps, bool setup, Action<SequenceResult> done) => RunStepAt(steps, 0, setup, topLevel: true, unlimited: false, done);
+
+    private void RunStepAt(IReadOnlyList<ScenarioStep> steps, int index, bool setup, bool topLevel, bool unlimited, Action<SequenceResult> done)
+    {
+        if (index >= steps.Count)
+        {
+            done(new SequenceResult(CycleStatus.Ok, null, null));
+            return;
+        }
+
+        var step = steps[index];
+        var name = step.Id ?? $"{index + 1}:{step.GetType().Name.Replace("Step", string.Empty, StringComparison.Ordinal)}";
+        var started = _engine.Now;
+        _currentActivity = name;
+
+        // A cycle's start trigger may wait indefinitely, and so may everything nested inside it.
+        var waitsFreely = unlimited || step.StartsCycle;
+        var limit = waitsFreely ? null : step.TimeoutMs ?? (double?)_scenario.Cycle.StepTimeoutMs;
+        StartStep(step, name, limit, waitsFreely, outcome =>
+        {
+            if (outcome.Status != CycleStatus.Ok)
+            {
+                done(new SequenceResult(outcome.Status, name, outcome.Failure));
+                return;
+            }
+
+            if (topLevel && !setup)
+            {
+                if (step.StartsCycle)
+                {
+                    // The cycle clock starts here, so idle time waiting for a part does not count as cycle time.
+                    _cycleStart = _engine.Now;
+                    ArmCycleTimeout();
+                }
+                else
+                {
+                    _stepTimings.Add(new StepTiming(name, (_engine.Now - started).TotalMilliseconds));
+                }
+            }
+
+            RunStepAt(steps, index + 1, setup, topLevel, unlimited, done);
+        });
+    }
+
+    private void StartStep(ScenarioStep step, string name, double? limitMs, bool unlimited, Action<StepOutcome> done)
+    {
+        var run = new StepRun(this, done);
+        _activeRuns.Add(run);
+        Execute(step, run, unlimited);
+
+        // Armed after the work started, so a step finishing exactly at its limit passes.
+        if (limitMs is { } limit && !run.IsDone)
+        {
+            var handle = _engine.Schedule(SimDuration.FromMilliseconds(limit), () =>
+                run.Complete(new StepOutcome(CycleStatus.Timeout, $"{name}: 제한 시간 {Format(limit)}ms 초과")));
+            run.OnCleanup(() => _engine.Cancel(handle));
+        }
+    }
+
+    private void Execute(ScenarioStep step, StepRun run, bool unlimited)
+    {
+        switch (step)
+        {
+            case DelayStep s:
+                var delay = _engine.Schedule(SimDuration.FromMilliseconds(s.Ms), run.Succeed);
+                run.OnCleanup(() => _engine.Cancel(delay));
+                break;
+            case SetTagStep s:
+                _host.GetCapability<IPlcMemory>(s.Device).WriteTag(s.Tag, s.Value);
+                run.Succeed();
+                break;
+            case WaitTagStep s:
+                ExecuteWaitTag(s, run);
+                break;
+            case TriggerStep s:
+                ExecuteTrigger(s, run);
+                break;
+            case HomeStep s:
+                FollowMotion(_host.GetCapability<IMotionController>(s.Device).Home(s.Axis), run);
+                break;
+            case MoveStep s:
+                FollowMotion(_host.GetCapability<IMotionController>(s.Device).MoveLinear(s.Targets, new MotionProfile(s.VelocityMmPerS, s.AccelerationMmPerS2)), run);
+                break;
+            case SetIoStep s:
+                var io = _host.GetCapability<IDigitalIo>(s.Device);
+                if (s.Output)
+                {
+                    io.SetOutput(s.Channel, s.Level);
+                }
+                else
+                {
+                    io.SetInput(s.Channel, s.Level);
+                }
+
+                run.Succeed();
+                break;
+            case WaitIoStep s:
+                ExecuteWaitIo(s, run);
+                break;
+            case SendStep s:
+                if (_host.GetCapability<IMessageChannel>(s.Device).Send(s.Payload))
+                {
+                    run.Succeed();
+                }
+                else
+                {
+                    run.Complete(new StepOutcome(CycleStatus.Failed, $"{s.Device}: 연결된 상대가 없어 '{s.Payload}'를 보낼 수 없습니다."));
+                }
+
+                break;
+            case WaitMessageStep s:
+                ExecuteWaitMessage(s, run);
+                break;
+            case InjectStep s:
+                _host.GetCapability<IMessageChannel>(s.Device).InjectInbound(s.Payload);
+                run.Succeed();
+                break;
+            case WaitSignalStep s:
+                ExecuteWaitSignal(s, run);
+                break;
+            case FaultStep s:
+                if (s.OnlyInCycle is null || s.OnlyInCycle == _cycleIndex)
+                {
+                    _host.Faults(s.Device).Arm(new FaultSpec(s.Kind, s.Probability, s.Count, s.Magnitude, s.Text));
+                }
+
+                run.Succeed();
+                break;
+            case ParallelStep s:
+                ExecuteParallel(s, run, unlimited);
+                break;
+            default:
+                throw new NotSupportedException($"Unknown step type {step.GetType().Name}.");
+        }
+    }
+
+    private void ExecuteWaitTag(WaitTagStep s, StepRun run)
+    {
+        var plc = _host.GetCapability<IPlcMemory>(s.Device);
+        if (plc.ReadTag(s.Tag).Equals(s.EqualsValue))
+        {
+            run.Succeed();
+            return;
+        }
+
+        void OnChanged(string tag, double value)
+        {
+            if (tag == s.Tag && value.Equals(s.EqualsValue))
+            {
+                run.Succeed();
+            }
+        }
+
+        plc.TagChanged += OnChanged;
+        run.OnCleanup(() => plc.TagChanged -= OnChanged);
+    }
+
+    private void ExecuteTrigger(TriggerStep s, StepRun run)
+    {
+        var camera = _host.GetCapability<ICamera>(s.Device);
+
+        void OnFrame(CameraFrame frame)
+        {
+            var result = frame.Result == InspectionResult.Ok ? "ok" : "ng";
+            if (s.Expect is not null && !string.Equals(s.Expect, result, StringComparison.OrdinalIgnoreCase))
+            {
+                run.Complete(new StepOutcome(CycleStatus.Ng, $"{s.Device}: 검사 결과 {result}, 기대값 {s.Expect}"));
+                return;
+            }
+
+            run.Succeed();
+        }
+
+        camera.FrameReady += OnFrame;
+        run.OnCleanup(() => camera.FrameReady -= OnFrame);
+        if (!camera.Trigger())
+        {
+            run.Complete(new StepOutcome(CycleStatus.Failed, $"{s.Device}: 트리거가 거부되었습니다."));
+        }
+    }
+
+    private static void FollowMotion(MotionOperation operation, StepRun run)
+    {
+        operation.OnFinished(finished =>
+        {
+            if (finished.Outcome == MotionOutcome.Completed)
+            {
+                run.Succeed();
+            }
+            else
+            {
+                run.Complete(new StepOutcome(CycleStatus.Failed, $"모션 {finished.Outcome}: {finished.Message}"));
+            }
+        });
+    }
+
+    private void ExecuteWaitIo(WaitIoStep s, StepRun run)
+    {
+        var io = _host.GetCapability<IDigitalIo>(s.Device);
+        if ((s.Output ? io.ReadOutput(s.Channel) : io.ReadInput(s.Channel)) == s.Level)
+        {
+            run.Succeed();
+            return;
+        }
+
+        void OnChanged(bool isOutput, int channel, bool level)
+        {
+            if (isOutput == s.Output && channel == s.Channel && level == s.Level)
+            {
+                run.Succeed();
+            }
+        }
+
+        io.LevelChanged += OnChanged;
+        run.OnCleanup(() => io.LevelChanged -= OnChanged);
+    }
+
+    private void ExecuteWaitMessage(WaitMessageStep s, StepRun run)
+    {
+        var inbox = _inboxes[s.Device];
+        bool TryComplete()
+        {
+            var taken = inbox.TryTake(s.EqualsText, s.AlsoCompletedBy);
+            if (taken)
+            {
+                run.Succeed();
+            }
+
+            return taken;
+        }
+
+        if (!TryComplete())
+        {
+            inbox.Arrived += TryCheck;
+            run.OnCleanup(() => inbox.Arrived -= TryCheck);
+        }
+
+        void TryCheck() => TryComplete();
+    }
+
+    private void ExecuteWaitSignal(WaitSignalStep s, StepRun run)
+    {
+        if (_pendingSignals.GetValueOrDefault(s.Name) > 0)
+        {
+            _pendingSignals[s.Name]--;
+            run.Succeed();
+            return;
+        }
+
+        if (!_signalWaiters.TryGetValue(s.Name, out var waiters))
+        {
+            waiters = [];
+            _signalWaiters[s.Name] = waiters;
+        }
+
+        Action waiter = run.Succeed;
+        waiters.Add(waiter);
+        run.OnCleanup(() => waiters.Remove(waiter));
+    }
+
+    private void ExecuteParallel(ParallelStep s, StepRun run, bool unlimited)
+    {
+        var remaining = s.Branches.Count;
+        if (remaining == 0)
+        {
+            run.Succeed();
+            return;
+        }
+
+        foreach (var branch in s.Branches)
+        {
+            RunStepAt(branch, 0, setup: false, topLevel: false, unlimited, result =>
+            {
+                if (result.Status != CycleStatus.Ok)
+                {
+                    run.Complete(new StepOutcome(result.Status, result.Failure));
+                    return;
+                }
+
+                if (--remaining == 0)
+                {
+                    run.Succeed();
+                }
+            });
+
+            if (run.IsDone)
+            {
+                return;
+            }
+        }
+    }
+
+    private readonly record struct StepOutcome(CycleStatus Status, string? Failure);
+
+    private readonly record struct SequenceResult(CycleStatus Status, string? FailedStep, string? Failure);
+
+    /// <summary>Keeps messages that arrive before anything waits for them.</summary>
+    private sealed class MessageInbox
+    {
+        private readonly List<string> _messages = [];
+
+        public event Action? Arrived;
+
+        public void Add(string message)
+        {
+            _messages.Add(message);
+            Arrived?.Invoke();
+        }
+
+        public void Clear() => _messages.Clear();
+
+        /// <summary>Takes the wanted message, or reports an "also completed by" message without consuming it.</summary>
+        public bool TryTake(string wanted, string? alternative)
+        {
+            for (var i = 0; i < _messages.Count; i++)
+            {
+                if (_messages[i] == wanted)
+                {
+                    _messages.RemoveRange(0, i + 1);
+                    return true;
+                }
+
+                if (alternative is not null && _messages[i] == alternative)
+                {
+                    _messages.RemoveRange(0, i);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    private sealed class StepRun(ScenarioRunner owner, Action<StepOutcome> done)
+    {
+        private readonly List<Action> _cleanups = [];
+
+        public bool IsDone { get; private set; }
+
+        public void OnCleanup(Action cleanup)
+        {
+            if (IsDone)
+            {
+                cleanup();
+            }
+            else
+            {
+                _cleanups.Add(cleanup);
+            }
+        }
+
+        public void Succeed() => Complete(new StepOutcome(CycleStatus.Ok, null));
+
+        public void Complete(StepOutcome outcome)
+        {
+            if (IsDone)
+            {
+                return;
+            }
+
+            Release();
+            owner._activeRuns.Remove(this);
+            done(outcome);
+        }
+
+        public void Cancel()
+        {
+            if (!IsDone)
+            {
+                Release();
+            }
+        }
+
+        private void Release()
+        {
+            IsDone = true;
+            foreach (var cleanup in _cleanups)
+            {
+                cleanup();
+            }
+
+            _cleanups.Clear();
+        }
+    }
+}
+
+/// <summary>Finds scenario mistakes before a run starts, naming the step and the missing device, tag or axis.</summary>
+public static class ScenarioValidator
+{
+    /// <summary>Checks a scenario against the devices of a run.</summary>
+    /// <param name="scenario">The scenario.</param>
+    /// <param name="host">The devices.</param>
+    /// <returns>Every problem found, empty when valid.</returns>
+    public static IReadOnlyList<string> Validate(ScenarioDefinition scenario, DeviceHost host)
+    {
+        ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(host);
+        var errors = new List<string>();
+        if (scenario.Steps.Count == 0)
+        {
+            errors.Add("시나리오에 단계가 없습니다.");
+        }
+
+        if (scenario.Cycle.Count < 0)
+        {
+            errors.Add("사이클 수는 음수일 수 없습니다.");
+        }
+
+        if (scenario.Steps.Count(s => s.StartsCycle) > 1)
+        {
+            errors.Add("startsCycle은 한 단계에만 지정할 수 있습니다.");
+        }
+
+        CheckAll(scenario.Setup, host, errors);
+        CheckAll(scenario.Steps, host, errors);
+        if (scenario.AbortOn is { } abort)
+        {
+            Capability<IMessageChannel>(abort.Device, "abortOn", host, errors);
+        }
+
+        return errors;
+    }
+
+    private static void CheckAll(IEnumerable<ScenarioStep> steps, DeviceHost host, List<string> errors)
+    {
+        foreach (var step in steps)
+        {
+            Check(step, host, errors);
+        }
+    }
+
+    private static TCapability? Capability<TCapability>(string device, string step, DeviceHost host, List<string> errors) where TCapability : class
+    {
+        var found = host.Devices.FirstOrDefault(d => d.Id == device);
+        if (found is null)
+        {
+            errors.Add($"{step}: 디바이스 '{device}'가 프로젝트에 없습니다.");
+            return null;
+        }
+
+        var capability = found.GetCapability<TCapability>();
+        if (capability is null)
+        {
+            errors.Add($"{step}: 디바이스 '{device}'는 {typeof(TCapability).Name} 기능을 지원하지 않습니다.");
+        }
+
+        return capability;
+    }
+
+    private static void Check(ScenarioStep step, DeviceHost host, List<string> errors)
+    {
+        var name = step.Id ?? step.GetType().Name;
+        switch (step)
+        {
+            case SetTagStep s:
+                CheckTag(Capability<IPlcMemory>(s.Device, name, host, errors), s.Tag, name, errors);
+                break;
+            case WaitTagStep s:
+                CheckTag(Capability<IPlcMemory>(s.Device, name, host, errors), s.Tag, name, errors);
+                break;
+            case TriggerStep s:
+                Capability<ICamera>(s.Device, name, host, errors);
+                break;
+            case HomeStep s:
+                CheckAxis(Capability<IMotionController>(s.Device, name, host, errors), s.Axis, name, errors);
+                break;
+            case MoveStep s:
+                var motion = Capability<IMotionController>(s.Device, name, host, errors);
+                foreach (var axis in s.Targets.Keys)
+                {
+                    CheckAxis(motion, axis, name, errors);
+                }
+
+                break;
+            case SetIoStep s:
+                CheckIo(Capability<IDigitalIo>(s.Device, name, host, errors), s.Channel, s.Output, name, errors);
+                break;
+            case WaitIoStep s:
+                CheckIo(Capability<IDigitalIo>(s.Device, name, host, errors), s.Channel, s.Output, name, errors);
+                break;
+            case SendStep s:
+                Capability<IMessageChannel>(s.Device, name, host, errors);
+                break;
+            case WaitMessageStep s:
+                Capability<IMessageChannel>(s.Device, name, host, errors);
+                break;
+            case InjectStep s:
+                Capability<IMessageChannel>(s.Device, name, host, errors);
+                break;
+            case FaultStep s:
+                if (host.Devices.All(d => d.Id != s.Device))
+                {
+                    errors.Add($"{name}: 디바이스 '{s.Device}'가 프로젝트에 없습니다.");
+                }
+
+                break;
+            case ParallelStep s:
+                foreach (var branch in s.Branches)
+                {
+                    CheckAll(branch, host, errors);
+                }
+
+                break;
+        }
+    }
+
+    private static void CheckTag(IPlcMemory? plc, string tag, string step, List<string> errors)
+    {
+        if (plc is not null && !plc.TagNames.Contains(tag))
+        {
+            errors.Add($"{step}: 태그 '{tag}'가 없습니다.");
+        }
+    }
+
+    private static void CheckAxis(IMotionController? motion, string axis, string step, List<string> errors)
+    {
+        if (motion is not null && !motion.Axes.Contains(axis))
+        {
+            errors.Add($"{step}: 축 '{axis}'가 없습니다.");
+        }
+    }
+
+    private static void CheckIo(IDigitalIo? io, int channel, bool output, string step, List<string> errors)
+    {
+        if (io is not null && (channel < 0 || channel >= (output ? io.OutputCount : io.InputCount)))
+        {
+            errors.Add($"{step}: 채널 {channel}이 범위를 벗어났습니다.");
+        }
+    }
+}

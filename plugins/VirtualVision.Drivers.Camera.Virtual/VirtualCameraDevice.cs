@@ -279,7 +279,13 @@ public sealed class VirtualCameraDriver : IDriver
     public IVirtualDevice CreateDevice(string typeId, DeviceConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        return new VirtualCameraDevice(config.DeviceId, config.Bind<CameraOptions>());
+        var options = config.Bind<CameraOptions>();
+        if (!string.IsNullOrWhiteSpace(options.ImageDirectory) && config.BaseDirectory is not null)
+        {
+            options.ImageDirectory = Path.GetFullPath(options.ImageDirectory, config.BaseDirectory);
+        }
+
+        return new VirtualCameraDevice(config.DeviceId, options);
     }
 
     /// <inheritdoc />

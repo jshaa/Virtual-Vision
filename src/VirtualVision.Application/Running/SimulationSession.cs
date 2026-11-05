@@ -1,0 +1,185 @@
+using System.Text.Json;
+using VirtualVision.Abstractions;
+using VirtualVision.Application.Projects;
+using VirtualVision.Application.Scenarios;
+using VirtualVision.Engine;
+using VirtualVision.Infrastructure.Plugins;
+
+namespace VirtualVision.Application.Running;
+
+/// <summary>The outcome of a scenario run.</summary>
+/// <param name="ScenarioName">The scenario's name.</param>
+/// <param name="Statistics">The cycle statistics.</param>
+/// <param name="StoppedEarly">Why the run ended before its last cycle, if it did.</param>
+/// <param name="TraceHash">The trace hash. Equal hashes mean identical runs.</param>
+/// <param name="SimulatedSeconds">Simulation time covered.</param>
+/// <param name="Failures">Details of the first failed cycles.</param>
+/// <param name="Pacing">Wall-clock tracking quality, in real-time mode.</param>
+public sealed record ScenarioRunResult(
+    string ScenarioName,
+    RunStatistics Statistics,
+    string? StoppedEarly,
+    string TraceHash,
+    double SimulatedSeconds,
+    IReadOnlyList<CycleResult> Failures,
+    PacingStatistics Pacing);
+
+/// <summary>
+/// One loaded project ready to run: the engine, the devices built by their drivers and their faces. Both the UI and the
+/// command line use this, so they cannot behave differently.
+/// </summary>
+public sealed class SimulationSession : IAsyncDisposable
+{
+    private SimulationSession(ProjectDefinition project, SimulationEngine engine, DeviceHost host)
+    {
+        Project = project;
+        Engine = engine;
+        Host = host;
+    }
+
+    /// <summary>The project being simulated.</summary>
+    public ProjectDefinition Project { get; }
+
+    /// <summary>The engine.</summary>
+    public SimulationEngine Engine { get; }
+
+    /// <summary>The devices.</summary>
+    public DeviceHost Host { get; }
+
+    /// <summary>The scenario currently or most recently run.</summary>
+    public ScenarioRunner? CurrentRunner { get; private set; }
+
+    /// <summary>Builds the devices of a project.</summary>
+    /// <param name="project">The project.</param>
+    /// <param name="registry">The available drivers.</param>
+    /// <param name="seed">Overrides the project's seed.</param>
+    /// <param name="baseDirectory">Directory for resolving relative paths in device settings.</param>
+    /// <returns>The session, with devices started but faces not.</returns>
+    /// <exception cref="DefinitionException">A device references a missing plugin or has invalid settings.</exception>
+    public static SimulationSession Create(ProjectDefinition project, DriverRegistry registry, ulong? seed = null, string? baseDirectory = null)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(registry);
+        var errors = new List<string>(ProjectStore.Validate(project));
+        var engine = new SimulationEngine(seed ?? project.Seed);
+        var host = new DeviceHost(engine);
+        foreach (var definition in project.Devices)
+        {
+            try
+            {
+                var driver = registry.GetDriver(definition.Type);
+                var config = ToConfig(definition, baseDirectory);
+                var device = driver.CreateDevice(definition.Type, config);
+                host.Add(device, driver.CreateFaces(device, config));
+            }
+            catch (Exception ex) when (ex is KeyNotFoundException or ArgumentException or JsonException or IOException or UnauthorizedAccessException)
+            {
+                errors.Add($"디바이스 '{definition.Id}': {ex.Message}");
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            engine.Dispose();
+            throw new DefinitionException(project.Name, errors);
+        }
+
+        host.StartDevices();
+        return new SimulationSession(project, engine, host);
+    }
+
+    /// <summary>Starts a scenario. Call on the engine thread, or while the engine is not yet running.</summary>
+    /// <param name="scenario">The scenario.</param>
+    /// <param name="cycleCount">Overrides the scenario's cycle count.</param>
+    /// <param name="configure">Subscribes to the runner before it starts. A scenario may finish its first cycle during this call.</param>
+    /// <returns>The running scenario.</returns>
+    /// <exception cref="DefinitionException">The scenario does not fit this project.</exception>
+    public ScenarioRunner StartScenario(ScenarioDefinition scenario, int? cycleCount = null, Action<ScenarioRunner>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(scenario);
+        var errors = ScenarioValidator.Validate(scenario, Host);
+        if (errors.Count > 0)
+        {
+            throw new DefinitionException(scenario.Name, errors);
+        }
+
+        CurrentRunner = new ScenarioRunner(Engine, Host, scenario, cycleCount);
+        configure?.Invoke(CurrentRunner);
+        CurrentRunner.Start();
+        return CurrentRunner;
+    }
+
+    /// <summary>
+    /// Runs a scenario to completion on the calling thread in pure simulation time. Deterministic: the same project,
+    /// scenario and seed always give the same trace hash, and hours of line time take seconds.
+    /// </summary>
+    /// <param name="scenario">The scenario.</param>
+    /// <param name="cycleCount">Overrides the scenario's cycle count.</param>
+    /// <param name="onCycle">Called after each cycle, such as for progress or soak sampling.</param>
+    /// <returns>The result.</returns>
+    public ScenarioRunResult RunToCompletion(ScenarioDefinition scenario, int? cycleCount = null, Action<CycleResult>? onCycle = null)
+    {
+        ArgumentNullException.ThrowIfNull(scenario);
+        var collector = new StatisticsCollector(scenario.Cycle.TargetMs);
+        string? stoppedEarly = null;
+        ScenarioRunner? runner = null;
+
+        Engine.Post(() =>
+        {
+            runner = StartScenario(scenario, cycleCount, r =>
+            {
+                r.CycleCompleted += cycle =>
+                {
+                    collector.Add(cycle);
+                    onCycle?.Invoke(cycle);
+                };
+                r.Finished += reason => stoppedEarly = reason;
+            });
+        });
+
+        Exception? startupFailure = null;
+        Engine.UnhandledModelException += OnFailure;
+        try
+        {
+            Engine.RunUntil(() => runner?.IsFinished == true || startupFailure is not null);
+        }
+        finally
+        {
+            Engine.UnhandledModelException -= OnFailure;
+        }
+
+        if (startupFailure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(startupFailure).Throw();
+        }
+
+        if (runner is { IsFinished: false })
+        {
+            // Nothing left to happen, yet the scenario is still waiting: nobody can ever satisfy what it waits for.
+            var stalledOn = runner.CurrentActivity;
+            Engine.Post(() => runner.Abort($"진행 불가: '{stalledOn}' 단계를 끝낼 이벤트가 없습니다."));
+            Engine.RunUntil(() => runner.IsFinished);
+        }
+
+        return new ScenarioRunResult(scenario.Name, collector.Compute(), stoppedEarly, Engine.GetTraceHash(), new SimDuration(Engine.Now.Nanoseconds).TotalSeconds, collector.RetainedFailures, Engine.Pacing);
+
+        void OnFailure(Exception ex) => startupFailure = ex;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        await Engine.StopAsync().ConfigureAwait(false);
+        await Host.DisposeAsync().ConfigureAwait(false);
+        Engine.Dispose();
+    }
+
+    private static DeviceConfig ToConfig(DeviceDefinition definition, string? baseDirectory)
+    {
+        var faces = definition.Faces.ConvertAll(f => new FaceConfig(f.Protocol, ToElement(f.Settings)));
+        return new DeviceConfig(definition.Id, definition.DisplayName, ToElement(definition.Settings), faces, baseDirectory);
+    }
+
+    private static JsonElement ToElement(System.Text.Json.Nodes.JsonObject? settings) =>
+        JsonSerializer.SerializeToElement(settings ?? [], DefinitionJson.Options);
+}

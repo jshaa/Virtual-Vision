@@ -1,0 +1,36 @@
+{
+  // The MVP's five-step vision-to-robot sequence, now a file instead of code.
+  // Peer messages are injected so it runs alone. Replace the "inject" branch with a real robot program to test one.
+  "schema": "vv.scenario/1",
+  "name": "비전-로봇 시퀀스",
+  "cycle": { "count": 50, "targetMs": 1500, "timeoutMs": 35000, "stepTimeoutMs": 10000, "intervalMs": 100 },
+  "abortOn": { "device": "robot", "equals": "ABORT" },
+  "steps": [
+    {
+      "type": "parallel",
+      "id": "피어 시뮬레이션",
+      "startsCycle": true,
+      "branches": [
+        [ { "type": "inject", "device": "robot", "payload": "PICKING_READY" } ],
+        [ { "type": "waitMessage", "device": "robot", "equals": "PICKING_READY" } ]
+      ]
+    },
+    { "type": "delay", "id": "연산 지연", "ms": 300 },
+    {
+      "type": "parallel",
+      "id": "추적과 배치",
+      "branches": [
+        [
+          { "type": "delay", "ms": 600 },
+          { "type": "inject", "device": "robot", "payload": "TRACKING_DONE" },
+          { "type": "delay", "ms": 400 },
+          { "type": "inject", "device": "robot", "payload": "PLACE_DONE" }
+        ],
+        [
+          { "type": "waitMessage", "id": "추적 완료", "device": "robot", "equals": "TRACKING_DONE", "alsoCompletedBy": "PLACE_DONE" },
+          { "type": "waitMessage", "id": "배치 완료", "device": "robot", "equals": "PLACE_DONE" }
+        ]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Projects, scenarios, statistics and the soak runner. Runs identically with or without a UI.</Description>
+    <EnforceDeterminism>true</EnforceDeterminism>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\VirtualVision.Engine\VirtualVision.Engine.csproj" />
+    <ProjectReference Include="..\VirtualVision.Infrastructure\VirtualVision.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

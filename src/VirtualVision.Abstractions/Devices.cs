@@ -123,7 +123,8 @@ public abstract class VirtualDeviceBase : IVirtualDevice
 /// <param name="DisplayName">Name shown to the user.</param>
 /// <param name="Settings">Driver-defined settings.</param>
 /// <param name="Faces">Protocol faces to expose.</param>
-public sealed record DeviceConfig(string DeviceId, string DisplayName, JsonElement Settings, IReadOnlyList<FaceConfig> Faces)
+/// <param name="BaseDirectory">Directory that relative paths in the settings refer to.</param>
+public sealed record DeviceConfig(string DeviceId, string DisplayName, JsonElement Settings, IReadOnlyList<FaceConfig> Faces, string? BaseDirectory = null)
 {
     private static readonly JsonSerializerOptions BindOptions = new(JsonSerializerDefaults.Web);
 
