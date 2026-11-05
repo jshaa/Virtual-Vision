@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="4.14.0" />
     <PackageVersion Include="HelixToolkit" Version="3.1.2" />
     <PackageVersion Include="HelixToolkit.Wpf" Version="3.1.2" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />

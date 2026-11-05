@@ -1,0 +1,30 @@
+<Project>
+  <!-- Projects holding simulation logic set EnforceDeterminism: wall-clock and unseeded APIs then fail the build. -->
+  <ItemGroup Condition="'$(EnforceDeterminism)' == 'true'">
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="$(RepoRoot)build\BannedSymbols.txt" />
+  </ItemGroup>
+
+  <!--
+    Plugins build into artifacts/plugins/<name>/ with their private dependencies, the same layout as an install.
+    Abstractions must not be copied: it has to be the host's single shared copy, or capability casts would fail.
+  -->
+  <PropertyGroup Condition="'$(IsVvPlugin)' == 'true'">
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <OutputPath>$(RepoRoot)artifacts\plugins\$(MSBuildProjectName)\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IsVvPlugin)' == 'true'">
+    <ProjectReference Include="$(RepoRoot)src\VirtualVision.Abstractions\VirtualVision.Abstractions.csproj" Private="false" ExcludeAssets="runtime" />
+    <None Include="plugin.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Hosts copy every built plugin next to the executable. -->
+  <Target Name="CopyVvPlugins" AfterTargets="Build" Condition="'$(IsVvHost)' == 'true'">
+    <ItemGroup>
+      <VvPluginFile Include="$(RepoRoot)artifacts\plugins\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(VvPluginFile)" DestinationFiles="@(VvPluginFile->'$(OutDir)plugins\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

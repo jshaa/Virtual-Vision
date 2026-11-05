@@ -1,0 +1,14 @@
+P:System.DateTime.Now;Models must use ISimScheduler.Now so runs are repeatable
+P:System.DateTime.UtcNow;Models must use ISimScheduler.Now so runs are repeatable
+P:System.DateTime.Today;Models must use ISimScheduler.Now so runs are repeatable
+P:System.DateTimeOffset.Now;Models must use ISimScheduler.Now so runs are repeatable
+P:System.DateTimeOffset.UtcNow;Models must use ISimScheduler.Now so runs are repeatable
+T:System.Diagnostics.Stopwatch;Models must use ISimScheduler.Now so runs are repeatable
+M:System.Threading.Thread.Sleep(System.Int32);Models must use ISimScheduler.After
+M:System.Threading.Thread.Sleep(System.TimeSpan);Models must use ISimScheduler.After
+M:System.Threading.Tasks.Task.Delay(System.Int32);Models must use ISimScheduler.After
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan);Models must use ISimScheduler.After
+M:System.Threading.Tasks.Task.Delay(System.Int32,System.Threading.CancellationToken);Models must use ISimScheduler.After
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.Threading.CancellationToken);Models must use ISimScheduler.After
+T:System.Random;Models must use IDeviceContext.Random so runs are repeatable
+M:System.Guid.NewGuid;Ids must be derived deterministically

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Deterministic discrete-event simulation engine.</Description>
+    <EnforceDeterminism>true</EnforceDeterminism>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\VirtualVision.Abstractions\VirtualVision.Abstractions.csproj" />
+  </ItemGroup>
+</Project>
