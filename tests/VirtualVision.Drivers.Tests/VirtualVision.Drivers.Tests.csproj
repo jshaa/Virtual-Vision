@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="FluentModbus" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\VirtualVision.Engine\VirtualVision.Engine.csproj" />
+    <ProjectReference Include="..\..\src\VirtualVision.Infrastructure\VirtualVision.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Plc.Modbus\VirtualVision.Drivers.Plc.Modbus.csproj" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Motion.Virtual\VirtualVision.Drivers.Motion.Virtual.csproj" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Camera.Virtual\VirtualVision.Drivers.Camera.Virtual.csproj" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Io.Virtual\VirtualVision.Drivers.Io.Virtual.csproj" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.GenericTcp\VirtualVision.Drivers.GenericTcp.csproj" />
+  </ItemGroup>
+</Project>

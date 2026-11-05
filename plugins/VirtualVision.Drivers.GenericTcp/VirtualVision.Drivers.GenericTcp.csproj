@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>텍스트 TCP 장비 driver plugin.</Description>
+  </PropertyGroup>
+</Project>

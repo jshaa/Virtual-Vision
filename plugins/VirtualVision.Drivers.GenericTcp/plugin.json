@@ -1,0 +1,8 @@
+{
+  "id": "tcp.text",
+  "displayName": "텍스트 TCP 장비",
+  "version": "0.1.0",
+  "abstractionsMajor": 0,
+  "assembly": "VirtualVision.Drivers.GenericTcp.dll",
+  "entryType": "VirtualVision.Drivers.GenericTcpDriver"
+}
