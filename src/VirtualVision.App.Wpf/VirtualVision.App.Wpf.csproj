@@ -5,17 +5,28 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>VirtualVision</AssemblyName>
     <RootNamespace>VirtualVision</RootNamespace>
-    <Nullable>disable</Nullable>
-    <ImplicitUsings>disable</ImplicitUsings>
-    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsVvHost>true</IsVvHost>
+    <Description>Line design and verification workbench.</Description>
+    <!-- ViewModels hold commands and observable fields generated at compile time. -->
+    <NoWarn>$(NoWarn);MVVMTK0045</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Using Include="System.IO" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="HelixToolkit" />
     <PackageReference Include="HelixToolkit.Wpf" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\VirtualVision.Core\VirtualVision.Core.csproj" />
+    <ProjectReference Include="..\VirtualVision.Application\VirtualVision.Application.csproj" />
+    <ProjectReference Include="..\VirtualVision.Bridge.Grpc\VirtualVision.Bridge.Grpc.csproj" />
+    <ProjectReference Include="..\VirtualVision.Infrastructure\VirtualVision.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Build order only: plugins are found at run time, never linked. -->
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Plc.Modbus\VirtualVision.Drivers.Plc.Modbus.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Motion.Virtual\VirtualVision.Drivers.Motion.Virtual.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Camera.Virtual\VirtualVision.Drivers.Camera.Virtual.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Io.Virtual\VirtualVision.Drivers.Io.Virtual.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.GenericTcp\VirtualVision.Drivers.GenericTcp.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 </Project>

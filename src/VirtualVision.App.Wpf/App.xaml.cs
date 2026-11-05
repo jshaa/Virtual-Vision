@@ -1,90 +1,51 @@
-using System;
-using System.IO;
-using System.Linq;
-using System.Threading;
 using System.Windows;
-using Microsoft.Extensions.DependencyInjection;
-using VirtualVision.Composition;
-using VirtualVision.Core.Configuration;
-using VirtualVision.Core.Heartbeat;
-using VirtualVision.Core.Sequence;
-using VirtualVision.Core.Watchdog;
+using System.Windows.Threading;
+using VirtualVision.Application.Running;
+using VirtualVision.Bridge.Grpc;
+using VirtualVision.Infrastructure.Plugins;
+using VirtualVision.Services;
+using VirtualVision.ViewModels;
 
-namespace VirtualVision
+namespace VirtualVision;
+
+/// <summary>Application entry point: wires the object graph and turns unexpected errors into visible messages.</summary>
+public partial class App : System.Windows.Application
 {
-    public partial class App : Application
+    private const int DefaultBridgePort = 50051;
+
+    /// <inheritdoc />
+    protected override void OnStartup(StartupEventArgs e)
     {
-        private ServiceProvider _serviceProvider;
-        private CancellationTokenSource _backgroundCts;
+        ArgumentNullException.ThrowIfNull(e);
+        base.OnStartup(e);
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+        TaskScheduler.UnobservedTaskException += (_, args) => args.SetObserved();
 
-        protected override async void OnStartup(StartupEventArgs e)
+        var plugins = new PluginLoader().LoadAll(System.IO.Path.Combine(AppContext.BaseDirectory, "plugins"));
+        var registry = new DriverRegistry(plugins.Plugins.Select(p => p.Driver));
+        var controller = new RunController(registry, async session =>
         {
-            base.OnStartup(e);
+            var bridge = await GrpcBridgeHost.StartAsync(session, DefaultBridgePort);
+            return (bridge, bridge.Address);
+        });
 
-            DispatcherUnhandledException += (s, args) =>
-            {
-                ShowFatal("처리되지 않은 오류", args.Exception);
-                args.Handled = true;
-            };
-            System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (s, args) =>
-            {
-                System.Diagnostics.Trace.TraceError("Unobserved task exception: " + args.Exception);
-                args.SetObserved();
-            };
-
-            // AppDomain.CurrentDomain.BaseDirectory is the .NET Framework equivalent of AppContext.BaseDirectory.
-            var configPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config.json");
-            AppConfig config;
-            try
-            {
-                config = ConfigLoader.LoadOrCreateDefault(configPath);
-            }
-            catch (Exception ex)
-            {
-                ShowFatal("설정 파일을 읽을 수 없습니다: " + configPath, ex);
-                Shutdown(1);
-                return;
-            }
-
-            var services = new ServiceCollection().AddVisionLineSimulator(config);
-            _serviceProvider = services.BuildServiceProvider();
-
-            var watchdog = _serviceProvider.GetRequiredService<WatchdogService>();
-            var sequence = _serviceProvider.GetRequiredService<SequenceStateMachine>();
-            watchdog.Register(sequence);
-            await sequence.StartAsync();
-
-            _backgroundCts = new CancellationTokenSource();
-#pragma warning disable 4014
-            watchdog.RunAsync(_backgroundCts.Token);
-#pragma warning restore 4014
-
-            var heartbeat = _serviceProvider.GetRequiredService<HeartbeatService>();
-            var heartbeatEquipmentIds = config.Equipment.Where(eq => eq.IsHeartbeatSource).Select(eq => eq.Id).ToList();
-            heartbeat.Start(heartbeatEquipmentIds, _backgroundCts.Token);
-
-            var mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
-            mainWindow.Show();
+        var shell = new ShellViewModel(registry, controller, new WpfUserDialogs(), plugins.Failures);
+        if (e.Args.Length > 0)
+        {
+            shell.OpenProjectFile(e.Args[0]);
         }
 
-        private static void ShowFatal(string title, Exception ex)
+        if (e.Args.Length > 1)
         {
-            MessageBox.Show(title + "\n\n" + ex.Message, "VirtualVision", MessageBoxButton.OK, MessageBoxImage.Error);
+            shell.LoadScenarioFile(e.Args[1]);
         }
 
-        protected override void OnExit(ExitEventArgs e)
-        {
-            if (_backgroundCts != null)
-            {
-                _backgroundCts.Cancel();
-            }
+        new MainWindow(shell).Show();
+    }
 
-            if (_serviceProvider != null)
-            {
-                _serviceProvider.Dispose();
-            }
-
-            base.OnExit(e);
-        }
+    private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        MessageBox.Show("예기치 않은 오류가 발생했습니다.\n\n" + e.Exception.Message, "VirtualVision", MessageBoxButton.OK, MessageBoxImage.Error);
+        e.Handled = true;
     }
 }
