@@ -27,6 +27,9 @@ namespace VirtualVision.Core.Sequence
 
         public DateTimeOffset CycleStartedUtc { get; set; }
 
+        /// <summary>Cancelled when the running cycle is aborted, so a pending delay cannot outlive it.</summary>
+        public System.Threading.CancellationToken CycleToken { get; set; }
+
         public SequenceContext(IMessenger messenger, SessionManager sessionManager, SequenceOptions options, SimulationOptions simulation, TimeProvider timeProvider)
         {
             Messenger = messenger;

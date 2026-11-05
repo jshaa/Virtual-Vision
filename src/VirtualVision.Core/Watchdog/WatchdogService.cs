@@ -31,8 +31,19 @@ namespace VirtualVision.Core.Watchdog
         {
             while (!ct.IsCancellationRequested)
             {
-                await ScanOnceAsync().ConfigureAwait(false);
-                await Task.Delay(TimeSpan.FromMilliseconds(_options.PollIntervalMs), _timeProvider, ct).ConfigureAwait(false);
+                try
+                {
+                    await ScanOnceAsync().ConfigureAwait(false);
+                    await Task.Delay(TimeSpan.FromMilliseconds(_options.PollIntervalMs), _timeProvider, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Trace.TraceError("Watchdog scan failed: " + ex);
+                }
             }
         }
 

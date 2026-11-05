@@ -21,9 +21,30 @@ namespace VirtualVision
         {
             base.OnStartup(e);
 
+            DispatcherUnhandledException += (s, args) =>
+            {
+                ShowFatal("처리되지 않은 오류", args.Exception);
+                args.Handled = true;
+            };
+            System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (s, args) =>
+            {
+                System.Diagnostics.Trace.TraceError("Unobserved task exception: " + args.Exception);
+                args.SetObserved();
+            };
+
             // AppDomain.CurrentDomain.BaseDirectory is the .NET Framework equivalent of AppContext.BaseDirectory.
             var configPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config.json");
-            var config = ConfigLoader.LoadOrCreateDefault(configPath);
+            AppConfig config;
+            try
+            {
+                config = ConfigLoader.LoadOrCreateDefault(configPath);
+            }
+            catch (Exception ex)
+            {
+                ShowFatal("설정 파일을 읽을 수 없습니다: " + configPath, ex);
+                Shutdown(1);
+                return;
+            }
 
             var services = new ServiceCollection().AddVisionLineSimulator(config);
             _serviceProvider = services.BuildServiceProvider();
@@ -44,6 +65,11 @@ namespace VirtualVision
 
             var mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
             mainWindow.Show();
+        }
+
+        private static void ShowFatal(string title, Exception ex)
+        {
+            MessageBox.Show(title + "\n\n" + ex.Message, "VirtualVision", MessageBoxButton.OK, MessageBoxImage.Error);
         }
 
         protected override void OnExit(ExitEventArgs e)

@@ -34,7 +34,7 @@ namespace VirtualVision.ViewModels
 
             messenger.Register<GlobalLogViewModel, CommLogEntryMessage>(this, (recipient, message) =>
             {
-                Application.Current.Dispatcher.Invoke(new Action(delegate
+                Application.Current?.Dispatcher.BeginInvoke(new Action(delegate
                 {
                     recipient.Entries.Add(message.Entry.ToDisplayString());
                     if (recipient.Entries.Count > MaxEntries)

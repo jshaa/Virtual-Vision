@@ -20,6 +20,7 @@ namespace VirtualVision.Core.Networking
     /// </summary>
     public sealed class TcpServerEndpoint : EquipmentEndpointBase
     {
+        private readonly string _host;
         private readonly int _port;
         private TcpListener _listener;
         private CancellationTokenSource _cts;
@@ -27,7 +28,24 @@ namespace VirtualVision.Core.Networking
         public TcpServerEndpoint(string equipmentId, bool autoAppendCrLf, string host, int port, SessionManager sessionManager, IMessenger messenger, TimeProvider timeProvider)
             : base(equipmentId, autoAppendCrLf, sessionManager, messenger, timeProvider)
         {
+            _host = host;
             _port = port;
+        }
+
+        private static IPAddress ResolveBindAddress(string host)
+        {
+            if (string.IsNullOrWhiteSpace(host) || host == "localhost")
+            {
+                return IPAddress.Loopback;
+            }
+
+            IPAddress address;
+            if (IPAddress.TryParse(host, out address))
+            {
+                return address;
+            }
+
+            throw new ArgumentException("Server bind address must be an IP address, got: " + host);
         }
 
         public override EquipmentEndpointMode Mode
@@ -37,9 +55,15 @@ namespace VirtualVision.Core.Networking
 
         public override Task ConnectAsync(CancellationToken ct)
         {
+            if (State == SessionState.Connected)
+            {
+                return Task.FromResult(0);
+            }
+
+            var listener = new TcpListener(ResolveBindAddress(_host), _port);
+            listener.Start();
+            _listener = listener;
             _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            _listener = new TcpListener(IPAddress.Any, _port);
-            _listener.Start();
             SetState(SessionState.Connected, string.Format("{0}번 포트 리스닝 시작", _port));
 
 #pragma warning disable 4014
@@ -116,6 +140,7 @@ namespace VirtualVision.Core.Networking
         public override async Task ResetAsync()
         {
             await DisconnectAsync().ConfigureAwait(false);
+            State = SessionState.Disconnected;
             await ConnectAsync(CancellationToken.None).ConfigureAwait(false);
         }
     }

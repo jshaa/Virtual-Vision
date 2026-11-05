@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Messaging;
 using VirtualVision.Core.Configuration;
@@ -23,6 +24,7 @@ namespace VirtualVision.Core.Sequence
         private readonly IMessenger _messenger;
         private readonly SequenceOptions _options;
         private readonly SimulationOptions _simulation;
+        private CancellationTokenSource _cycleCts = new CancellationTokenSource();
 
         public ISequenceState CurrentState { get; private set; }
         public DateTimeOffset CurrentStepStartedUtc { get; private set; }
@@ -38,6 +40,7 @@ namespace VirtualVision.Core.Sequence
             _options = options;
             _simulation = simulation;
             _context = new SequenceContext(messenger, sessionManager, options, simulation, timeProvider);
+            _context.CycleToken = _cycleCts.Token;
             CurrentState = new PickingReadyState();
 
             messenger.Register<SequenceStateMachine, InboundMessageReceivedMessage>(this, (recipient, message) =>
@@ -71,6 +74,13 @@ namespace VirtualVision.Core.Sequence
                 return;
             }
 
+            // Replies go to the primary session, so only that session may drive the sequence (B7).
+            var primary = _context.SessionManager.GetPrimarySession(_options.PrimaryEquipmentId);
+            if (primary == null || primary.Id != message.SessionId)
+            {
+                return;
+            }
+
             try
             {
                 if (message.RawLine == _simulation.AbortSentinel)
@@ -85,6 +95,10 @@ namespace VirtualVision.Core.Sequence
                     await TransitionToAsync(next).ConfigureAwait(false);
                 }
             }
+            catch (OperationCanceledException)
+            {
+                // The cycle was aborted while a state was delaying; AbortToInitialAsync already reset everything.
+            }
             catch (Exception ex)
             {
                 PublishSystem("시퀀스 처리 오류: " + ex.Message);
@@ -93,9 +107,15 @@ namespace VirtualVision.Core.Sequence
 
         private async Task TransitionToAsync(ISequenceState newState)
         {
+            var token = _context.CycleToken;
             CurrentState = newState;
             CurrentStepStartedUtc = _context.TimeProvider.GetUtcNow();
             var auto = await newState.OnEnterAsync(_context).ConfigureAwait(false);
+            if (token.IsCancellationRequested)
+            {
+                return; // superseded by an abort while OnEnterAsync was running (B3)
+            }
+
             if (auto != null)
             {
                 await TransitionToAsync(auto).ConfigureAwait(false);
@@ -105,6 +125,11 @@ namespace VirtualVision.Core.Sequence
         /// <summary>Sentinel-abort: an in-band protocol reset. Leaves the socket open - only timeouts/heartbeat close it.</summary>
         private async Task AbortToInitialAsync(string reason)
         {
+            _cycleCts.Cancel();
+            _cycleCts.Dispose();
+            _cycleCts = new CancellationTokenSource();
+            _context.CycleToken = _cycleCts.Token;
+
             foreach (var step in _context.StepStatuses.Where(kv => kv.Value == StepStatus.InProgress).Select(kv => kv.Key).ToList())
             {
                 _context.SetStepStatus(step, StepStatus.NG);

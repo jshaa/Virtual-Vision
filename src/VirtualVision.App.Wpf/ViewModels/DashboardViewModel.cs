@@ -81,10 +81,10 @@ namespace VirtualVision.ViewModels
             IgnoreNextPacketCommand = new RelayCommand(IgnoreNextPacket);
 
             messenger.Register<DashboardViewModel, SequenceStepStatusChangedMessage>(this, (recipient, message) =>
-                Application.Current.Dispatcher.Invoke(new Action(delegate { recipient.OnStepStatusChanged(message); })));
+                Application.Current?.Dispatcher.BeginInvoke(new Action(delegate { recipient.OnStepStatusChanged(message); })));
 
             messenger.Register<DashboardViewModel, SessionStateChangedMessage>(this, (recipient, message) =>
-                Application.Current.Dispatcher.Invoke(new Action(delegate { recipient.OnSessionStateChanged(message); })));
+                Application.Current?.Dispatcher.BeginInvoke(new Action(delegate { recipient.OnSessionStateChanged(message); })));
         }
 
         private void OnStepStatusChanged(SequenceStepStatusChangedMessage message)
@@ -99,7 +99,7 @@ namespace VirtualVision.ViewModels
         private void OnSessionStateChanged(SessionStateChangedMessage message)
         {
             var alarm = EquipmentAlarms.FirstOrDefault(a => a.EquipmentId == message.EquipmentId);
-            if (alarm != null)
+            if (alarm != null && message.SessionId == Guid.Empty)
             {
                 alarm.IsErrorLocked = message.NewState == SessionState.ErrorLocked;
             }
@@ -115,7 +115,14 @@ namespace VirtualVision.ViewModels
             var session = _sessionManager.GetPrimarySession(TargetEquipmentId);
             if (session != null)
             {
-                await session.ForceSendNgAsync(_simulation.NgPayload).ConfigureAwait(true);
+                try
+                {
+                    await session.ForceSendNgAsync(_simulation.NgPayload).ConfigureAwait(true);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Trace.TraceWarning("NG 강제 송신 실패: " + ex.Message);
+                }
             }
         }
 

@@ -12,7 +12,7 @@ namespace VirtualVision.Core.Sequence.States
 
             if (ctx.Simulation.CalcDataDelayMs > 0)
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(ctx.Simulation.CalcDataDelayMs), ctx.TimeProvider).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromMilliseconds(ctx.Simulation.CalcDataDelayMs), ctx.TimeProvider, ctx.CycleToken).ConfigureAwait(false);
             }
 
             await ctx.SendToPrimaryAsync(ctx.Options.CalcDataMessage).ConfigureAwait(false);

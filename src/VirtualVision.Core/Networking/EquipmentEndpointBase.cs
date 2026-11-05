@@ -14,20 +14,34 @@ namespace VirtualVision.Core.Networking
     /// <summary>Shared plumbing for both endpoint kinds: session bookkeeping (via the shared SessionManager), state, broadcast send.</summary>
     public abstract class EquipmentEndpointBase : IEquipmentEndpoint
     {
+        private bool _autoAppendCrLf;
+
         protected readonly SessionManager SessionManagerRef;
         protected readonly IMessenger Messenger;
         protected readonly TimeProvider TimeProviderRef;
 
         public string EquipmentId { get; private set; }
         public abstract EquipmentEndpointMode Mode { get; }
-        public bool AutoAppendCrLf { get; set; }
+        public bool AutoAppendCrLf
+        {
+            get { return _autoAppendCrLf; }
+            set
+            {
+                _autoAppendCrLf = value;
+                foreach (var session in Sessions)
+                {
+                    session.AutoAppendCrLf = value;
+                }
+            }
+        }
+
         public SessionState State { get; protected set; }
 
         protected EquipmentEndpointBase(string equipmentId, bool autoAppendCrLf, SessionManager sessionManager, IMessenger messenger, TimeProvider timeProvider)
         {
             EquipmentId = equipmentId;
-            AutoAppendCrLf = autoAppendCrLf;
             SessionManagerRef = sessionManager;
+            _autoAppendCrLf = autoAppendCrLf;
             Messenger = messenger;
             TimeProviderRef = timeProvider;
             State = SessionState.Disconnected;

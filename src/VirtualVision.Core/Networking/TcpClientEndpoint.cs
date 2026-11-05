@@ -81,6 +81,10 @@ namespace VirtualVision.Core.Networking
                     {
                         // already logged inside the session
                     }
+                    finally
+                    {
+                        SessionManagerRef.Unregister(attempt.SessionId);
+                    }
 
                     if (_intentionalStop || ct.IsCancellationRequested)
                     {
@@ -100,6 +104,7 @@ namespace VirtualVision.Core.Networking
         {
             public bool Connected;
             public Task ReceiveTask;
+            public Guid SessionId;
         }
 
         private async Task<ConnectAttemptResult> TryConnectWithRetryAsync(CancellationToken ct)
@@ -120,10 +125,11 @@ namespace VirtualVision.Core.Networking
 
                         var session = CreateSession(tcpClient);
                         var receiveTask = session.RunReceiveLoopAsync(ct);
-                        return new ConnectAttemptResult { Connected = true, ReceiveTask = receiveTask };
+                        return new ConnectAttemptResult { Connected = true, ReceiveTask = receiveTask, SessionId = session.Id };
                     }
                     catch (Exception ex)
                     {
+                        tcpClient.Close();
                         if (ct.IsCancellationRequested)
                         {
                             throw new OperationCanceledException(ct);

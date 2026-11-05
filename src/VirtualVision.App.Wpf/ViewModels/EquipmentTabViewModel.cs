@@ -149,9 +149,10 @@ namespace VirtualVision.ViewModels
 
             messenger.Register<EquipmentTabViewModel, SessionStateChangedMessage>(this, (recipient, message) =>
             {
-                if (message.EquipmentId == recipient.EquipmentId)
+                // SessionId == Empty marks the endpoint's own state; a single client leaving must not change it (B2).
+                if (message.EquipmentId == recipient.EquipmentId && message.SessionId == System.Guid.Empty)
                 {
-                    Application.Current.Dispatcher.Invoke(new System.Action(delegate
+                    Application.Current?.Dispatcher.BeginInvoke(new System.Action(delegate
                     {
                         recipient.ConnectionState = message.NewState;
                     }));
@@ -161,7 +162,7 @@ namespace VirtualVision.ViewModels
 
         private void OnLogEntry(LogEntry entry)
         {
-            Application.Current.Dispatcher.Invoke(new System.Action(delegate
+            Application.Current?.Dispatcher.BeginInvoke(new System.Action(delegate
             {
                 LogLines.Add(entry.ToDisplayString());
                 if (LogLines.Count > MaxLogLines)
@@ -171,9 +172,21 @@ namespace VirtualVision.ViewModels
             }));
         }
 
-        private Task ConnectAsync()
+        private async Task ConnectAsync()
         {
-            return _endpoint.ConnectAsync(System.Threading.CancellationToken.None);
+            try
+            {
+                await _endpoint.ConnectAsync(System.Threading.CancellationToken.None);
+            }
+            catch (System.Exception ex)
+            {
+                ReportFailure("연결 실패", ex);
+            }
+        }
+
+        private void ReportFailure(string action, System.Exception ex)
+        {
+            LogLines.Add(string.Format("[{0:HH:mm:ss.fff}] [{1}] SYS> {2}: {3}", System.DateTime.Now, EquipmentId, action, ex.Message));
         }
 
         private bool CanConnect()
@@ -191,24 +204,45 @@ namespace VirtualVision.ViewModels
             return ConnectionState == SessionState.Connected || ConnectionState == SessionState.Connecting;
         }
 
-        private Task ResetAsync()
+        private async Task ResetAsync()
         {
-            return _endpoint.ResetAsync();
+            try
+            {
+                await _endpoint.ResetAsync();
+            }
+            catch (System.Exception ex)
+            {
+                ReportFailure("Reset 실패", ex);
+            }
         }
 
-        private Task SendAsync()
+        private async Task SendAsync()
         {
             if (string.IsNullOrEmpty(ManualSendText))
             {
-                return Task.FromResult(0);
+                return;
             }
 
-            return _endpoint.SendToAllAsync(ManualSendText);
+            try
+            {
+                await _endpoint.SendToAllAsync(ManualSendText);
+            }
+            catch (System.Exception ex)
+            {
+                ReportFailure("송신 실패", ex);
+            }
         }
 
-        private Task SendMacroAsync(MacroConfig macro)
+        private async Task SendMacroAsync(MacroConfig macro)
         {
-            return _endpoint.SendToAllAsync(macro.Payload);
+            try
+            {
+                await _endpoint.SendToAllAsync(macro.Payload);
+            }
+            catch (System.Exception ex)
+            {
+                ReportFailure("송신 실패", ex);
+            }
         }
 
         private async void ChangeModeAsync(EquipmentEndpointMode newMode)
@@ -227,10 +261,9 @@ namespace VirtualVision.ViewModels
                 OnPropertyChanged("IsServerMode");
                 OnPropertyChanged("IsClientMode");
             }
-            catch (System.Exception)
+            catch (System.Exception ex)
             {
-                // Endpoint construction/teardown is expected to be exception-safe on its own;
-                // this guard only exists because ChangeModeAsync is invoked from a property setter (async void).
+                ReportFailure("모드 전환 실패", ex);
             }
         }
     }

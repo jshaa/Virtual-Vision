@@ -22,7 +22,7 @@ namespace VirtualVision.Core.Heartbeat
         private readonly SessionManager _sessionManager;
         private readonly IMessenger _messenger;
         private readonly TimeProvider _timeProvider;
-        private readonly ConcurrentDictionary<string, DateTimeOffset> _lastPongUtc = new ConcurrentDictionary<string, DateTimeOffset>();
+        private readonly ConcurrentDictionary<Guid, DateTimeOffset> _lastPongUtc = new ConcurrentDictionary<Guid, DateTimeOffset>();
 
         public HeartbeatService(HeartbeatOptions options, SessionManager sessionManager, IMessenger messenger, TimeProvider timeProvider)
         {
@@ -38,7 +38,7 @@ namespace VirtualVision.Core.Heartbeat
             {
                 if (message.RawLine == recipient._options.PongPayload)
                 {
-                    recipient._lastPongUtc[message.EquipmentId] = recipient._timeProvider.GetUtcNow();
+                    recipient._lastPongUtc[message.SessionId] = recipient._timeProvider.GetUtcNow();
                 }
             });
 
@@ -57,7 +57,14 @@ namespace VirtualVision.Core.Heartbeat
 
             while (!ct.IsCancellationRequested)
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(_options.IntervalMs), _timeProvider, ct).ConfigureAwait(false);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(_options.IntervalMs), _timeProvider, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
 
                 var session = _sessionManager.GetPrimarySession(equipmentId);
                 if (session == null || session.State != Sessions.SessionState.Connected)
@@ -70,7 +77,7 @@ namespace VirtualVision.Core.Heartbeat
                 if (lastSentAt.HasValue)
                 {
                     DateTimeOffset lastPong;
-                    _lastPongUtc.TryGetValue(equipmentId, out lastPong);
+                    _lastPongUtc.TryGetValue(session.Id, out lastPong);
 
                     if (lastPong >= lastSentAt.Value)
                     {
@@ -90,7 +97,17 @@ namespace VirtualVision.Core.Heartbeat
                 }
 
                 lastSentAt = _timeProvider.GetUtcNow();
-                await session.SendAsync(_options.PingPayload).ConfigureAwait(false);
+                try
+                {
+                    await session.SendAsync(_options.PingPayload).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    // The session died between the state check and the write. Close it and keep the loop alive.
+                    session.Close("PING 전송 실패: " + ex.Message);
+                    misses = 0;
+                    lastSentAt = null;
+                }
             }
         }
     }

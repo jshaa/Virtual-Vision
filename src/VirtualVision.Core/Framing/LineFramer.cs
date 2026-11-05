@@ -50,6 +50,12 @@ namespace VirtualVision.Core.Framing
                 _buffer.RemoveRange(0, start);
             }
 
+            if (_buffer.Count > _maxLineBytes)
+            {
+                _buffer.Clear();
+                throw new System.IO.InvalidDataException("Line exceeds the " + _maxLineBytes + " byte limit without a terminator.");
+            }
+
             return lines;
         }
     }
