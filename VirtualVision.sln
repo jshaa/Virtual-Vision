@@ -55,6 +55,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VirtualVision.Infrastructur
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VirtualVision.Drivers.Equipment", "plugins\VirtualVision.Drivers.Equipment\VirtualVision.Drivers.Equipment.csproj", "{F645E671-AF24-4EEB-9314-7765CF1AA9B8}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VirtualVision.Drivers.Plc.Melsec", "plugins\VirtualVision.Drivers.Plc.Melsec\VirtualVision.Drivers.Plc.Melsec.csproj", "{28762DB5-B9D2-4FC4-A0B7-1DB7666C32B7}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -305,6 +307,18 @@ Global
 		{F645E671-AF24-4EEB-9314-7765CF1AA9B8}.Release|x64.Build.0 = Release|Any CPU
 		{F645E671-AF24-4EEB-9314-7765CF1AA9B8}.Release|x86.ActiveCfg = Release|Any CPU
 		{F645E671-AF24-4EEB-9314-7765CF1AA9B8}.Release|x86.Build.0 = Release|Any CPU
+		{28762DB5-B9D2-4FC4-A0B7-1DB7666C32B7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{28762DB5-B9D2-4FC4-A0B7-1DB7666C32B7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{28762DB5-B9D2-4FC4-A0B7-1DB7666C32B7}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{28762DB5-B9D2-4FC4-A0B7-1DB7666C32B7}.Debug|x64.Build.0 = Debug|Any CPU
+		{28762DB5-B9D2-4FC4-A0B7-1DB7666C32B7}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{28762DB5-B9D2-4FC4-A0B7-1DB7666C32B7}.Debug|x86.Build.0 = Debug|Any CPU
+		{28762DB5-B9D2-4FC4-A0B7-1DB7666C32B7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{28762DB5-B9D2-4FC4-A0B7-1DB7666C32B7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{28762DB5-B9D2-4FC4-A0B7-1DB7666C32B7}.Release|x64.ActiveCfg = Release|Any CPU
+		{28762DB5-B9D2-4FC4-A0B7-1DB7666C32B7}.Release|x64.Build.0 = Release|Any CPU
+		{28762DB5-B9D2-4FC4-A0B7-1DB7666C32B7}.Release|x86.ActiveCfg = Release|Any CPU
+		{28762DB5-B9D2-4FC4-A0B7-1DB7666C32B7}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -332,5 +346,6 @@ Global
 		{7D3926D1-27E3-472B-8310-0BC780A48719} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{6B964439-324E-466B-AA68-1E67B3D9183E} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{F645E671-AF24-4EEB-9314-7765CF1AA9B8} = {07D57EEB-2F50-60C4-C011-FE4FA775C9A8}
+		{28762DB5-B9D2-4FC4-A0B7-1DB7666C32B7} = {07D57EEB-2F50-60C4-C011-FE4FA775C9A8}
 	EndGlobalSection
 EndGlobal

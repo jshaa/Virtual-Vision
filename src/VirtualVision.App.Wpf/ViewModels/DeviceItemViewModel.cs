@@ -300,6 +300,7 @@ public static class FaultCatalog
         "camera.virtual" => ["drop-frame", "frame-delay", "wrong-result", "reject-trigger"],
         "motion.virtual" => ["servo-alarm", "following-error", "limit-trip", "home-failure", "settle-delay"],
         "plc.modbus" => ["modbus-delay", "modbus-exception", "modbus-no-response", "modbus-disconnect", "stuck-tag"],
+        "plc.melsec" or "io.melsec" => ["mc-delay", "mc-error", "mc-no-response", "mc-disconnect", "stuck-tag"],
         "io.virtual" => ["stuck-input"],
         "tcp.text" => ["drop-inbound", "inbound-delay"],
         _ => [],

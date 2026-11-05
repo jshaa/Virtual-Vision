@@ -49,7 +49,7 @@ public sealed class PluginAndConformanceTests
 
         Assert.Empty(result.Failures);
         Assert.Equal(
-            ["camera.virtual", "equipment.static", "io.virtual", "motion.virtual", "plc.modbus", "tcp.text"],
+            ["camera.virtual", "equipment.static", "io.virtual", "motion.virtual", "plc.melsec", "plc.modbus", "tcp.text"],
             result.Plugins.Select(p => p.Manifest.Id).Order(StringComparer.Ordinal));
         Assert.All(result.Plugins, p =>
         {
@@ -140,7 +140,7 @@ public sealed class PluginAndConformanceTests
     }
 
     public static TheoryData<IDriver> AllDrivers() =>
-        new() { new ModbusPlcDriver(), new VirtualMotionDriver(), new VirtualCameraDriver(), new VirtualIoDriver(), new GenericTcpDriver(), new StaticEquipmentDriver() };
+        new() { new ModbusPlcDriver(), new VirtualMotionDriver(), new VirtualCameraDriver(), new VirtualIoDriver(), new GenericTcpDriver(), new StaticEquipmentDriver(), new MelsecDriver() };
 
     private static DeviceConfig EmptyConfig(string id) => new(id, id, JsonDocument.Parse("{}").RootElement, []);
 

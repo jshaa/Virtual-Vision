@@ -1,0 +1,8 @@
+{
+  "id": "plc.melsec",
+  "displayName": "Mitsubishi MELSEC PLC",
+  "version": "0.1.0",
+  "abstractionsMajor": 0,
+  "assembly": "VirtualVision.Drivers.Plc.Melsec.dll",
+  "entryType": "VirtualVision.Drivers.MelsecDriver"
+}

@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Virtual Mitsubishi MELSEC PLC served over MC protocol (SLMP) 3E and 4E frames.</Description>
+  </PropertyGroup>
+</Project>
