@@ -5,16 +5,7 @@
     <AdditionalFiles Include="$(RepoRoot)build\BannedSymbols.txt" />
   </ItemGroup>
 
-  <!--
-    Plugins build into artifacts/plugins/<name>/ with their private dependencies, the same layout as an install.
-    Abstractions must not be copied: it has to be the host's single shared copy, or capability casts would fail.
-  -->
-  <PropertyGroup Condition="'$(IsVvPlugin)' == 'true'">
-    <EnableDynamicLoading>true</EnableDynamicLoading>
-    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
-    <OutputPath>$(RepoRoot)artifacts\plugins\$(MSBuildProjectName)\</OutputPath>
-  </PropertyGroup>
+  <!-- Abstractions must not be copied: it has to be the host's single shared copy, or capability casts would fail. -->
   <ItemGroup Condition="'$(IsVvPlugin)' == 'true'">
     <ProjectReference Include="$(RepoRoot)src\VirtualVision.Abstractions\VirtualVision.Abstractions.csproj" Private="false" ExcludeAssets="runtime" />
     <None Include="plugin.json" CopyToOutputDirectory="PreserveNewest" />

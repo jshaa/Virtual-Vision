@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Plugin loading, settings, logging and licensing.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\VirtualVision.Abstractions\VirtualVision.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

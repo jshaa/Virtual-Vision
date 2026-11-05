@@ -14,4 +14,18 @@
     <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
     <NuGetAudit>true</NuGetAudit>
   </PropertyGroup>
+
+  <!--
+    Everything under plugins/ builds as a dynamically loaded plugin into artifacts/plugins/<name>/, the same layout as
+    an install, and holds simulation logic, so determinism rules apply. Set here rather than in a .targets file because
+    OutputPath must be known before the SDK evaluates it.
+  -->
+  <PropertyGroup Condition="$(MSBuildProjectDirectory.Replace('\','/').Contains('/plugins/'))">
+    <IsVvPlugin>true</IsVvPlugin>
+    <EnforceDeterminism>true</EnforceDeterminism>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <OutputPath>$(RepoRoot)artifacts\plugins\$(MSBuildProjectName)\</OutputPath>
+  </PropertyGroup>
 </Project>
