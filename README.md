@@ -1,0 +1,60 @@
+# VirtualVision
+
+스마트팩토리 라인을 짓기 전에 PLC, 카메라, 모션, IO, 로봇 통신을 가상으로 연결해 로직, 배치, 택타임, 안정성을 검증하는 플랫폼입니다.
+
+- **실제 프로그램을 그대로 연결**: Modbus TCP, 텍스트 TCP로 접속하거나 gRPC(C#, C++, Python)를 사용합니다.
+- **반복 가능한 실행**: 같은 시드면 트레이스 해시까지 동일합니다. 라인 28시간 분량을 2초 안에 돌릴 수 있습니다.
+- **실제 치수 기반 배치**: 2D 편집기와 3D 뷰가 mm 단위의 같은 모델을 공유합니다.
+
+## 빠른 시작
+
+필요 환경: Windows, .NET 10 SDK (또는 VS2026)
+
+```bash
+dotnet build VirtualVision.sln
+```
+
+```bash
+dotnet test VirtualVision.sln
+```
+
+화면 실행 (샘플 프로젝트와 시나리오를 함께 엽니다):
+
+```bash
+src/VirtualVision.App.Wpf/bin/Debug/net10.0-windows/VirtualVision.exe samples/line-a/line-a.vvproj samples/line-a/pick-and-place.scenario.json
+```
+
+화면 없이 시나리오 실행:
+
+```bash
+src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe run samples/line-a/line-a.vvproj samples/line-a/pick-and-place.scenario.json --report artifacts/reports/pick
+```
+
+자세한 내용은 [사용 안내서](docs/03-user-guide.md)를 참고하세요.
+
+## 구조
+
+| 경로 | 내용 |
+|---|---|
+| `src/VirtualVision.Abstractions` | 디바이스, 드라이버, Capability, Face 계약 (의존성 없음) |
+| `src/VirtualVision.Engine` | 결정론적 이벤트 루프, 가상 시간 3개 모드, 오류 주입 |
+| `src/VirtualVision.Application` | 프로젝트, 시나리오, 통계, 안정화 러너, 실행 제어 |
+| `src/VirtualVision.Infrastructure` | 플러그인 로더, 설정, 로깅, 라이선스 |
+| `src/VirtualVision.Bridge.Grpc` | 외부 프로그램용 gRPC API |
+| `src/VirtualVision.App.Wpf` | 화면 |
+| `src/VirtualVision.Cli` | 무인 실행 도구 `vv` |
+| `plugins/` | PLC(Modbus), Motion, Camera, IO, 텍스트 TCP 드라이버 |
+| `sdk/` | proto와 C#, Python, C++ 샘플 |
+| `samples/` | 샘플 프로젝트와 시나리오 |
+| `tests/` | 테스트 프로젝트 |
+| `tools/smoke` | 실제 앱을 조작하는 UI 스모크 테스트 |
+
+## 문서
+
+| 문서 | 내용 |
+|---|---|
+| [01-code-analysis.md](docs/01-code-analysis.md) | 이관 전 코드 분석과 결함 목록 |
+| [02-architecture-design.md](docs/02-architecture-design.md) | 아키텍처 결정, 제조사 연결 전략 |
+| [03-user-guide.md](docs/03-user-guide.md) | 실행 방법, 시나리오 작성, 외부 프로그램 연동 |
+| [04-driver-guide.md](docs/04-driver-guide.md) | 드라이버 플러그인과 실기 어댑터 개발 |
+| [05-status.md](docs/05-status.md) | 구현 현황, 미구현 항목, 알려진 한계 |

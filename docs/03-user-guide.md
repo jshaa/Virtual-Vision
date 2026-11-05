@@ -1,0 +1,214 @@
+# 사용 안내서
+
+## 1. 설치와 빌드
+
+필요 환경: Windows, .NET 10 SDK (또는 VS2026). 빌드하면 플러그인이 `artifacts/plugins/`에 만들어지고 실행 파일 옆 `plugins/`로 복사됩니다.
+
+```bash
+dotnet build VirtualVision.sln
+```
+
+## 2. 화면 사용법
+
+```text
+┌ 파일 · 실행 취소 · [설계|수동|자동] · ▶ 시작 ■ 정지 · 시간/배속 · SimTime ──────┐
+│ 팔레트        │ [2D 배치] [3D 뷰] [시나리오]              │ 속성              │
+│ 배치된 디바이스 │                                         │ 위치, 상태, 수동 조작 │
+├──────────────┴─────────────────────────────────────────┴──────────────────┤
+│ [택타임] [로그] [통신 트레이스] [알람] [외부 프로그램]                          │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 설계 모드
+
+| 조작 | 방법 |
+|---|---|
+| 디바이스 추가 | 팔레트에서 끌어다 놓기, 또는 클릭 |
+| 선택 | 클릭, Ctrl+클릭(추가), 빈 곳 드래그(범위), 왼쪽 목록 |
+| 이동 | 드래그 (50mm 격자, Alt로 해제), 방향키 (50mm), 속성 패널에 수치 입력 |
+| 회전 | R (15°), Shift+R (-15°), 속성 패널에 수치 입력 |
+| 화면 | 휠 확대/축소, 우클릭 또는 가운데 드래그 이동, F 전체 보기 |
+| 삭제 | Delete |
+| 실행 취소 | Ctrl+Z / Ctrl+Y |
+
+외곽이 겹치면 해당 디바이스에 빨간 점선이 표시되고 캔버스 아래에 경고가 나타납니다. 경고일 뿐 실행을 막지는 않습니다.
+
+**3D 모델**: 속성 패널에서 STL, OBJ 등을 불러옵니다. **파일 단위(mm, cm, m, inch)를 꼭 지정하세요.** 크기를 자동으로 맞추지 않습니다. 모델이 이상하게 크거나 작다면 단위가 틀린 것입니다. STEP, IGES는 CAD 프로그램에서 STL로 내보낸 뒤 불러옵니다.
+
+### 수동 모드
+
+▶ 시작을 누르면 시뮬레이션이 돌고, 통신 포트와 gRPC가 열립니다. 디바이스를 선택하면 속성 패널에 현재 상태와 수동 명령, 오류 주입이 나타납니다.
+
+포트가 이미 사용 중이면 앱은 계속 동작하고 알람 탭에 표시됩니다.
+
+### 자동 모드
+
+시나리오 탭에서 파일을 열고 ▶ 시나리오 실행을 누릅니다. 택타임 탭에서 평균, P95, 목표 달성률, 단계별 비중, 병목, 실패 사이클을 볼 수 있습니다.
+
+### 시간 모드
+
+| 모드 | 동작 | 언제 쓰나 | 결정론 |
+|---|---|---|---|
+| 실시간 | 벽시계 × 배속 | 외부 프로그램 연결. **외부 프로그램은 1배속으로** | 모델 한정 |
+| 최대 속도 | 다음 이벤트로 즉시 이동 | 시나리오만으로 대량 반복. 외부 접속 불가 | 완전 |
+| Lockstep | 참가자가 응답할 때까지 시간 정지 | SDK로 만든 프로그램을 재현 가능하게 실행 | 클라이언트가 결정론적이면 완전 |
+
+배속을 올리면 시나리오 제한 시간도 벽시계 기준으로 그만큼 짧아집니다. 10배속에서 10초 제한은 실제 1초입니다.
+
+## 3. 명령줄 `vv`
+
+```bash
+src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe run samples/line-a/line-a.vvproj samples/line-a/pick-and-place.scenario.json --report artifacts/reports/pick
+```
+
+```bash
+src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj samples/line-a/pick-and-place.scenario.json --cycles 20000 --report artifacts/reports/soak
+```
+
+| 명령 | 내용 |
+|---|---|
+| `vv run` | 최대 속도로 시나리오 실행. HTML/JSON 리포트 |
+| `vv soak` | 안정화 시험. 실패율, 관리 힙 증가, 핸들 증가로 합격 판정 |
+| `vv serve` | 실시간(또는 `--mode lockstep`)으로 대기. 외부 프로그램 연동 |
+| `vv plugins` | 불러온 플러그인 목록 |
+| `vv import` | 이전 버전 `config.json`을 프로젝트와 시나리오로 변환 |
+| `vv license` | 장비 ID 확인, 키 생성, 라이선스 발급 |
+
+종료 코드: 0 성공, 1 실행/판정 실패, 2 입력 오류. CI에서 그대로 쓸 수 있습니다.
+
+`soak` 합격 기준 옵션: `--max-failure-rate`, `--max-heap-growth-mb`, `--max-handle-growth`. 기본값은 실패율 0, 힙 50MB, 핸들 200개입니다.
+
+## 4. 시나리오 작성
+
+```json
+{
+  "schema": "vv.scenario/1",
+  "name": "검사 후 이송",
+  "cycle": { "count": 100, "targetMs": 5200, "timeoutMs": 20000, "stepTimeoutMs": 8000 },
+  "setup": [ { "type": "home", "id": "원점 X", "device": "gantry", "axis": "X" } ],
+  "steps": [
+    { "type": "setTag", "id": "제품 도착", "device": "plc1", "tag": "Part.Present", "value": 1 },
+    { "type": "trigger", "id": "검사", "device": "cam1", "expect": "ok" },
+    { "type": "move", "id": "이송", "device": "gantry", "targets": { "X": 1200 }, "velocityMmPerS": 800, "accelerationMmPerS2": 3000 }
+  ]
+}
+```
+
+### 단계 종류
+
+| type | 필드 | 동작 |
+|---|---|---|
+| `delay` | `ms` | 시간 대기 |
+| `setTag` | `device`, `tag`, `value` | PLC 태그 쓰기 |
+| `waitTag` | `device`, `tag`, `equalsValue` | 태그 값 대기 |
+| `trigger` | `device`, `expect`(선택: ok, ng) | 촬상 후 프레임 대기. 결과가 다르면 NG |
+| `home` | `device`, `axis` | 원점복귀 |
+| `move` | `device`, `targets`, `velocityMmPerS`, `accelerationMmPerS2` | 이동. 여러 축이면 직선 보간 |
+| `setIo` | `device`, `channel`, `output`, `level` | IO 출력 |
+| `waitIo` | `device`, `channel`, `output`, `level` | IO 대기 |
+| `send` | `device`, `payload` | 텍스트 송신 |
+| `waitMessage` | `device`, `equals`, `alsoCompletedBy`(선택) | 텍스트 대기. 먼저 도착한 메시지도 놓치지 않음 |
+| `inject` | `device`, `payload` | 상대방 메시지 시뮬레이션 |
+| `waitSignal` | `name` | 외부 프로그램의 `Report.Signal` 대기 |
+| `fault` | `device`, `kind`, `probability`, `count`, `magnitude`, `text`, `onlyInCycle` | 오류 주입 |
+| `parallel` | `branches` | 동시 실행. 첫 실패가 나머지를 취소 |
+
+공통 필드: `id`(리포트 이름), `timeoutMs`, `startsCycle`.
+
+`startsCycle: true`는 제품 대기 같은 시작 트리거에 씁니다. 제한 시간 없이 기다리고, **사이클 타임은 이 단계가 끝난 뒤부터** 잽니다.
+
+`cycle` 필드: `count`, `targetMs`, `timeoutMs`, `stepTimeoutMs`, `intervalMs`, `onFailure`(continue, stop). 실패 후 다음 사이클 전에 알람 상태 디바이스를 자동으로 리셋합니다.
+
+`abortOn`: 지정한 메시지가 오면 사이클을 중단합니다. 진행 중인 대기가 모두 취소됩니다.
+
+### 오류 주입
+
+| 드라이버 | kind | magnitude / text |
+|---|---|---|
+| PLC | `modbus-delay` | 추가 지연(ms) |
+| PLC | `modbus-exception` | 예외 코드 |
+| PLC | `modbus-no-response`, `modbus-disconnect` | |
+| PLC | `stuck-tag` | text: 태그 이름 |
+| Camera | `drop-frame`, `wrong-result`, `reject-trigger` | |
+| Camera | `frame-delay` | 추가 지연(ms) |
+| Motion | `servo-alarm`, `following-error`, `limit-trip` | 이동 중 발생 지점 (0~1) |
+| Motion | `home-failure` | |
+| Motion | `settle-delay` | 추가 지연(ms) |
+| IO | `stuck-input` | 채널 번호 |
+| 텍스트 TCP | `drop-inbound` | |
+| 텍스트 TCP | `inbound-delay` | 추가 지연(ms) |
+
+공통 필드: `probability`(회당 확률), `count`(횟수, 없으면 무제한). 확률은 시드 기반이라 재현됩니다.
+
+## 5. 외부 프로그램 연동
+
+먼저 시뮬레이션을 대기시킵니다.
+
+```bash
+src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe serve samples/line-a/line-a.vvproj --scenario samples/line-a/external-program.scenario.json
+```
+
+### 방법 A: 프로토콜 그대로 (코드 수정 없음)
+
+실제 PLC에 접속하던 프로그램은 **IP와 포트만 바꾸면** 됩니다. 샘플 프로젝트 주소는 Modbus TCP `127.0.0.1:1502`, 텍스트 TCP `127.0.0.1:30000`입니다.
+
+[sdk/cpp/modbus_client.cpp](../sdk/cpp/modbus_client.cpp)는 라이브러리 없이 Winsock만 쓰는 C++ 예제입니다. Visual Studio 개발자 프롬프트에서 빌드합니다.
+
+```bash
+cl /EHsc /std:c++17 sdk/cpp/modbus_client.cpp ws2_32.lib
+```
+
+### 방법 B: gRPC
+
+기본 주소는 `http://127.0.0.1:50051`입니다. API는 [virtualvision.proto](../sdk/proto/virtualvision/v1/virtualvision.proto)에 있습니다.
+
+**C#**
+
+```bash
+dotnet run --project sdk/csharp/samples/PickAndPlaceClient
+```
+
+**Python**
+
+```bash
+cd sdk/python && pip install -r requirements.txt && python generate.py && python pick_and_place.py
+```
+
+**C++** (vcpkg로 gRPC 설치 필요. 이 샘플은 아직 빌드 검증하지 못했습니다.)
+
+```bash
+cmake -S sdk/cpp -B build/cpp -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake
+```
+
+### 재현 가능한 실행 (Lockstep)
+
+`vv serve --mode lockstep`으로 시작하고 `Simulation.JoinLockstep`에 참가하면, 프로그램이 틱에 응답할 때까지 시뮬레이션 시간이 멈춥니다. 틱을 받은 뒤 명령을 보내고 응답하면, 그 명령은 시간이 흐르기 전에 적용됩니다.
+
+## 6. 이전 버전에서 이관
+
+```bash
+src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe import path/to/config.json imported
+```
+
+화면에서는 **기존 설정 가져오기** 버튼을 사용합니다. 장비는 텍스트 TCP 디바이스로, 고정 5단계 시퀀스는 시나리오 파일로 변환됩니다.
+
+**동작 변경**: Server 모드는 이제 설정한 `Host`에 바인딩합니다. 기존 기본값은 `127.0.0.1`이라 다른 PC에서는 접속할 수 없습니다. 원격 접속이 필요하면 설정에서 `0.0.0.0` 또는 해당 IP로 지정하세요. 이 포트들은 인증이 없으므로 공장망 노출에 주의해야 합니다.
+
+## 7. 파일 위치
+
+| 내용 | 위치 |
+|---|---|
+| 프로젝트, 시나리오 | 사용자가 지정 (`.vvproj`, `.json`) |
+| 로그 | `%AppData%\VirtualVision\logs` (14일 보관) |
+| 크래시 리포트 | `%AppData%\VirtualVision\crash` |
+| 설정 | `%AppData%\VirtualVision\settings.json` (`bridgePort` 등) |
+| 라이선스 | `%ProgramData%\VirtualVision\license.vvlic` |
+| 추가 플러그인 | `%ProgramData%\VirtualVision\plugins` |
+
+`VIRTUALVISION_DATA` 환경 변수를 설정하면 모든 위치를 한 폴더로 옮길 수 있습니다.
+
+## 8. 측정값의 한계
+
+Windows는 실시간 OS가 아닙니다. 실시간 모드의 타이밍 지터는 상태 표시줄과 리포트에 표시되며, 이 실행 환경에서는 최대 수십 ms까지 관찰되었습니다. 택타임 결과는 로직과 통신 대기 시간 검증용으로 쓰고, PLC 스캔 수준의 하드 리얼타임 검증에는 쓰지 마세요.
+
+첫 사이클은 외부 프로그램이 접속하기까지의 시간을 포함할 수 있으니, 시나리오에 `startsCycle` 또는 준비 단계를 두면 좋습니다.
