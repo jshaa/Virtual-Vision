@@ -189,6 +189,16 @@ public sealed class PlcTests
             Assert.Equal(new short[] { 1, 2, 3 }, client.ReadHoldingRegisters<short>(0, 200, 3).ToArray());
             Assert.Equal(1, client.ReadCoils(0, 0, 1)[0] & 1);
             Assert.Equal(65000, client.ReadInputRegisters<ushort>(0, 5, 1)[0]);
+
+            await engine.InvokeAsync(() =>
+            {
+                plc.WriteTag("Sensor", 1);
+                return true;
+            });
+            Assert.Equal(1, client.ReadDiscreteInputs(0, 1, 1)[0] & 1);
+
+            client.WriteMultipleCoils(0, 8, [true, false, true]);
+            Assert.Equal(0b101, client.ReadCoils(0, 8, 3)[0] & 0b111);
         }
         finally
         {

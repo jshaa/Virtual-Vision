@@ -9,7 +9,7 @@
 | 자동 테스트 | 204건 통과 (Engine 20, Drivers 80, Application 47, Bridge 13, App 24, Infrastructure 20) | `dotnet test` |
 | 결정론 | 같은 시드에서 트레이스 해시 동일 | 테스트, CLI 2회 실행 비교 |
 | 안정화 | 20,000사이클(시뮬레이션 약 28시간) 합격, 실행 1.6초, 관리 힙 1.4→4.9MB, 핸들 259→261 | `vv soak` |
-| Modbus 호환성 | FC 1, 2, 3, 4, 5, 6, 16 (FC 15는 단위 테스트만) | FluentModbus 클라이언트로 실제 TCP 통신 |
+| Modbus 호환성 | 구현한 기능 코드 전체 (FC 1, 2, 3, 4, 5, 6, 15, 16) | FluentModbus 클라이언트로 실제 TCP 통신 |
 | 외부 연동 (C#) | gRPC로 시나리오 5사이클 완주 | 별도 프로세스로 실행 |
 | 외부 연동 (Python) | gRPC로 시나리오 5사이클 완주 | 별도 프로세스로 실행 (Python 3.12) |
 | 외부 연동 (C++) | Modbus TCP로 시나리오 5사이클 완주 | VS2017로 빌드 후 별도 프로세스로 실행 |
