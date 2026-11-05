@@ -24,7 +24,7 @@ namespace VirtualVision.Core.Networking
         private TcpListener _listener;
         private CancellationTokenSource _cts;
 
-        public TcpServerEndpoint(string equipmentId, bool autoAppendCrLf, int port, SessionManager sessionManager, IMessenger messenger, TimeProvider timeProvider)
+        public TcpServerEndpoint(string equipmentId, bool autoAppendCrLf, string host, int port, SessionManager sessionManager, IMessenger messenger, TimeProvider timeProvider)
             : base(equipmentId, autoAppendCrLf, sessionManager, messenger, timeProvider)
         {
             _port = port;

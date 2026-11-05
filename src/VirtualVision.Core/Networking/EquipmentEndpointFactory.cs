@@ -26,7 +26,7 @@ namespace VirtualVision.Core.Networking
             switch (mode)
             {
                 case EquipmentEndpointMode.Server:
-                    return new TcpServerEndpoint(config.Id, config.AutoAppendCrLf, config.Port, _sessionManager, _messenger, _timeProvider);
+                    return new TcpServerEndpoint(config.Id, config.AutoAppendCrLf, config.Host, config.Port, _sessionManager, _messenger, _timeProvider);
                 case EquipmentEndpointMode.Client:
                     return new TcpClientEndpoint(config.Id, config.AutoAppendCrLf, config.Host, config.Port, _sessionManager, _messenger, _timeProvider, _retryOptions);
                 default:

@@ -11,6 +11,12 @@ namespace VirtualVision.Core.Framing
     public sealed class LineFramer : IMessageFramer
     {
         private readonly List<byte> _buffer = new List<byte>();
+        private readonly int _maxLineBytes;
+
+        public LineFramer(int maxLineBytes = 1024 * 1024)
+        {
+            _maxLineBytes = maxLineBytes;
+        }
 
         public IEnumerable<string> Feed(byte[] buffer, int count)
         {
