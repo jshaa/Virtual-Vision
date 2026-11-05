@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Threading;
 using Serilog.Core;
+using VirtualVision.Application.Cad;
 using VirtualVision.Application.Running;
 using VirtualVision.Bridge.Grpc;
 using VirtualVision.Infrastructure.Hosting;
@@ -55,7 +56,8 @@ public partial class App : System.Windows.Application
             return (bridge, bridge.Address);
         });
 
-        var shell = new ShellViewModel(registry, controller, new WpfUserDialogs(), failures, license.Current.DisplayText);
+        var cad = new CadLibrary(Path.Combine(_paths.UserRoot, "cad-cache"), PythonCadConverter.Locate(_paths.UserRoot));
+        var shell = new ShellViewModel(registry, controller, new WpfUserDialogs(), failures, cad, license.Current.DisplayText);
         if (license.Current.Status is LicenseStatus.Expired or LicenseStatus.Invalid)
         {
             shell.StatusText = license.Current.Message;

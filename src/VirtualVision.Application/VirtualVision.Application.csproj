@@ -4,6 +4,11 @@
     <EnforceDeterminism>true</EnforceDeterminism>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The CAD kernel runs as a separate process. These reach every host's output folder. -->
+    <None Include="..\..\tools\cad\cad_to_stl.py" Link="tools\cad\cad_to_stl.py" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\tools\cad\requirements.txt" Link="tools\cad\requirements.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\VirtualVision.Engine\VirtualVision.Engine.csproj" />
     <ProjectReference Include="..\VirtualVision.Infrastructure\VirtualVision.Infrastructure.csproj" />
   </ItemGroup>

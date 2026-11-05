@@ -27,6 +27,7 @@
     <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Motion.Virtual\VirtualVision.Drivers.Motion.Virtual.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Camera.Virtual\VirtualVision.Drivers.Camera.Virtual.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Io.Virtual\VirtualVision.Drivers.Io.Virtual.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Equipment\VirtualVision.Drivers.Equipment.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.GenericTcp\VirtualVision.Drivers.GenericTcp.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 </Project>

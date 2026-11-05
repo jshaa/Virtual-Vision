@@ -6,6 +6,7 @@ using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VirtualVision.Abstractions;
+using VirtualVision.Application.Cad;
 using VirtualVision.Application.Projects;
 using VirtualVision.Application.Running;
 using VirtualVision.Application.Scenarios;
@@ -50,11 +51,6 @@ public sealed record LogLine(string Time, string Source, string Kind, string Det
 /// <param name="DisplayName">Its label.</param>
 public sealed record ClockChoice(ClockMode Mode, string DisplayName);
 
-/// <summary>A length unit choice for imported 3D models.</summary>
-/// <param name="DisplayName">Its label.</param>
-/// <param name="MillimetersPerUnit">Its size.</param>
-public sealed record ModelUnit(string DisplayName, double MillimetersPerUnit);
-
 /// <summary>
 /// The main screen's state and commands. Holds no UI types, so it can be tested without a window. The window calls
 /// <see cref="TickAsync"/> on a timer, and that is the only place engine output reaches the display: a slow UI can
@@ -68,8 +64,8 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     private const string ScenarioFilter = "시나리오 (*.json)|*.json|모든 파일 (*.*)|*.*";
     private const string ReportFilter = "HTML 리포트 (*.html)|*.html";
     private const string LogFilter = "텍스트 파일 (*.txt)|*.txt";
-    private const string ModelFilter = "3D 모델 (*.stl;*.obj;*.3ds;*.lwo;*.off)|*.stl;*.obj;*.3ds;*.lwo;*.off|모든 파일 (*.*)|*.*";
     private const int MaxLogLines = 2000;
+    private const double PlacementGapMm = 300;
     private const int MaxLinesPerTick = 300;
     private const double StatisticsIntervalTicks = 10;
 
@@ -131,7 +127,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     private string _externalAddress = "실행 중이 아닙니다";
 
     [ObservableProperty]
-    private ModelUnit _selectedModelUnit;
+    private bool _isCadBusy;
 
     [ObservableProperty]
     private string _bottomInfo = string.Empty;
@@ -143,9 +139,11 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     /// <param name="controller">Starts and stops runs.</param>
     /// <param name="dialogs">Asks the user things.</param>
     /// <param name="pluginFailures">Plugins that failed to load, to show as alarms.</param>
+    /// <param name="cad">Reads CAD files.</param>
     /// <param name="licenseText">Edition text for the title bar.</param>
-    public ShellViewModel(DriverRegistry registry, RunController controller, IUserDialogs dialogs, IReadOnlyList<PluginLoadFailure> pluginFailures, string licenseText = "")
+    public ShellViewModel(DriverRegistry registry, RunController controller, IUserDialogs dialogs, IReadOnlyList<PluginLoadFailure> pluginFailures, CadLibrary cad, string licenseText = "")
     {
+        Cad = cad;
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(pluginFailures);
         _registry = registry;
@@ -160,8 +158,6 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
             .ToList();
         ClockChoices = [new(ClockMode.RealTime, "실시간"), new(ClockMode.AsFastAsPossible, "최대 속도"), new(ClockMode.Lockstep, "Lockstep")];
         _selectedClock = ClockChoices[0];
-        ModelUnits = [new("mm", 1), new("cm", 10), new("m", 1000), new("inch", 25.4)];
-        _selectedModelUnit = ModelUnits[0];
         Rates = [0.1, 0.5, 1, 2, 5, 10];
 
         NewProjectCommand = new RelayCommand(NewProject);
@@ -186,7 +182,9 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         ClearLogCommand = new RelayCommand(ClearLogs);
         ArmFaultCommand = new AsyncRelayCommand(ArmFaultAsync, () => IsRunning && SelectedDevice is not null);
         ClearFaultsCommand = new AsyncRelayCommand(ClearFaultsAsync, () => IsRunning && SelectedDevice is not null);
-        LoadModelCommand = new RelayCommand(LoadModel, () => CanEditLayout && SelectedDevice is not null);
+        ImportCadCommand = new AsyncRelayCommand(ImportCadAsNewDeviceAsync, () => CanEditLayout && !IsCadBusy);
+        LoadModelCommand = new AsyncRelayCommand(LoadModelAsync, () => CanEditLayout && !IsCadBusy && SelectedDevice is not null);
+        EditModelCommand = new AsyncRelayCommand(EditModelAsync, () => CanEditLayout && !IsCadBusy && SelectedDevice?.Definition.Model is not null);
         ClearModelCommand = new RelayCommand(ClearModel, () => CanEditLayout && SelectedDevice?.Definition.Model is not null);
 
         foreach (var failure in pluginFailures)
@@ -241,8 +239,8 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     /// <summary>The speed choices.</summary>
     public IReadOnlyList<double> Rates { get; }
 
-    /// <summary>The length unit choices for imported models.</summary>
-    public IReadOnlyList<ModelUnit> ModelUnits { get; }
+    /// <summary>Reads CAD files.</summary>
+    public CadLibrary Cad { get; }
 
     /// <summary>Starts an empty project.</summary>
     public IRelayCommand NewProjectCommand { get; }
@@ -310,8 +308,14 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Disarms the selected device's faults.</summary>
     public IAsyncRelayCommand ClearFaultsCommand { get; }
 
-    /// <summary>Loads a 3D model for the selected device.</summary>
-    public IRelayCommand LoadModelCommand { get; }
+    /// <summary>Places a new device from a CAD file.</summary>
+    public IAsyncRelayCommand ImportCadCommand { get; }
+
+    /// <summary>Replaces the selected device's CAD model.</summary>
+    public IAsyncRelayCommand LoadModelCommand { get; }
+
+    /// <summary>Changes the unit or orientation of the selected device's CAD model.</summary>
+    public IAsyncRelayCommand EditModelCommand { get; }
 
     /// <summary>Returns the selected device to its default shape.</summary>
     public IRelayCommand ClearModelCommand { get; }
@@ -500,6 +504,15 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>Finds a model's file, wherever the project file is now.</summary>
+    /// <param name="model">The model reference.</param>
+    /// <returns>The full path.</returns>
+    public string ResolveModelPath(ModelReference model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        return ProjectStore.ResolveModelPath(model.Path, _editor.FilePath);
+    }
+
     /// <summary>Reports that a device's 3D model could not be loaded. The view falls back to the default shape.</summary>
     /// <param name="deviceId">The device.</param>
     /// <param name="reason">Why it failed.</param>
@@ -520,9 +533,10 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     {
         ArmFaultCommand.NotifyCanExecuteChanged();
         ClearFaultsCommand.NotifyCanExecuteChanged();
-        LoadModelCommand.NotifyCanExecuteChanged();
-        ClearModelCommand.NotifyCanExecuteChanged();
+        NotifyModelCommands();
     }
+
+    partial void OnIsCadBusyChanged(bool value) => NotifyModelCommands();
 
     partial void OnIsRunningChanged(bool value)
     {
@@ -562,7 +576,14 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         RunScenarioCommand.NotifyCanExecuteChanged();
         ArmFaultCommand.NotifyCanExecuteChanged();
         ClearFaultsCommand.NotifyCanExecuteChanged();
+        NotifyModelCommands();
+    }
+
+    private void NotifyModelCommands()
+    {
+        ImportCadCommand.NotifyCanExecuteChanged();
         LoadModelCommand.NotifyCanExecuteChanged();
+        EditModelCommand.NotifyCanExecuteChanged();
         ClearModelCommand.NotifyCanExecuteChanged();
     }
 
@@ -640,7 +661,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     private void ValidateLayout()
     {
-        var issues = LayoutValidator.Validate(_editor.Project, d => _registry.DeviceTypes.FirstOrDefault(t => t.Id == d.Type)?.Footprint);
+        var issues = LayoutValidator.Validate(_editor.Project, d => _registry.DeviceTypes.FirstOrDefault(t => t.Id == d.Type) is { } type ? d.RealSize(type.Footprint) : null);
         LayoutIssues.Clear();
         var involved = new HashSet<string>(StringComparer.Ordinal);
         foreach (var issue in issues)
@@ -1129,27 +1150,90 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    private void LoadModel()
+    private async Task<CadInspection?> InspectCadAsync(string path)
+    {
+        IsCadBusy = true;
+        StatusText = $"CAD 읽는 중: {Path.GetFileName(path)}";
+        try
+        {
+            var inspection = await Cad.InspectAsync(path);
+            StatusText = "준비";
+            return inspection;
+        }
+        catch (Exception ex) when (ex is CadFormatException or IOException or UnauthorizedAccessException)
+        {
+            StatusText = "CAD를 불러오지 못했습니다";
+            _dialogs.ShowError("CAD를 불러올 수 없습니다", ex.Message);
+            return null;
+        }
+        finally
+        {
+            IsCadBusy = false;
+        }
+    }
+
+    private async Task ImportCadAsNewDeviceAsync()
+    {
+        var path = _dialogs.PickFileToOpen("CAD 불러오기", CadLibrary.FileFilter);
+        if (path is null || await InspectCadAsync(path) is not { } inspection)
+        {
+            return;
+        }
+
+        var defaultType = _registry.DeviceTypes.FirstOrDefault(t => t.Id == "equipment.static") ?? _registry.DeviceTypes.FirstOrDefault();
+        var settings = new CadImportViewModel(inspection, _registry.DeviceTypes, defaultType);
+        if (settings.SelectedType is null || !_dialogs.ConfirmCadImport(settings, Cad))
+        {
+            return;
+        }
+
+        // Placed beside what is already there, so a new device never lands on top of another.
+        var size = settings.RealSize;
+        var right = Devices.Count == 0 ? 0 : Devices.Max(d => d.X + (Math.Max(d.WidthMm, d.DepthMm) / 2)) + PlacementGapMm;
+        var device = _editor.AddDeviceWithModel(settings.SelectedType, settings.BuildReference(), settings.DisplayName, right + (size.WidthMm / 2), size.DepthMm / 2);
+        SelectOnly(device.Id);
+        ProjectReplaced?.Invoke();
+    }
+
+    private async Task LoadModelAsync()
     {
         if (SelectedDevice is not { } device)
         {
             return;
         }
 
-        var path = _dialogs.PickFileToOpen("3D 모델 불러오기", ModelFilter);
-        if (path is null)
+        var path = _dialogs.PickFileToOpen("CAD 불러오기", CadLibrary.FileFilter);
+        if (path is null || await InspectCadAsync(path) is not { } inspection)
         {
             return;
         }
 
-        var extension = Path.GetExtension(path).ToLowerInvariant();
-        if (extension is ".step" or ".stp" or ".iges" or ".igs" or ".sldprt" or ".sldasm")
+        var settings = new CadImportViewModel(inspection, [], null);
+        if (_dialogs.ConfirmCadImport(settings, Cad))
         {
-            _dialogs.ShowError("지원하지 않는 형식입니다", "STEP, IGES, SLDPRT는 메시가 아니라서 바로 불러올 수 없습니다.\nCAD 프로그램에서 STL 또는 OBJ로 내보낸 뒤 불러오세요.");
+            _editor.SetModel(device.Id, settings.BuildReference());
+        }
+    }
+
+    private async Task EditModelAsync()
+    {
+        if (SelectedDevice is not { Definition.Model: { } current } device)
+        {
             return;
         }
 
-        _editor.SetModel(device.Id, new ModelReference { Path = path, MillimetersPerUnit = SelectedModelUnit.MillimetersPerUnit });
+        if (await InspectCadAsync(ResolveModelPath(current)) is not { } inspection)
+        {
+            return;
+        }
+
+        var settings = new CadImportViewModel(inspection, [], null, current);
+        if (_dialogs.ConfirmCadImport(settings, Cad))
+        {
+            var updated = settings.BuildReference();
+            updated.Path = current.Path;
+            _editor.SetModel(device.Id, updated);
+        }
     }
 
     private void ClearModel()

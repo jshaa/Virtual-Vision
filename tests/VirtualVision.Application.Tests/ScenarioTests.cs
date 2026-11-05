@@ -13,7 +13,7 @@ namespace VirtualVision.Application.Tests;
 public sealed class ScenarioTests
 {
     internal static DriverRegistry Registry() =>
-        new([new ModbusPlcDriver(), new VirtualMotionDriver(), new VirtualCameraDriver(), new VirtualIoDriver(), new GenericTcpDriver()]);
+        new([new ModbusPlcDriver(), new VirtualMotionDriver(), new VirtualCameraDriver(), new VirtualIoDriver(), new GenericTcpDriver(), new StaticEquipmentDriver()]);
 
     internal static string SamplePath(string name)
     {

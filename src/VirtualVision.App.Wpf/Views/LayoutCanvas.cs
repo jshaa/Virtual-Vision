@@ -466,7 +466,12 @@ public sealed class LayoutCanvas : FrameworkElement
         dc.DrawLine(pen, new Point(center.X + (width * 0.4), center.Y), new Point(center.X + (width / 2), center.Y));
         dc.Pop();
 
-        var name = Label(device.DisplayName, 12, TextBrush);
+        // Long names under narrow devices would run into their neighbors, so they are shortened. The list shows them in full.
+        const int MaxOutsideLabel = 14;
+        var fullName = Label(device.DisplayName, 12, TextBrush);
+        var fitsInside = width >= fullName.Width + 6;
+        var label = !fitsInside && device.DisplayName.Length > MaxOutsideLabel ? device.DisplayName[..MaxOutsideLabel] + "…" : device.DisplayName;
+        var name = Label(label, 12, TextBrush);
         var size = Label(string.Create(CultureInfo.InvariantCulture, $"{device.WidthMm:0}×{device.DepthMm:0}"), 10, MutedBrush);
         var top = center.Y + (Math.Max(width, depth) / 2) + 2;
         if (width >= name.Width + 6 && depth >= name.Height + size.Height)

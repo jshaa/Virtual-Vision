@@ -1,5 +1,8 @@
 using System.Windows;
 using Microsoft.Win32;
+using VirtualVision.Application.Cad;
+using VirtualVision.ViewModels;
+using VirtualVision.Views;
 
 namespace VirtualVision.Services;
 
@@ -41,6 +44,12 @@ public interface IUserDialogs
     /// <param name="projectName">The project's name.</param>
     /// <returns>The user's choice.</returns>
     SaveChoice AskToSave(string projectName);
+
+    /// <summary>Lets the user confirm how a CAD file maps to real size.</summary>
+    /// <param name="settings">The settings being decided. Changed by the user.</param>
+    /// <param name="library">Loads the preview mesh.</param>
+    /// <returns>True when confirmed.</returns>
+    bool ConfirmCadImport(CadImportViewModel settings, CadLibrary library);
 }
 
 /// <summary>Standard Windows dialogs.</summary>
@@ -58,6 +67,13 @@ public sealed class WpfUserDialogs : IUserDialogs
     {
         var dialog = new SaveFileDialog { Title = title, Filter = filter, FileName = suggestedName };
         return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
+
+    /// <inheritdoc />
+    public bool ConfirmCadImport(CadImportViewModel settings, CadLibrary library)
+    {
+        var window = new CadImportWindow(settings, library) { Owner = System.Windows.Application.Current.MainWindow };
+        return window.ShowDialog() == true;
     }
 
     /// <inheritdoc />

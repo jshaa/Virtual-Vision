@@ -149,6 +149,33 @@ public sealed class ProjectEditor
         return device;
     }
 
+    /// <summary>Adds a device with a CAD model as one undoable step.</summary>
+    /// <param name="type">The device type.</param>
+    /// <param name="model">The model, including its real size.</param>
+    /// <param name="displayName">The device's name.</param>
+    /// <param name="x">Position along X, in millimeters.</param>
+    /// <param name="y">Position along Y, in millimeters.</param>
+    /// <returns>The new device.</returns>
+    public DeviceDefinition AddDeviceWithModel(DeviceTypeDescriptor type, ModelReference model, string displayName, double x, double y)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        var prefix = type.Category == DeviceCategory.Other ? "equipment" : type.Category.ToString().ToLowerInvariant();
+        var device = new DeviceDefinition
+        {
+            Id = NextDeviceId(prefix),
+            Type = type.Id,
+            DisplayName = displayName,
+            Pose = new Pose { X = x, Y = y },
+            Faces = type.DefaultProtocols.Select(p => new FaceDefinition { Protocol = p, Settings = new JsonObject() }).ToList(),
+            Model = model,
+        };
+        Execute(new DelegateCommand(
+            $"{displayName} 추가",
+            () => Project.Devices.Add(device),
+            () => Project.Devices.Remove(device)));
+        return device;
+    }
+
     /// <summary>Removes devices. One undo restores them all, in their original positions in the list.</summary>
     /// <param name="deviceIds">The devices to remove.</param>
     public void RemoveDevices(IEnumerable<string> deviceIds)

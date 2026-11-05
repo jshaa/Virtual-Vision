@@ -89,6 +89,7 @@
                     </Grid.RowDefinitions>
                     <DockPanel Grid.Row="0">
                         <TextBlock DockPanel.Dock="Top" Text="디바이스 팔레트" FontWeight="SemiBold" />
+                        <Button DockPanel.Dock="Top" Content="CAD 불러오기..." Style="{StaticResource PrimaryButton}" Command="{Binding ImportCadCommand}" Margin="0,4,0,4" ToolTip="STL, STEP, IGES, OBJ를 실제 치수로 배치합니다" />
                         <TextBlock DockPanel.Dock="Top" Text="캔버스로 끌어다 놓거나 클릭해서 추가" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,0,0,4" TextWrapping="Wrap" />
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <ItemsControl ItemsSource="{Binding Palette}">
@@ -230,15 +231,14 @@
                                 <TextBlock Grid.Row="1" Grid.Column="2" Text="회전" Style="{StaticResource FieldLabel}" />
                                 <TextBox Grid.Row="1" Grid.Column="3" Text="{Binding YawDeg, UpdateSourceTrigger=LostFocus, StringFormat=0.##}" KeyDown="PropertyField_KeyDown" Margin="0,2" />
                             </Grid>
-                            <TextBlock Text="{Binding SizeText}" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,2,0,0" />
+                            <TextBlock Text="실제 크기 (가로 × 세로 × 높이)" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="{Binding SizeText}" FontFamily="Consolas, Malgun Gothic" FontSize="12" />
 
                             <TextBlock Text="3D 모델" Style="{StaticResource SectionTitle}" />
                             <TextBlock Text="{Binding ModelText}" TextTrimming="CharacterEllipsis" />
                             <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                                <TextBlock Text="파일 단위" Style="{StaticResource FieldLabel}" />
-                                <ComboBox Width="64" ItemsSource="{Binding DataContext.ModelUnits, RelativeSource={RelativeSource AncestorType=Window}}"
-                                          SelectedItem="{Binding DataContext.SelectedModelUnit, RelativeSource={RelativeSource AncestorType=Window}}" DisplayMemberPath="DisplayName" />
-                                <Button Content="불러오기" Command="{Binding DataContext.LoadModelCommand, RelativeSource={RelativeSource AncestorType=Window}}" Margin="6,0,0,0" />
+                                <Button Content="CAD 변경" Command="{Binding DataContext.LoadModelCommand, RelativeSource={RelativeSource AncestorType=Window}}" Margin="0,0,2,0" />
+                                <Button Content="단위·방향" Command="{Binding DataContext.EditModelCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
                                 <Button Content="기본 형상" Command="{Binding DataContext.ClearModelCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
                             </StackPanel>
 
@@ -420,6 +420,7 @@
         <Border Grid.Row="4" Background="{StaticResource Surface}" BorderBrush="{StaticResource Border}" BorderThickness="0,1,0,0" Padding="8,2">
             <DockPanel>
                 <TextBlock DockPanel.Dock="Right" Text="{Binding JitterText}" Foreground="{StaticResource Muted}" FontSize="12" />
+                <ProgressBar DockPanel.Dock="Right" Width="120" Height="10" IsIndeterminate="True" Margin="8,0" Visibility="{Binding IsCadBusy, Converter={StaticResource BoolToVisibility}}" />
                 <TextBlock Text="{Binding StatusText}" FontSize="12" TextTrimming="CharacterEllipsis" />
             </DockPanel>
         </Border>

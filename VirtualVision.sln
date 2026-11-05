@@ -53,6 +53,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VirtualVision.App.Tests", "
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VirtualVision.Infrastructure.Tests", "tests\VirtualVision.Infrastructure.Tests\VirtualVision.Infrastructure.Tests.csproj", "{6B964439-324E-466B-AA68-1E67B3D9183E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VirtualVision.Drivers.Equipment", "plugins\VirtualVision.Drivers.Equipment\VirtualVision.Drivers.Equipment.csproj", "{F645E671-AF24-4EEB-9314-7765CF1AA9B8}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -291,6 +293,18 @@ Global
 		{6B964439-324E-466B-AA68-1E67B3D9183E}.Release|x64.Build.0 = Release|Any CPU
 		{6B964439-324E-466B-AA68-1E67B3D9183E}.Release|x86.ActiveCfg = Release|Any CPU
 		{6B964439-324E-466B-AA68-1E67B3D9183E}.Release|x86.Build.0 = Release|Any CPU
+		{F645E671-AF24-4EEB-9314-7765CF1AA9B8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F645E671-AF24-4EEB-9314-7765CF1AA9B8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F645E671-AF24-4EEB-9314-7765CF1AA9B8}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{F645E671-AF24-4EEB-9314-7765CF1AA9B8}.Debug|x64.Build.0 = Debug|Any CPU
+		{F645E671-AF24-4EEB-9314-7765CF1AA9B8}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{F645E671-AF24-4EEB-9314-7765CF1AA9B8}.Debug|x86.Build.0 = Debug|Any CPU
+		{F645E671-AF24-4EEB-9314-7765CF1AA9B8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F645E671-AF24-4EEB-9314-7765CF1AA9B8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F645E671-AF24-4EEB-9314-7765CF1AA9B8}.Release|x64.ActiveCfg = Release|Any CPU
+		{F645E671-AF24-4EEB-9314-7765CF1AA9B8}.Release|x64.Build.0 = Release|Any CPU
+		{F645E671-AF24-4EEB-9314-7765CF1AA9B8}.Release|x86.ActiveCfg = Release|Any CPU
+		{F645E671-AF24-4EEB-9314-7765CF1AA9B8}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -317,5 +331,6 @@ Global
 		{39F2DC17-369B-438E-96A2-7EA8F9164BC0} = {9CB9ED96-8066-78F7-2D15-581B06D11AAE}
 		{7D3926D1-27E3-472B-8310-0BC780A48719} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{6B964439-324E-466B-AA68-1E67B3D9183E} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{F645E671-AF24-4EEB-9314-7765CF1AA9B8} = {07D57EEB-2F50-60C4-C011-FE4FA775C9A8}
 	EndGlobalSection
 EndGlobal

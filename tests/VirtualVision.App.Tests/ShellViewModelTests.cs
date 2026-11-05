@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using VirtualVision.Abstractions;
+using VirtualVision.Application.Cad;
 using VirtualVision.Application.Projects;
 using VirtualVision.Application.Running;
 using VirtualVision.Drivers;
@@ -28,6 +29,10 @@ public sealed class ShellViewModelTests
 
         public List<string> Errors { get; } = [];
 
+        public Func<CadImportViewModel, bool> OnCadImport { get; set; } = _ => true;
+
+        public bool ConfirmCadImport(CadImportViewModel settings, CadLibrary library) => OnCadImport(settings);
+
         public string? PickFileToOpen(string title, string filter) => NextOpen;
 
         public string? PickFileToSave(string title, string filter, string suggestedName) => NextSave;
@@ -42,13 +47,21 @@ public sealed class ShellViewModelTests
     }
 
     private static DriverRegistry Registry() =>
-        new([new ModbusPlcDriver(), new VirtualMotionDriver(), new VirtualCameraDriver(), new VirtualIoDriver(), new GenericTcpDriver()]);
+        new([new ModbusPlcDriver(), new VirtualMotionDriver(), new VirtualCameraDriver(), new VirtualIoDriver(), new GenericTcpDriver(), new StaticEquipmentDriver()]);
+
+    private sealed class NoConverter : ICadConverter
+    {
+        public bool IsAvailable => false;
+
+        public Task ConvertAsync(string source, string output, CancellationToken cancellationToken) => throw new InvalidOperationException();
+    }
 
     private static (ShellViewModel Shell, FakeDialogs Dialogs) Create(IReadOnlyList<PluginLoadFailure>? failures = null)
     {
         var dialogs = new FakeDialogs();
         var registry = Registry();
-        return (new ShellViewModel(registry, new RunController(registry), dialogs, failures ?? []), dialogs);
+        var cad = new CadLibrary(Directory.CreateTempSubdirectory("vv-shell-cad").FullName, new NoConverter());
+        return (new ShellViewModel(registry, new RunController(registry), dialogs, failures ?? [], cad), dialogs);
     }
 
     private static string TempFile(string name) => Path.Combine(Directory.CreateTempSubdirectory("vv-shell").FullName, name);
@@ -76,7 +89,7 @@ public sealed class ShellViewModelTests
     {
         var (shell, _) = Create();
 
-        Assert.Equal(5, shell.Palette.Sum(g => g.Items.Count));
+        Assert.Equal(6, shell.Palette.Sum(g => g.Items.Count));
         Assert.Contains(shell.Palette, g => g.Title == "카메라");
     }
 
@@ -492,25 +505,5 @@ public sealed class ShellViewModelTests
 
         Assert.Equal("CMD", Assert.Single(shell.Devices).Id);
         Assert.Contains("PICKING_READY", shell.ScenarioText);
-    }
-
-    [Fact]
-    public void ImportedModel_RecordsDeclaredUnit_InsteadOfRescaling()
-    {
-        var (shell, dialogs) = Create();
-        shell.AddDeviceAt("camera.virtual", 0, 0);
-        shell.SelectedModelUnit = shell.ModelUnits.Single(u => u.DisplayName == "m");
-        dialogs.NextOpen = @"C:\models\part.stl";
-
-        shell.LoadModelCommand.Execute(null);
-
-        var model = shell.Devices[0].Definition.Model!;
-        Assert.Equal(1000, model.MillimetersPerUnit);
-        Assert.Equal("part.stl", shell.Devices[0].ModelText);
-
-        dialogs.NextOpen = @"C:\models\part.step";
-        shell.LoadModelCommand.Execute(null);
-        Assert.Contains(dialogs.Errors, e => e.Contains("STL", StringComparison.Ordinal));
-        Assert.Equal(@"C:\models\part.stl", shell.Devices[0].Definition.Model!.Path);
     }
 }

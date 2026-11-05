@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Equipment without control logic, placed for layout checks: presses, tables, frames.</Description>
+  </PropertyGroup>
+</Project>

@@ -6,6 +6,7 @@
     <NoWarn>$(NoWarn);xUnit1031</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
@@ -16,6 +17,7 @@
     <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Motion.Virtual\VirtualVision.Drivers.Motion.Virtual.csproj" />
     <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Camera.Virtual\VirtualVision.Drivers.Camera.Virtual.csproj" />
     <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Io.Virtual\VirtualVision.Drivers.Io.Virtual.csproj" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Equipment\VirtualVision.Drivers.Equipment.csproj" />
     <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.GenericTcp\VirtualVision.Drivers.GenericTcp.csproj" />
   </ItemGroup>
 </Project>

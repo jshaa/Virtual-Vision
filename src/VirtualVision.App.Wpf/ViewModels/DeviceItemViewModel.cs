@@ -152,17 +152,23 @@ public sealed partial class DeviceItemViewModel : ObservableObject
         set => _editor.Rename(Id, value ?? string.Empty);
     }
 
+    /// <summary>The size used everywhere: the CAD model's real size when there is one, otherwise the type's nominal size.</summary>
+    public Dimensions3D RealSize => Definition.RealSize(Type?.Footprint ?? new Dimensions3D(300, 300, 300));
+
     /// <summary>Real width, in millimeters.</summary>
-    public double WidthMm => Type?.Footprint.WidthMm ?? 300;
+    public double WidthMm => RealSize.WidthMm;
 
     /// <summary>Real depth, in millimeters.</summary>
-    public double DepthMm => Type?.Footprint.DepthMm ?? 300;
+    public double DepthMm => RealSize.DepthMm;
 
     /// <summary>Real height, in millimeters.</summary>
-    public double HeightMm => Type?.Footprint.HeightMm ?? 300;
+    public double HeightMm => RealSize.HeightMm;
 
-    /// <summary>The real size, as text.</summary>
-    public string SizeText => string.Format(CultureInfo.InvariantCulture, "{0:0} × {1:0} × {2:0} mm", WidthMm, DepthMm, HeightMm);
+    /// <summary>The real size in mm, cm and m.</summary>
+    public string SizeText => VirtualVision.Application.Cad.LengthUnits.DescribeSize(RealSize);
+
+    /// <summary>True when the size comes from a CAD model rather than the type's nominal size.</summary>
+    public bool HasCadModel => Definition.Model is not null;
 
     /// <summary>The palette category.</summary>
     public DeviceCategory Category => Type?.Category ?? DeviceCategory.Other;

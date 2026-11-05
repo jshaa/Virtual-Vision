@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using VirtualVision.Application.Cad;
 using VirtualVision.Application.Projects;
 using VirtualVision.Application.Running;
 using VirtualVision.Application.Scenarios;
@@ -22,6 +23,8 @@ public static class Program
                                      [--cycles N] [--seed N] [--report 출력경로]
           vv plugins
           vv import <config.json> <출력폴더>
+          vv cad setup
+          vv cad inspect <파일> [--unit mm|cm|inch|ft|m] [--up plusZ|plusY|plusX|minusZ|minusY|minusX]
           vv license id
           vv license keygen <개인키.pem> <공개키.pem>
           vv license sign <개인키.pem> <출력.vvlic> <사용자> <에디션> [--machine ID] [--expires yyyy-MM-dd] [--feature 이름]...
@@ -37,6 +40,10 @@ public static class Program
         try
         {
             return args.Length == 0 ? Fail(Usage) : Dispatch(args);
+        }
+        catch (CadFormatException ex)
+        {
+            return Fail(ex.Message);
         }
         catch (DefinitionException ex)
         {
@@ -74,6 +81,8 @@ public static class Program
                 return ListPlugins();
             case "import" when options.Positional.Count == 2:
                 return Import(options);
+            case "cad" when options.Positional.Count >= 1:
+                return CadCommand(options).GetAwaiter().GetResult();
             case "license" when options.Positional.Count >= 1:
                 return LicenseCommand(options);
             default:
@@ -254,6 +263,64 @@ public static class Program
         return plugins.Failures.Count > 0 ? 1 : 0;
     }
 
+    private static async Task<int> CadCommand(Options options)
+    {
+        var paths = VirtualVision.Infrastructure.Hosting.AppPaths.Default();
+        switch (options.Positional[0])
+        {
+            case "setup":
+                return await SetupCadKernel(paths.UserRoot);
+            case "inspect" when options.Positional.Count == 2:
+                var library = new CadLibrary(Path.Combine(paths.UserRoot, "cad-cache"), PythonCadConverter.Locate(paths.UserRoot));
+                var found = await library.InspectAsync(options.Positional[1]);
+                var perUnit = options.Unit is { } unit ? LengthUnits.All.First(u => u.Name == unit).MillimetersPerUnit : found.SuggestedMillimetersPerUnit;
+                var up = options.Up is { } upText ? Enum.Parse<UpAxis>(upText, ignoreCase: true) : found.SuggestedUp;
+                var size = CadTransform.RealSize(found.Bounds, perUnit, up);
+                Console.WriteLine($"형식     : {found.FormatName} ({found.OriginatingSystem})");
+                Console.WriteLine($"선언 단위: {found.DeclaredUnitName}");
+                Console.WriteLine($"메시     : {found.TriangleCount:N0}개 삼각형, 원시 범위 {found.Bounds.SizeX:0.###} x {found.Bounds.SizeY:0.###} x {found.Bounds.SizeZ:0.###}");
+                Console.WriteLine($"적용     : 1단위 = {perUnit} mm, 위쪽 {up}");
+                Console.WriteLine("실제 크기:");
+                Console.WriteLine(LengthUnits.DescribeSize(size));
+                if (CadLibrary.PlausibilityWarning(size) is { } warning)
+                {
+                    Console.WriteLine("경고: " + warning);
+                }
+
+                return 0;
+            default:
+                return Fail(Usage);
+        }
+    }
+
+    private static async Task<int> SetupCadKernel(string userRoot)
+    {
+        var target = Path.Combine(userRoot, "cad-python");
+        Console.WriteLine($"CAD 변환기를 설치합니다: {target}");
+        foreach (var (file, arguments) in new (string, string[])[]
+        {
+            ("python", ["-m", "venv", target]),
+            (Path.Combine(target, "Scripts", "python.exe"), ["-m", "pip", "install", "-r", Path.Combine(AppContext.BaseDirectory, "tools", "cad", "requirements.txt")]),
+        })
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(file) { UseShellExecute = false };
+            foreach (var argument in arguments)
+            {
+                start.ArgumentList.Add(argument);
+            }
+
+            using var process = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException(file);
+            await process.WaitForExitAsync();
+            if (process.ExitCode != 0)
+            {
+                return Fail($"설치에 실패했습니다. Python 3.10 이상이 설치되어 있는지 확인하세요. ({file})");
+            }
+        }
+
+        Console.WriteLine("설치했습니다. 이제 STEP과 IGES를 불러올 수 있습니다.");
+        return 0;
+    }
+
     /// <summary>Vendor tooling. The private key must stay outside the repository and off customer machines.</summary>
     private static int LicenseCommand(Options options)
     {
@@ -326,6 +393,10 @@ public static class Program
 
         public string? Machine { get; private set; }
 
+        public string? Unit { get; private set; }
+
+        public string? Up { get; private set; }
+
         public string? Expires { get; private set; }
 
         public List<string> Features { get; } = [];
@@ -364,6 +435,12 @@ public static class Program
                         break;
                     case "--rate":
                         options.Rate = double.Parse(Value(), CultureInfo.InvariantCulture);
+                        break;
+                    case "--unit":
+                        options.Unit = Value();
+                        break;
+                    case "--up":
+                        options.Up = Value();
                         break;
                     case "--machine":
                         options.Machine = Value();

@@ -1,0 +1,8 @@
+{
+  "id": "equipment.static",
+  "displayName": "일반 장비",
+  "version": "0.1.0",
+  "abstractionsMajor": 0,
+  "assembly": "VirtualVision.Drivers.Equipment.dll",
+  "entryType": "VirtualVision.Drivers.StaticEquipmentDriver"
+}

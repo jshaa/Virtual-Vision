@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using VirtualVision.Abstractions;
+using VirtualVision.Application.Cad;
 
 namespace VirtualVision.Application.Projects;
 
@@ -34,14 +36,33 @@ public sealed class FaceDefinition
     public JsonObject? Settings { get; set; }
 }
 
-/// <summary>A 3D model shown for a device.</summary>
+/// <summary>
+/// A CAD model shown for a device. The real size is stored with it, so the layout stays correct to scale even when the
+/// CAD file is missing or has not finished loading.
+/// </summary>
 public sealed class ModelReference
 {
-    /// <summary>Mesh file path, relative to the project file when possible.</summary>
+    /// <summary>The CAD file. Saved relative to the project file when both are on the same drive.</summary>
     public string Path { get; set; } = string.Empty;
 
-    /// <summary>Millimeters per unit of the source file. CAD exports are usually 1 (mm); some use 1000 (m) or 25.4 (inch).</summary>
+    /// <summary>Millimeters per unit of the mesh. STEP and IGES meshes are always 1, because the kernel converts while reading.</summary>
     public double MillimetersPerUnit { get; set; } = 1;
+
+    /// <summary>Which axis of the file points up.</summary>
+    public UpAxis Up { get; set; } = UpAxis.PlusZ;
+
+    /// <summary>Real width (plant X).</summary>
+    public double WidthMm { get; set; }
+
+    /// <summary>Real depth (plant Y).</summary>
+    public double DepthMm { get; set; }
+
+    /// <summary>Real height (plant Z).</summary>
+    public double HeightMm { get; set; }
+
+    /// <summary>The real size, or null when the reference holds none.</summary>
+    [JsonIgnore]
+    public Dimensions3D? RealSize => WidthMm > 0 && DepthMm > 0 && HeightMm > 0 ? new Dimensions3D(WidthMm, DepthMm, HeightMm) : null;
 }
 
 /// <summary>One device placed in a project.</summary>
@@ -67,6 +88,11 @@ public sealed class DeviceDefinition
 
     /// <summary>Optional 3D model replacing the default shape.</summary>
     public ModelReference? Model { get; set; }
+
+    /// <summary>The size the layout should use: the CAD model's real size when there is one, otherwise the type's.</summary>
+    /// <param name="typeSize">The device type's nominal size.</param>
+    /// <returns>The size.</returns>
+    public Dimensions3D RealSize(Dimensions3D typeSize) => Model?.RealSize ?? typeSize;
 }
 
 /// <summary>A saved line design: which devices exist, where they stand and how they are configured.</summary>
@@ -170,8 +196,52 @@ public static class ProjectStore
         var directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
         Directory.CreateDirectory(directory);
         var temporary = Path.Combine(directory, Path.GetFileName(path) + ".tmp");
-        File.WriteAllText(temporary, JsonSerializer.Serialize(project, DefinitionJson.Options));
+
+        // Relative links keep working when a project folder and its CAD files are moved or copied together.
+        var originals = project.Devices.Where(d => d.Model is not null).Select(d => (d.Model!, d.Model!.Path)).ToList();
+        foreach (var (model, original) in originals)
+        {
+            model.Path = ToRelative(original, directory);
+        }
+
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(project, DefinitionJson.Options));
+        }
+        finally
+        {
+            foreach (var (model, original) in originals)
+            {
+                model.Path = original;
+            }
+        }
+
         File.Move(temporary, path, overwrite: true);
+    }
+
+    /// <summary>Finds a model's file from how it is stored in a project.</summary>
+    /// <param name="modelPath">The stored path.</param>
+    /// <param name="projectFile">The project file, if the project has been saved.</param>
+    /// <returns>The full path.</returns>
+    public static string ResolveModelPath(string modelPath, string? projectFile)
+    {
+        ArgumentNullException.ThrowIfNull(modelPath);
+        if (Path.IsPathRooted(modelPath) || projectFile is null)
+        {
+            return modelPath;
+        }
+
+        return Path.GetFullPath(modelPath, Path.GetDirectoryName(Path.GetFullPath(projectFile))!);
+    }
+
+    private static string ToRelative(string path, string directory)
+    {
+        if (!Path.IsPathRooted(path) || !string.Equals(Path.GetPathRoot(path), Path.GetPathRoot(directory), StringComparison.OrdinalIgnoreCase))
+        {
+            return path;
+        }
+
+        return Path.GetRelativePath(directory, path);
     }
 
     /// <summary>Checks a project's internal consistency.</summary>

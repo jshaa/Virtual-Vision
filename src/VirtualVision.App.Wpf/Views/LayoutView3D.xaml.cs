@@ -14,6 +14,7 @@ public partial class LayoutView3D : UserControl
 {
     private readonly List<ModelVisual3D> _visuals = [];
     private readonly Dictionary<string, Model3D> _meshCache = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _loading = new(StringComparer.Ordinal);
     private ShellViewModel? _shell;
     private bool _framePending = true;
 
@@ -112,28 +113,50 @@ public partial class LayoutView3D : UserControl
     private Model3D ModelFor(DeviceItemViewModel device)
     {
         var size = new Abstractions.Dimensions3D(device.WidthMm, device.DepthMm, device.HeightMm);
-        if (device.Definition.Model is not { } reference)
+        if (device.Definition.Model is not { } reference || _shell is null)
         {
             return PrimitiveModelFactory.Build(device.Category, size);
         }
 
-        var key = $"{reference.Path}|{reference.MillimetersPerUnit}";
-        if (_meshCache.TryGetValue(key, out var cached))
+        var path = _shell.ResolveModelPath(reference);
+        var key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{path}|{reference.MillimetersPerUnit}|{reference.Up}|{device.Category}");
+        if (_meshCache.TryGetValue(key, out var ready))
         {
-            return cached;
+            return ready;
         }
 
+        if (_loading.Add(key))
+        {
+            _ = LoadAsync(key, path, reference, device.Id, device.Category);
+        }
+
+        // Stands in at the correct size until the mesh is ready, or if the file cannot be read.
+        return PrimitiveModelFactory.Build(Abstractions.DeviceCategory.Other, size);
+    }
+
+    private async Task LoadAsync(string key, string path, Application.Projects.ModelReference reference, string deviceId, Abstractions.DeviceCategory category)
+    {
         try
         {
-            var mesh = PrimitiveModelFactory.LoadMesh(reference.Path, reference.MillimetersPerUnit);
-            mesh.Freeze();
-            _meshCache[key] = mesh;
-            return mesh;
+            var library = _shell!.Cad;
+            var color = PrimitiveModelFactory.ModelColor(category);
+
+            // Large assemblies take seconds to read and build, and the layout must stay usable meanwhile.
+            var model = await Task.Run(async () =>
+            {
+                var mesh = await library.LoadMeshAsync(path);
+                return PrimitiveModelFactory.BuildFromMesh(mesh, reference.MillimetersPerUnit, reference.Up, color);
+            });
+            _meshCache[key] = model;
+            Rebuild();
         }
-        catch (InvalidOperationException ex)
+        catch (Application.Cad.CadFormatException ex)
         {
-            _shell?.ReportModelFailure(device.Id, ex.Message);
-            return PrimitiveModelFactory.Build(device.Category, size);
+            _shell?.ReportModelFailure(deviceId, ex.Message);
+        }
+        catch (IOException ex)
+        {
+            _shell?.ReportModelFailure(deviceId, ex.Message);
         }
     }
 }

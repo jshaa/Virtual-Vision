@@ -5,6 +5,7 @@ using HelixToolkit;
 using HelixToolkit.Geometry;
 using HelixToolkit.Wpf;
 using VirtualVision.Abstractions;
+using VirtualVision.Application.Cad;
 using Vector3 = System.Numerics.Vector3;
 
 namespace VirtualVision.Scene3D;
@@ -38,34 +39,52 @@ public static class PrimitiveModelFactory
     }
 
     /// <summary>
-    /// Loads a mesh, scaled by its declared unit so that it keeps its true size. Never rescales to fit: a part that looks
-    /// wrong here means the unit choice is wrong, and hiding that would defeat the purpose of a layout check.
+    /// Builds a CAD mesh at its true size. It is never rescaled to fit: a part that looks wrong here means the unit choice
+    /// is wrong, and hiding that would defeat the purpose of a layout check. The result is frozen, so it can be built on
+    /// a background thread and shown on the UI thread.
     /// </summary>
-    /// <param name="path">The mesh file.</param>
+    /// <param name="mesh">The mesh in file units.</param>
     /// <param name="millimetersPerUnit">The size of one file unit.</param>
-    /// <returns>The model, with its origin at the center of its base.</returns>
-    /// <exception cref="InvalidOperationException">The file cannot be read as a mesh.</exception>
-    public static Model3D LoadMesh(string path, double millimetersPerUnit)
+    /// <param name="up">Which file axis is up.</param>
+    /// <param name="color">The surface color.</param>
+    /// <returns>The model, in meters, with its origin at the center of its base.</returns>
+    public static Model3D BuildFromMesh(CadMesh mesh, double millimetersPerUnit, UpAxis up, Color color)
     {
-        Model3D model;
-        try
+        ArgumentNullException.ThrowIfNull(mesh);
+        var plant = CadTransform.ToPlant(mesh, millimetersPerUnit, up);
+        var vertexCount = plant.Length / 3;
+        var positions = new Point3DCollection(vertexCount);
+        var indices = new Int32Collection(vertexCount);
+        for (var i = 0; i < vertexCount; i++)
         {
-            model = new ModelImporter().Load(path) ?? throw new InvalidDataException("Empty model.");
-        }
-        catch (Exception ex) when (ex is IOException or FormatException or InvalidOperationException or InvalidDataException or NotSupportedException or UnauthorizedAccessException or IndexOutOfRangeException or ArgumentException or NullReferenceException)
-        {
-            throw new InvalidOperationException($"모델을 읽을 수 없습니다: {path}: {ex.Message}", ex);
+            positions.Add(new Point3D(plant[i * 3] / 1000, plant[(i * 3) + 1] / 1000, plant[(i * 3) + 2] / 1000));
+            indices.Add(i);
         }
 
-        var bounds = model.Bounds;
-        var scale = millimetersPerUnit * MetersPerMillimeter;
-        var transform = new Transform3DGroup();
-        transform.Children.Add(new TranslateTransform3D(-(bounds.X + (bounds.SizeX / 2)), -(bounds.Y + (bounds.SizeY / 2)), -bounds.Z));
-        transform.Children.Add(new ScaleTransform3D(scale, scale, scale));
-        var wrapper = new Model3DGroup { Transform = transform };
-        wrapper.Children.Add(model);
-        return wrapper;
+        // No shared vertices and no normals: WPF then shades each triangle flat, which reads best for machined parts.
+        var geometry = new System.Windows.Media.Media3D.MeshGeometry3D { Positions = positions, TriangleIndices = indices };
+        geometry.Freeze();
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        var material = new DiffuseMaterial(brush);
+        material.Freeze();
+
+        // Exports do not always keep triangles facing outward, so both sides are painted.
+        var model = new GeometryModel3D(geometry, material) { BackMaterial = material };
+        model.Freeze();
+        return model;
     }
+
+    /// <summary>Picks the surface color of a device's CAD model.</summary>
+    /// <param name="category">The device category.</param>
+    /// <returns>The color.</returns>
+    public static Color ModelColor(DeviceCategory category) => category switch
+    {
+        DeviceCategory.Camera => Color.FromRgb(0x5C, 0x4F, 0x8C),
+        DeviceCategory.Motion => Color.FromRgb(0xA8, 0xAE, 0xB8),
+        DeviceCategory.Other => Color.FromRgb(0x78, 0x8C, 0xA8),
+        _ => ColorFor(category),
+    };
 
     private static Color ColorFor(DeviceCategory category) => category switch
     {
