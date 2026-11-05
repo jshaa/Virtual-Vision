@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Modbus TCP PLC driver plugin.</Description>
+  </PropertyGroup>
+</Project>
