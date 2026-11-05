@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>vv</AssemblyName>
+    <RootNamespace>VirtualVision.Cli</RootNamespace>
+    <IsVvHost>true</IsVvHost>
+    <Description>Headless runner for scenarios and soak tests.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\VirtualVision.Application\VirtualVision.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Build order only: plugins are found at run time, never linked. -->
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Plc.Modbus\VirtualVision.Drivers.Plc.Modbus.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Motion.Virtual\VirtualVision.Drivers.Motion.Virtual.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Camera.Virtual\VirtualVision.Drivers.Camera.Virtual.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Io.Virtual\VirtualVision.Drivers.Io.Virtual.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.GenericTcp\VirtualVision.Drivers.GenericTcp.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+</Project>
