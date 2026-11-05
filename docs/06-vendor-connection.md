@@ -14,7 +14,7 @@
 | 장비 | 고객 프로그램의 방식 | 연결 방법 | 상태 | 고객 쪽 변경 |
 |---|---|---|---|---|
 | Mitsubishi PLC, IO | 소켓으로 직접 SLMP/MC 통신 | MC 프로토콜 서버 | **완료** | IP, 포트 설정만 |
-| Mitsubishi PLC, IO | MX Component (`ActUtlType` 등) | COM 호환 대체 | 미착수 | PC에 등록 1회 |
+| Mitsubishi PLC, IO | MX Component (`ActUtlType` 등) | COM 호환 대체 | **완료** (등록은 실기 미시험) | `vv mx install` 1회 |
 | Mitsubishi 모션 | PLC와 D/M으로 핸드셰이크 (RD77 등) | MC 서버 + 디바이스-축 연결 | 미착수 | IP, 포트 설정만 |
 | Mitsubishi 모션 | PC 보드 전용 DLL | 같은 이름의 DLL로 대체 | 조사 필요 | DLL 배치 |
 | Contec IO | API-DIO (`CDIO.dll`) | 같은 이름의 DLL로 대체 | 미착수 (유력) | 실행 파일 옆에 DLL 배치 |
@@ -41,15 +41,22 @@
 
 **미지원:** 버퍼 메모리(U\G), 파일 레지스터 블록 전환, 원격 RUN/STOP. 실제 PLC 실기와의 비교 시험은 하지 않았습니다.
 
-### MX Component: 별도 방식 필요
+### MX Component: COM 호환 대체 (완료)
 
-이 PC의 MX Component로 Ethernet 연결을 열어 보니 **MC 프로토콜이 아니라 TCP 5007에 `5A 00 00 FF`로 시작하는 전용 프로토콜(MELSOFT)**을 보냈습니다. 그래서 MC 서버로는 연결되지 않습니다. 이 접속이 들어오면 앱이 원인을 알람으로 표시합니다.
+MX Component는 Ethernet 연결에 MC 프로토콜이 아니라 TCP 5007의 전용 프로토콜(MELSOFT, `5A 00 00 FF`)을 씁니다. 그래서 프로토콜이 아니라 **COM 클래스를 대체**했습니다.
 
-| 방법 | 내용 | 평가 |
+| 결정 | 근거 | 대안 |
 |---|---|---|
-| **COM 호환 대체 (권장)** | `ActUtlType`, `ActProgType`과 같은 인터페이스의 COM 서버를 만들어, 기존 CLSID를 가상 PLC로 연결 (`TreatAs`). 고객 코드 수정 없음 | 인터페이스가 공개된 TLB로 제공되어 현실적. 관리자 권한으로 등록 필요. EULA 검토 필요 |
-| GX Simulator3 연계 | 고객이 논리 국번 설정을 시뮬레이터로 변경 | GX Works3 라이선스 필요. 우리 시나리오와 시간 동기 불가 |
-| MELSOFT 프로토콜 에뮬레이션 | 전용 프로토콜 분석 후 구현 | **권장하지 않음.** 문서가 없고 버전 추종 부담과 법적 위험이 큼 |
+| 같은 인터페이스의 COM DLL(`src/native/VirtualVision.MxShim`, C++/ATL)이 MC 프로토콜로 가상 PLC에 접속 | 고객 프로그램은 인터페이스 ID와 vtable 슬롯으로 호출하므로 이것만 맞으면 재빌드가 필요 없음. 가상 PLC가 유일한 메모리 소유자로 남아 오류 주입도 그대로 적용 | MELSOFT 프로토콜 에뮬레이션: 문서가 없고 법적 위험이 큼. GX Simulator3: 별도 라이선스, 시간 동기 불가 |
+| `TreatAs`로 제품 클래스 ID를 대체 클래스로 연결, 기본은 사용자 단위 | 제품 등록을 한 글자도 바꾸지 않아 해제하면 정확히 원상 복구. 관리자 권한 불필요 | 제품 `InprocServer32` 덮어쓰기: 복구가 어려움 |
+| 32비트(`ActUtlType`, `ActProgType`, 폼 컨트롤 포함)와 64비트(`ActUtlType64`, `ActProgType64`)를 한 소스에서 빌드 | 제품의 64비트판은 별도 인터페이스. 64비트 프로그램도 in-proc으로 바로 연결됨 | |
+| 인터페이스 정의는 설치된 타입 라이브러리에서 생성(`tools/mxshim/gen_interfaces.py`), 테스트가 슬롯 단위로 대조 | 손으로 옮기면 슬롯 하나만 어긋나도 엉뚱한 함수가 불림 | |
+
+동작 규칙은 매뉴얼(SH-082395ENG)을 따르고, 매뉴얼에 없는 것은 설치된 제품을 PLC 없이 호출해 확인했습니다. 예를 들어 Open 전 호출은 `0xF0000004`, `ActTimeOut` 기본값은 10000입니다. 사용법과 미지원 목록은 [사용 안내서](03-user-guide.md)의 "MX Component 프로그램 연결"에 있습니다.
+
+**검증:** 제품 interop으로 빌드한 32비트 .NET Framework 프로그램이 `new ActUtlTypeClass()` 방식과 폼 컨트롤 방식 모두 가상 PLC와 12개 항목을 통과했습니다(`tools/mxshim/verify/verify.ps1`). 이 PC의 실제 MX Component에 영향을 주지 않도록 레지스트리 대신 매니페스트로 연결했습니다. **TreatAs 등록 자체는 이 PC에서 시험하지 않았습니다.**
+
+**대상 외:** `ActMLUtlType` 등 VARIANT 계열(ML), 구버전 `ActMulti`(ActEasyIF), .NET 컨트롤(`DotUtlType`)은 확인하지 않았습니다. 고객 프로그램이 이를 쓰는지 알려 주세요.
 
 ### 모션
 
@@ -94,7 +101,7 @@ Sapera LT에 내장 에뮬레이터가 있다는 자료는 찾지 못했습니�
 |---|---|---|
 | 1 | Contec DIO DLL 대체 | 가장 빠르고, 같은 방식을 API-SMC와 다른 벤더 DLL에 재사용 |
 | 2 | GigE Vision 에뮬레이션 실증 | 카메라 두 벤더의 공통 해법. 실패 위험이 가장 커서 먼저 확인할 가치가 있음 |
-| 3 | MX Component COM 대체 | 고객 프로그램이 MX Component를 쓸 때만 필요 |
+| 3 | ~~MX Component COM 대체~~ | 완료 |
 | 4 | PLC 디바이스-가상 축 연결 | Mitsubishi 모션 |
 | 5 | Basler 에뮬레이터 연동 | GigE 실증이 실패할 때의 대안 |
 
@@ -102,7 +109,8 @@ Sapera LT에 내장 에뮬레이터가 있다는 자료는 찾지 못했습니�
 
 | 질문 | 왜 필요한가 |
 |---|---|
-| 고객 프로그램은 Mitsubishi에 어떻게 접속하나요? MX Component인가요, 소켓 직접인가요? | 이미 완성인지, COM 대체가 필요한지 갈립니다 |
+| ~~고객 프로그램은 Mitsubishi에 어떻게 접속하나요?~~ **답변: MX Component** | COM 대체 구현 완료 |
+| MX Component의 어느 클래스를 쓰나요? `ActUtlType`/`ActProgType` 외에 ML 계열, `ActMulti`, `DotUtlType`을 쓰나요? 32비트인가요, 64비트인가요? | 대상 외 클래스면 추가 작업이 필요합니다 |
 | DALSA 카메라는 GigE인가요, CameraLink인가요? | CameraLink면 지금 설계로는 불가능합니다 |
 | 고객 프로그램은 Sapera, pylon을 직접 호출하나요? HALCON, VisionPro를 거치나요? | 후자는 해당 소프트웨어의 카메라 인터페이스까지 확인해야 합니다 |
 | 카메라를 시리얼 번호나 이름으로 선택하나요? | Basler 에뮬레이터로 충분한지 판단합니다 |

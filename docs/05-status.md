@@ -6,7 +6,8 @@
 
 | 항목 | 결과 | 방법 |
 |---|---|---|
-| 자동 테스트 | 313건 통과 (Engine 20, Drivers 113, Application 108, Bridge 13, App 39, Infrastructure 20) | `dotnet test`. 실제 CAD 파일 테스트는 해당 폴더와 변환기가 있을 때만 실행 |
+| 자동 테스트 | 328건 (Engine 20, Drivers 123, Application 108, Bridge 13, App 39, Infrastructure 25) | `dotnet test`. 실제 CAD 파일 테스트는 해당 폴더와 변환기가 있을 때만, MX 대체 DLL 테스트는 `tools/mxshim/build.ps1`로 빌드했을 때만 실행 |
+| MX Component 대체 | vtable, DISPID, 매개변수가 설치된 MX Component 5와 슬롯 단위로 일치. 고객 방식 클라이언트 12개 항목 통과 | 제품 interop으로 빌드한 32비트 .NET Framework 프로그램(코드 생성, 폼 컨트롤 두 방식)을 `vv serve`와 연결. 레지스트리 대신 매니페스트로 시험 |
 | CAD 실측 정확도 | 아래 표 | 실제 파일을 앱에서 불러와 확인, 화면 픽셀로 축척 측정 |
 | Mitsubishi MC 프로토콜 | 3E/4E, 바이너리/ASCII | 매뉴얼 프레임, 제3자 클라이언트 IoTClient로 실제 TCP 통신 |
 | 결정론 | 같은 시드에서 트레이스 해시 동일 | 테스트, CLI 2회 실행 비교 |
@@ -87,7 +88,7 @@ D555의 위쪽 방향은 파일 기록(SolidWorks)을 근거로 +Y를 제안합�
 | 신호 결선 편집기, 물리, 로봇 도달 범위 | 없음 (Q10) |
 | 시나리오 편집 | JSON 직접 편집 |
 
-**프로토콜과 실기 연동**: Mitsubishi MC는 구현했습니다. MX Component, Contec DLL, GigE Vision, 모션 연결 등 나머지는 [벤더 연결 방안](06-vendor-connection.md)을 참고하세요.
+**프로토콜과 실기 연동**: Mitsubishi MC와 MX Component 대체를 구현했습니다. Contec DLL, GigE Vision, 모션 연결 등 나머지는 [벤더 연결 방안](06-vendor-connection.md)을 참고하세요.
 
 ## 검증하지 못한 것
 
@@ -97,6 +98,9 @@ D555의 위쪽 방향은 파일 기록(SolidWorks)을 근거로 +Y를 제안합�
 | 팔레트에서 끌어다 놓기 | 실제 마우스 없이는 OLE 드래그를 재현할 수 없음. 배치 로직은 테스트했고, 클릭 추가는 확인함 |
 | 이동한 CAD 파일로 프로젝트 열기, 대형 조립품 | 상대 경로는 테스트했으나 실제 큰 조립품을 옮겨 보지는 않음. 시험한 최대 파일은 STEP 37MB, 15만 삼각형 |
 | Mitsubishi 실기 대조 | 매뉴얼과 제3자 클라이언트로만 검증. 실제 PLC와 비교하지 않음 |
+| MX 대체의 TreatAs 등록 | 등록 로직은 메모리 레지스트리로 테스트. 이 PC의 실제 레지스트리에는 등록해 보지 않음 (실제 MX Component에 영향) |
+| MX 대체의 세부 동작 | `OnDeviceStatus`를 조건이 참이 되는 순간마다 한 번 발생시킴(매뉴얼 해석). 비트 Block의 16배수가 아닌 시작 번호를 허용함. 실제 제품과 PLC로 대조하지 못함 |
+| VB6, VBA, C++ 고객 프로그램 | .NET Framework 프로그램과 IDispatch 지연 바인딩만 시험 |
 | 라이선스 적용 후 동작 | 제품 공개키가 설정되지 않아 현재 빌드는 항상 평가판. 검증 로직은 테스트함 |
 | 장시간 실시간 실행 | 최대 속도로만 장시간 시험함 |
 | 고부하 통신 | 동시 접속 다수, 고빈도 요청 성능 미측정 |
@@ -106,7 +110,8 @@ D555의 위쪽 방향은 파일 기록(SolidWorks)을 근거로 +Y를 제안합�
 1. `vv license keygen`으로 키를 만들고 공개키를 `ProductLicenseKey.PublicKeyPem`에 넣습니다. 개인키는 저장소 밖에 보관합니다.
 2. 라이선스 정책을 정합니다. 지금은 라이선스가 없으면 **모든 기능이 평가판으로 열립니다** (Q8).
 3. 오픈소스 고지를 작성합니다. 주요 의존성: gRPC, Serilog (Apache-2.0), CommunityToolkit.Mvvm, HelixToolkit, cadquery-ocp (Apache-2.0), OpenCascade (LGPL-2.1, 예외 조항), 테스트 전용 FluentModbus, IoTClient. 배포 전 실제 라이선스를 확인하세요.
-4. OPC-UA, API Shim DLL 등은 라이선스와 법무 검토 후 진행합니다.
+4. OPC-UA, API Shim DLL 등은 라이선스와 법무 검토 후 진행합니다. MX Component 대체 DLL은 제품의 인터페이스 ID와 함수 이름을 그대로 씁니다(제품 코드는 포함하지 않음). 배포 전 Mitsubishi 이용 약관 검토가 필요합니다.
+5. MX 대체 DLL(`tools/mxshim/build.ps1`, C++와 ATL 필요)을 설치 패키지의 `vv.exe` 옆 `mxshim\x86`, `mxshim\x64`에 넣습니다. 코드 서명도 권장합니다.
 
 ## 남은 질문
 

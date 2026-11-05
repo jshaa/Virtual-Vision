@@ -103,6 +103,7 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 | `vv plugins` | 불러온 플러그인 목록 |
 | `vv import` | 이전 버전 `config.json`을 프로젝트와 시나리오로 변환 |
 | `vv cad` | CAD 변환기 설치, 파일 치수 확인 |
+| `vv mx` | MX Component 프로그램을 가상 PLC로 연결, 해제, 상태 확인 |
 | `vv license` | 장비 ID 확인, 키 생성, 라이선스 발급 |
 
 종료 코드: 0 성공, 1 실행/판정 실패, 2 입력 오류. CI에서 그대로 쓸 수 있습니다.
@@ -183,7 +184,36 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe serve samples/line-a/line-a.vvpro
 
 ### 방법 A: 프로토콜 그대로 (코드 수정 없음)
 
-실제 PLC에 접속하던 프로그램은 **IP와 포트만 바꾸면** 됩니다. 샘플 프로젝트 주소는 Modbus TCP `127.0.0.1:1502`, 텍스트 TCP `127.0.0.1:30000`입니다. Mitsubishi MC 프로토콜(SLMP)은 팔레트의 **PLC (Mitsubishi MELSEC)**를 쓰며 기본 포트는 `5000`입니다. MX Component로 접속하는 프로그램은 아직 연결되지 않습니다. 벤더별 현황은 [벤더 연결 방안](06-vendor-connection.md)을 참고하세요.
+실제 PLC에 접속하던 프로그램은 **IP와 포트만 바꾸면** 됩니다. 샘플 프로젝트 주소는 Modbus TCP `127.0.0.1:1502`, 텍스트 TCP `127.0.0.1:30000`입니다. Mitsubishi MC 프로토콜(SLMP)은 팔레트의 **PLC (Mitsubishi MELSEC)**를 쓰며 기본 포트는 `5000`입니다. 벤더별 현황은 [벤더 연결 방안](06-vendor-connection.md)을 참고하세요.
+
+### MX Component 프로그램 연결 (코드와 설정 수정 없음)
+
+MX Component(`ActUtlType`, `ActProgType`, 64비트 `ActUtlType64`, `ActProgType64`)를 쓰는 프로그램은 다시 빌드하지 않고 가상 PLC에 연결합니다. 같은 인터페이스를 가진 대체 DLL이 MC 프로토콜로 가상 PLC에 접속합니다.
+
+1. 가상 PLC를 실행합니다. 예제: `vv serve samples/mx/mx-demo.vvproj` (포트 5000)
+2. 대체 DLL을 등록합니다. 기본은 현재 사용자에게만 적용되며 관리자 권한이 필요 없습니다.
+
+```bash
+vv mx install --station 1=127.0.0.1:5000
+```
+
+3. 고객 프로그램을 그대로 실행합니다. `Open()`이 가상 PLC에 연결됩니다.
+4. 끝나면 되돌립니다. MX Component 자체 등록은 건드리지 않으므로 해제하면 원래대로 동작합니다.
+
+```bash
+vv mx uninstall
+```
+
+| 항목 | 내용 |
+|---|---|
+| 연결 대상 | `mxshim.ini`. `ActUtlType`은 논리 국번(`[station]`), `ActProgType`은 `ActHostAddress`(`[host]`)로 찾고, 없으면 `[default] endpoint` 사용. `[station]`을 적으면 목록에 없는 국번은 실제처럼 `0xF0000002`로 실패 |
+| 관리자 권한 프로그램 | 사용자 단위 등록이 보이지 않습니다. 관리자 권한 명령창에서 `--all-users`로 설치 |
+| 상태 확인 | `vv mx status`. 호출 기록과 미지원 호출은 `%LocalAppData%\VirtualVision\logs\mxshim-날짜.log` |
+| 지원 | 디바이스 읽기/쓰기 전 함수(Block, Random, Get/Set, `2` 계열), K 자릿수 지정, `GetCpuType`, `EntryDeviceStatus`/`OnDeviceStatus`, 폼에 붙인 컨트롤 |
+| 미지원 (`0xF0000007` 반환, 기록) | 버퍼 메모리(`ReadBuffer`, `U\G`), FX/FY/FD, LTN 등 롱 타이머, 직접 지정(`J\`), `CheckDeviceString`, `GetCpuListOnEther` |
+| 그 밖의 차이 | `SetCpuStatus`는 가상 PLC가 원격 RUN/STOP을 지원하지 않아 CPU 오류 코드를 돌려줍니다. 시계는 PC 시계 기준입니다. FX의 8진수 X/Y는 지원하지 않습니다 |
+
+**생산 PC에 설치하지 마세요.** 등록되어 있는 동안 그 PC의 모든 MX Component 프로그램이 실제 PLC 대신 가상 PLC에 연결됩니다.
 
 [sdk/cpp/modbus_client.cpp](../sdk/cpp/modbus_client.cpp)는 라이브러리 없이 Winsock만 쓰는 C++ 예제입니다. Visual Studio 개발자 프롬프트에서 빌드합니다.
 

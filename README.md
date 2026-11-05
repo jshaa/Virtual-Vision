@@ -2,7 +2,7 @@
 
 스마트팩토리 라인을 짓기 전에 PLC, 카메라, 모션, IO, 로봇 통신을 가상으로 연결해 로직, 배치, 택타임, 안정성을 검증하는 플랫폼입니다.
 
-- **실제 프로그램을 그대로 연결**: Modbus TCP, 텍스트 TCP로 접속하거나 gRPC(C#, C++, Python)를 사용합니다.
+- **실제 프로그램을 그대로 연결**: Modbus TCP, Mitsubishi MC, 텍스트 TCP로 접속하거나 gRPC(C#, C++, Python)를 사용합니다. MX Component 프로그램은 다시 빌드하지 않고 `vv mx install`로 연결합니다.
 - **반복 가능한 실행**: 같은 시드면 트레이스 해시까지 동일합니다. 라인 28시간 분량을 2초 안에 돌릴 수 있습니다.
 - **실제 치수 기반 배치**: CAD 파일의 단위가 무엇이든 실측 크기로 놓입니다 (1000 mm = 100 cm = 1 m). 2D 편집기와 3D 뷰가 같은 모델을 공유합니다.
 
@@ -49,6 +49,7 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe run samples/line-a/line-a.vvproj 
 | `tests/` | 테스트 프로젝트 |
 | `tools/smoke` | 실제 앱을 조작하는 UI 스모크 테스트 |
 | `tools/cad` | STEP, IGES 변환기 |
+| `src/native/VirtualVision.MxShim`, `tools/mxshim` | MX Component 대체 COM DLL (C++/ATL), 빌드와 검증 스크립트 |
 
 ## 문서
 
