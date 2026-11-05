@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Contract layer shared by engine, host and plugins. Must stay free of package dependencies. -->
+  <PropertyGroup>
+    <Description>Device, driver, capability and face contracts for VirtualVision plugins.</Description>
+  </PropertyGroup>
+</Project>
