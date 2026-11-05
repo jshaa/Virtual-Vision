@@ -1,0 +1,61 @@
+<UserControl x:Class="VirtualVision.Views.EquipmentTabView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:VirtualVision.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:EquipmentTabViewModel}">
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+            <RadioButton Content="Server" GroupName="{Binding EquipmentId}" IsChecked="{Binding IsServerMode}"
+                         IsEnabled="{Binding CanChangeMode}" VerticalAlignment="Center" Margin="0,0,10,0" />
+            <RadioButton Content="Client" GroupName="{Binding EquipmentId}" IsChecked="{Binding IsClientMode}"
+                         IsEnabled="{Binding CanChangeMode}" VerticalAlignment="Center" Margin="0,0,20,0" />
+            <CheckBox Content="CR+LF 자동 추가" IsChecked="{Binding AutoAppendCrLf}" VerticalAlignment="Center" Margin="0,0,20,0" />
+            <TextBlock Text="{Binding ConnectionState}" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,20,0" />
+            <Button Content="Connect" Command="{Binding ConnectCommand}" Padding="10,3" Margin="0,0,5,0" />
+            <Button Content="Disconnect" Command="{Binding DisconnectCommand}" Padding="10,3" Margin="0,0,5,0" />
+            <Button Content="알람 해제 및 재연결 (Reset)" Command="{Binding ResetCommand}" Padding="10,3" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
+            <TextBlock Text="매크로:" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <ItemsControl ItemsSource="{Binding Macros}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Content="{Binding Name}" Padding="8,3" Margin="0,0,5,0"
+                                Command="{Binding DataContext.SendMacroCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+
+        <Border Grid.Row="2" BorderBrush="Gray" BorderThickness="1">
+            <ListBox x:Name="LogListBox" ItemsSource="{Binding LogLines}" FontFamily="Consolas" FontSize="12" />
+        </Border>
+
+        <DockPanel Grid.Row="3" Margin="0,8,0,0">
+            <Button DockPanel.Dock="Right" Content="Send" Command="{Binding SendCommand}" Padding="15,3" Margin="8,0,0,0" />
+            <TextBox VerticalContentAlignment="Center" Padding="4"
+                     Text="{Binding ManualSendText, UpdateSourceTrigger=PropertyChanged}">
+                <TextBox.InputBindings>
+                    <KeyBinding Key="Return" Command="{Binding SendCommand}" />
+                </TextBox.InputBindings>
+            </TextBox>
+        </DockPanel>
+    </Grid>
+</UserControl>

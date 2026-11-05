@@ -1,0 +1,19 @@
+## .NET Framework / Visual Studio
+bin/
+obj/
+*.user
+.vs/
+
+## Rider / VS Code
+.idea/
+.vscode/
+
+## Publish output
+publish/
+
+## Runtime-generated config (ships a default on first run; keep the template only)
+VirtualVision/bin/**/config.json
+
+## Legacy VS upgrade artifacts (leftover if an incompatible VS version ever touches this solution)
+Backup/
+UpgradeLog.htm
