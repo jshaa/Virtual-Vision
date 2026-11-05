@@ -53,17 +53,23 @@ public sealed class MelsecMemory
     /// <summary>True when a device stores bits.</summary>
     /// <param name="device">The device name, such as "M".</param>
     /// <returns>True for bit devices.</returns>
-    public static bool IsBitDevice(string device) => device is "X" or "Y" or "M" or "L" or "F" or "V" or "B" or "SM";
+    public static bool IsBitDevice(string device) => device is "X" or "Y" or "M" or "L" or "F" or "V" or "B" or "SM"
+        or "TS" or "TC" or "CS" or "CC" or "SS" or "SC" or "SB" or "DX" or "DY";
 
     /// <summary>True when a device stores words.</summary>
     /// <param name="device">The device name, such as "D".</param>
     /// <returns>True for word devices.</returns>
-    public static bool IsWordDevice(string device) => device is "D" or "W" or "R" or "ZR" or "SD";
+    public static bool IsWordDevice(string device) => device is "D" or "W" or "R" or "ZR" or "SD" or "TN" or "CN" or "SN" or "SW" or "Z";
 
     /// <summary>True when a device's addresses are written in hexadecimal.</summary>
     /// <param name="device">The device name.</param>
     /// <returns>True for hexadecimal devices.</returns>
-    public static bool IsHexAddressed(string device) => device is "X" or "Y" or "B" or "W";
+    public static bool IsHexAddressed(string device) => device is "X" or "Y" or "B" or "W" or "SB" or "SW" or "DX" or "DY";
+
+    /// <summary>True when the first two letters of an address name one device, as in "TN10" or "SB1F".</summary>
+    /// <param name="prefix">The first two letters, upper case.</param>
+    /// <returns>True for two-letter devices.</returns>
+    public static bool IsTwoLetterDevice(string prefix) => prefix.Length == 2 && (IsBitDevice(prefix) || IsWordDevice(prefix));
 
     /// <summary>Gets a bit device's storage.</summary>
     /// <param name="device">The device name.</param>
@@ -114,6 +120,8 @@ public static class McProtocol
     {
         [0x91] = "SM", [0xA9] = "SD", [0x9C] = "X", [0x9D] = "Y", [0x90] = "M", [0x92] = "L", [0x93] = "F", [0x94] = "V",
         [0xA0] = "B", [0xA8] = "D", [0xB4] = "W", [0xAF] = "R", [0xB0] = "ZR",
+        [0xC1] = "TS", [0xC0] = "TC", [0xC2] = "TN", [0xC4] = "CS", [0xC3] = "CC", [0xC5] = "CN",
+        [0xC7] = "SS", [0xC6] = "SC", [0xC8] = "SN", [0xA1] = "SB", [0xB5] = "SW", [0xA2] = "DX", [0xA3] = "DY", [0xCC] = "Z",
     };
 
     /// <summary>The framing a client used. The response always uses the same.</summary>

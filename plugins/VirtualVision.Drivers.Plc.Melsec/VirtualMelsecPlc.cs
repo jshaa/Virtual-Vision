@@ -393,7 +393,7 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IDigitalIo
         public Tag Reparse()
         {
             var text = Address.Trim().ToUpperInvariant();
-            var length = text.StartsWith("ZR", StringComparison.Ordinal) || text.StartsWith("SM", StringComparison.Ordinal) || text.StartsWith("SD", StringComparison.Ordinal) ? 2 : 1;
+            var length = text.Length > 2 && MelsecMemory.IsTwoLetterDevice(text[..2]) ? 2 : 1;
             if (text.Length <= length)
             {
                 throw new ArgumentException($"'{Address}' is not a device address. Use a form like D100, M10 or X1A.");
@@ -593,7 +593,7 @@ public sealed class McProtocolFace : IProtocolFace
     {
         // MX Component and GX Works use Mitsubishi's closed MELSOFT protocol. Saying so saves hours of diagnosing "connection failed".
         var message = prefix[0] == 0x5A
-            ? "MELSOFT 접속 감지: MX Component, GX Works는 MC 프로토콜이 아닌 전용 프로토콜을 사용합니다. 아직 지원하지 않습니다."
+            ? "MELSOFT 접속 감지: MX Component, GX Works는 MC 프로토콜이 아닌 전용 프로토콜을 사용합니다. MX Component 프로그램은 `vv mx install`로 연결하세요."
             : $"MC 프로토콜이 아닌 접속을 닫았습니다 (첫 바이트 {prefix[0]:X2} {prefix[1]:X2}).";
         engine.Post(() => _device.ReportProtocolProblem(message));
     }

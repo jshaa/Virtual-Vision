@@ -25,6 +25,9 @@ public static class Program
           vv import <config.json> <출력폴더>
           vv cad setup
           vv cad inspect <파일> [--unit mm|cm|inch|ft|m] [--up plusZ|plusY|plusX|minusZ|minusY|minusX]
+          vv mx install [--all-users] [--endpoint 127.0.0.1:5000] [--station 번호=host:port]...
+          vv mx uninstall [--all-users]
+          vv mx status [--all-users]
           vv license id
           vv license keygen <개인키.pem> <공개키.pem>
           vv license sign <개인키.pem> <출력.vvlic> <사용자> <에디션> [--machine ID] [--expires yyyy-MM-dd] [--feature 이름]...
@@ -85,6 +88,8 @@ public static class Program
                 return CadCommand(options).GetAwaiter().GetResult();
             case "license" when options.Positional.Count >= 1:
                 return LicenseCommand(options);
+            case "mx" when options.Positional.Count == 1 && OperatingSystem.IsWindows():
+                return MxCommand(options);
             default:
                 return Fail(Usage);
         }
@@ -321,6 +326,98 @@ public static class Program
         return 0;
     }
 
+    /// <summary>
+    /// Connects programs that use MX Component to the virtual PLC without changing them. Per user by default, which needs no
+    /// administrator rights; programs running as administrator only see an install made with --all-users.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static int MxCommand(Options options)
+    {
+        var target = options.AllUsers
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "VirtualVision", "mxshim")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VirtualVision", "mxshim");
+        var installer = new VirtualVision.Infrastructure.Mx.MxShimInstaller(new VirtualVision.Infrastructure.Mx.WindowsClassRegistry(options.AllUsers));
+        switch (options.Positional[0])
+        {
+            case "install":
+                var source = FindShim();
+                if (source is null)
+                {
+                    return Fail("MX 대체 DLL을 찾을 수 없습니다. 개발 환경이면 tools/mxshim/build.ps1로 먼저 빌드하세요.");
+                }
+
+                foreach (var arch in new[] { "x86", "x64" })
+                {
+                    Directory.CreateDirectory(Path.Combine(target, arch));
+                    var dll = Path.Combine(target, arch, VirtualVision.Infrastructure.Mx.MxShimInstaller.DllName);
+                    try
+                    {
+                        File.Copy(Path.Combine(source, arch, VirtualVision.Infrastructure.Mx.MxShimInstaller.DllName), dll, overwrite: true);
+                    }
+                    catch (IOException) when (File.Exists(dll))
+                    {
+                        return Fail($"{dll}을(를) 사용 중인 프로그램이 있어 바꿀 수 없습니다. MX Component를 쓰는 프로그램을 종료한 뒤 다시 실행하세요.");
+                    }
+                }
+
+                var settings = Path.Combine(target, "mxshim.ini");
+                if (!File.Exists(settings) || options.Endpoint is not null || options.Stations.Count > 0)
+                {
+                    VirtualVision.Infrastructure.Mx.MxShimInstaller.WriteSettings(settings, options.Endpoint ?? "127.0.0.1:5000", options.Stations);
+                }
+
+                var problems = installer.Install(Path.Combine(target, "x86", VirtualVision.Infrastructure.Mx.MxShimInstaller.DllName), Path.Combine(target, "x64", VirtualVision.Infrastructure.Mx.MxShimInstaller.DllName));
+                if (problems.Count > 0)
+                {
+                    return Fail(string.Join(Environment.NewLine, problems));
+                }
+
+                Console.WriteLine("MX Component 호출을 VirtualVision 가상 PLC로 연결했습니다.");
+                Console.WriteLine($"연결 설정: {settings}");
+                Console.WriteLine("되돌리려면: vv mx uninstall" + (options.AllUsers ? " --all-users" : string.Empty));
+                if (!options.AllUsers)
+                {
+                    Console.WriteLine("주의: 관리자 권한으로 실행되는 프로그램에는 적용되지 않습니다. 그 경우 관리자 권한으로 --all-users를 붙여 설치하세요.");
+                }
+
+                return 0;
+            case "uninstall":
+                installer.Uninstall();
+                Console.WriteLine("연결을 해제했습니다. MX Component 호출은 다시 실제 제품으로 갑니다.");
+                return 0;
+            case "status":
+                foreach (var status in installer.Status())
+                {
+                    var state = status.Redirected ? "가상 PLC로 연결됨" : status.OtherRedirect is { } other ? $"다른 클래스로 연결됨 {other:B}" : "연결 안 됨";
+                    Console.WriteLine($"{status.Class.Name,-14} 제품 {(status.ProductInstalled ? "설치됨" : "없음  ")}  {state}  {status.ShimPath}");
+                }
+
+                Console.WriteLine($"연결 설정: {Path.Combine(target, "mxshim.ini")}");
+                Console.WriteLine($"호출 기록: {Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VirtualVision", "logs")}\\mxshim-*.log");
+                return 0;
+            default:
+                return Fail(Usage);
+        }
+    }
+
+    /// <summary>The built DLLs: next to vv.exe in a release, or in artifacts/mxshim in a source tree.</summary>
+    private static string? FindShim()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            foreach (var candidate in new[] { Path.Combine(dir.FullName, "mxshim"), Path.Combine(dir.FullName, "artifacts", "mxshim") })
+            {
+                if (File.Exists(Path.Combine(candidate, "x86", VirtualVision.Infrastructure.Mx.MxShimInstaller.DllName))
+                    && File.Exists(Path.Combine(candidate, "x64", VirtualVision.Infrastructure.Mx.MxShimInstaller.DllName)))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Vendor tooling. The private key must stay outside the repository and off customer machines.</summary>
     private static int LicenseCommand(Options options)
     {
@@ -401,6 +498,12 @@ public static class Program
 
         public List<string> Features { get; } = [];
 
+        public bool AllUsers { get; private set; }
+
+        public string? Endpoint { get; private set; }
+
+        public Dictionary<int, string> Stations { get; } = [];
+
         public double? MaxFailureRate { get; private set; }
 
         public double? MaxHeapGrowthMb { get; private set; }
@@ -450,6 +553,21 @@ public static class Program
                         break;
                     case "--feature":
                         options.Features.Add(Value());
+                        break;
+                    case "--all-users":
+                        options.AllUsers = true;
+                        break;
+                    case "--endpoint":
+                        options.Endpoint = Value();
+                        break;
+                    case "--station":
+                        var station = Value().Split('=', 2);
+                        if (station.Length != 2 || !int.TryParse(station[0], NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+                        {
+                            throw new ArgumentException("--station은 번호=host:port 형식입니다. 예: --station 1=127.0.0.1:5000");
+                        }
+
+                        options.Stations[number] = station[1];
                         break;
                     case "--max-failure-rate":
                         options.MaxFailureRate = double.Parse(Value(), CultureInfo.InvariantCulture);

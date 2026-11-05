@@ -1,0 +1,25 @@
+{
+  // A Mitsubishi PLC for programs that use MX Component. Start it with `vv serve`, then run the unchanged program.
+  "schema": "vv.project/1",
+  "name": "MX Component 연결 예제",
+  "units": "mm",
+  "seed": 1,
+  "devices": [
+    {
+      "id": "plc1",
+      "type": "plc.melsec",
+      "displayName": "Mitsubishi PLC",
+      "pose": { "x": 500, "y": 500 },
+      "settings": {
+        "responseDelayMs": 1,
+        "modelName": "R08CPU",
+        "tags": [
+          { "name": "Run", "address": "M100", "type": "bool" },
+          { "name": "Speed", "address": "D100", "type": "int16", "initial": -5 },
+          { "name": "Count", "address": "D200", "type": "int32", "initial": 70000 }
+        ]
+      },
+      "faces": [ { "protocol": "mc-protocol", "settings": { "host": "127.0.0.1", "port": 5000 } } ]
+    }
+  ]
+}
