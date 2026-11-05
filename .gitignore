@@ -21,3 +21,7 @@ UpgradeLog.htm
 ## Build artifacts (plugins, reports) and test output
 artifacts/
 TestResults/
+
+## Generated Python client code
+sdk/python/generated/
+__pycache__/

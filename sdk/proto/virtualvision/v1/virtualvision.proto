@@ -1,0 +1,317 @@
+// Public API for connecting user programs (C#, C++, Python, ...) to a running simulation.
+// All times are simulation time in nanoseconds unless a field says otherwise.
+syntax = "proto3";
+
+package virtualvision.v1;
+
+option csharp_namespace = "VirtualVision.Bridge.V1";
+
+message Empty {}
+
+message Ack {
+  int64 sim_time_ns = 1;
+}
+
+message DeviceRef {
+  string device = 1;
+}
+
+// ---------------------------------------------------------------- Simulation
+
+message SimInfo {
+  string project = 1;
+  string clock_mode = 2;     // "AsFastAsPossible", "RealTime" or "Lockstep"
+  int64 sim_time_ns = 3;
+  uint64 seed = 4;
+  string engine_state = 5;
+}
+
+message DeviceInfo {
+  string id = 1;
+  string type = 2;
+  string display_name = 3;
+  string health = 4;
+  repeated string capabilities = 5;
+  repeated string endpoints = 6;
+}
+
+message DeviceList {
+  repeated DeviceInfo devices = 1;
+}
+
+message NamedValue {
+  string name = 1;
+  string value = 2;
+}
+
+message DeviceState {
+  string device = 1;
+  string health = 2;
+  repeated NamedValue values = 3;
+  int64 sim_time_ns = 4;
+}
+
+message ManualParameterInfo {
+  string name = 1;
+  string display_name = 2;
+  string default_value = 3;
+}
+
+message ManualCommandInfo {
+  string id = 1;
+  string display_name = 2;
+  repeated ManualParameterInfo parameters = 3;
+}
+
+message ManualCommandList {
+  repeated ManualCommandInfo commands = 1;
+}
+
+message ManualRequest {
+  string device = 1;
+  string command = 2;
+  map<string, string> arguments = 3;
+}
+
+message ManualReply {
+  string result = 1;
+}
+
+message FaultRequest {
+  string device = 1;
+  string kind = 2;
+  double probability = 3;    // 0 is treated as 1 (always fire)
+  int32 count = 4;           // 0 means unlimited
+  double magnitude = 5;
+  string text = 6;
+}
+
+message EventFilter {
+  repeated string sources = 1;      // Empty means all
+  repeated string kind_prefixes = 2; // Empty means all
+}
+
+message SimEventMessage {
+  int64 sim_time_ns = 1;
+  int64 sequence = 2;
+  string source = 3;
+  string kind = 4;
+  string detail = 5;
+  string severity = 6;
+}
+
+message LockstepAck {
+  string participant = 1;   // Required on the first message only
+  int64 tick = 2;           // 0 on the first message
+}
+
+message LockstepTick {
+  int64 tick = 1;
+  int64 sim_time_ns = 2;
+}
+
+service Simulation {
+  rpc GetInfo(Empty) returns (SimInfo);
+  rpc ListDevices(Empty) returns (DeviceList);
+  rpc GetDeviceState(DeviceRef) returns (DeviceState);
+  rpc ListManualCommands(DeviceRef) returns (ManualCommandList);
+  rpc ExecuteManual(ManualRequest) returns (ManualReply);
+  rpc ArmFault(FaultRequest) returns (Ack);
+  rpc ClearFaults(DeviceRef) returns (Ack);
+  rpc ResetDevice(DeviceRef) returns (Ack);
+  rpc SubscribeEvents(EventFilter) returns (stream SimEventMessage);
+
+  // Joins the simulation clock. In lockstep mode time advances only after every participant acknowledges each tick.
+  // Send commands after receiving a tick and before acknowledging it: they take effect before time moves on.
+  rpc JoinLockstep(stream LockstepAck) returns (stream LockstepTick);
+}
+
+// ---------------------------------------------------------------- PLC
+
+message TagNames {
+  string device = 1;
+  repeated string tags = 2;
+}
+
+message TagValue {
+  string tag = 1;
+  double value = 2;
+}
+
+message TagValues {
+  string device = 1;
+  repeated TagValue values = 2;
+  int64 sim_time_ns = 3;
+}
+
+service Plc {
+  rpc ListTags(DeviceRef) returns (TagNames);
+  rpc ReadTags(TagNames) returns (TagValues);
+  rpc WriteTags(TagValues) returns (Ack);
+
+  // Sends current values immediately, then each change.
+  rpc WatchTags(TagNames) returns (stream TagValues);
+}
+
+// ---------------------------------------------------------------- Camera
+
+enum Inspection {
+  INSPECTION_UNSPECIFIED = 0;
+  INSPECTION_OK = 1;
+  INSPECTION_NG = 2;
+}
+
+message GrabRequest {
+  string device = 1;
+  bool include_pixels = 2;
+}
+
+message Frame {
+  string camera = 1;
+  int64 frame_number = 2;
+  int64 trigger_time_ns = 3;
+  int64 ready_time_ns = 4;
+  int32 width = 5;
+  int32 height = 6;
+  string pixel_format = 7;   // "Mono8", or an encoded format such as "png" (width and height are then 0)
+  Inspection result = 8;
+  double score = 9;
+  bytes pixels = 10;
+}
+
+service Camera {
+  // Triggers and waits for the frame. A dropped frame waits until the call's deadline, so always set a deadline.
+  rpc Grab(GrabRequest) returns (Frame);
+
+  // Delivers every frame from any trigger source.
+  rpc StreamFrames(GrabRequest) returns (stream Frame);
+}
+
+// ---------------------------------------------------------------- Motion
+
+message HomeRequest {
+  string device = 1;
+  string axis = 2;
+}
+
+message MoveRequest {
+  string device = 1;
+  map<string, double> targets_mm = 2;  // Several axes move in a straight line and arrive together
+  double velocity_mm_per_s = 3;
+  double acceleration_mm_per_s2 = 4;
+}
+
+message MotionResult {
+  string outcome = 1;        // "Completed", "Stopped", "Rejected" or "Alarmed"
+  string message = 2;
+  int64 sim_time_ns = 3;
+}
+
+message AxisRef {
+  string device = 1;
+  string axis = 2;
+}
+
+message StopRequest {
+  string device = 1;
+  string axis = 2;
+  bool immediate = 3;
+}
+
+message AxisStateReply {
+  double position_mm = 1;
+  double velocity_mm_per_s = 2;
+  string status = 3;
+  bool is_homed = 4;
+  string alarm_code = 5;
+  int64 sim_time_ns = 6;
+}
+
+service Motion {
+  // Both return when the motion has ended, in simulation time.
+  rpc Home(HomeRequest) returns (MotionResult);
+  rpc Move(MoveRequest) returns (MotionResult);
+  rpc Stop(StopRequest) returns (Ack);
+  rpc GetAxisState(AxisRef) returns (AxisStateReply);
+}
+
+// ---------------------------------------------------------------- Digital IO
+
+message IoLevels {
+  repeated bool inputs = 1;
+  repeated bool outputs = 2;
+  int64 sim_time_ns = 3;
+}
+
+message SetLevelRequest {
+  string device = 1;
+  int32 channel = 2;
+  bool output = 3;
+  bool level = 4;
+}
+
+service Io {
+  rpc GetLevels(DeviceRef) returns (IoLevels);
+  rpc SetLevel(SetLevelRequest) returns (Ack);
+}
+
+// ---------------------------------------------------------------- Text message devices
+
+message TextMessage {
+  string device = 1;
+  string text = 2;
+}
+
+message SendReply {
+  bool delivered = 1;
+}
+
+service Messages {
+  rpc Send(TextMessage) returns (SendReply);
+  rpc Watch(DeviceRef) returns (stream TextMessage);
+}
+
+// ---------------------------------------------------------------- Reporting
+
+message SignalRequest {
+  string name = 1;
+}
+
+message CycleBegin {
+  string line = 1;  // Free-form name, so several programs can measure separately
+}
+
+message CycleEnd {
+  string line = 1;
+  bool ok = 2;
+  string detail = 3;
+}
+
+message CycleReply {
+  double duration_ms = 1;  // Simulation time since the matching begin. 0 on a begin.
+}
+
+message StatisticsRequest {
+  string line = 1;
+}
+
+message Statistics {
+  int32 total = 1;
+  int32 ok = 2;
+  double mean_ms = 3;
+  double p50_ms = 4;
+  double p95_ms = 5;
+  double p99_ms = 6;
+  double max_ms = 7;
+  double std_dev_ms = 8;
+}
+
+service Report {
+  // Completes a waitSignal step of the running scenario.
+  rpc Signal(SignalRequest) returns (Ack);
+
+  // Tact measurement driven by the user's program, for runs without a scenario.
+  rpc BeginCycle(CycleBegin) returns (CycleReply);
+  rpc EndCycle(CycleEnd) returns (CycleReply);
+  rpc GetStatistics(StatisticsRequest) returns (Statistics);
+}

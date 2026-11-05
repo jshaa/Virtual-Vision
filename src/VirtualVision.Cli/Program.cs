@@ -3,6 +3,8 @@ using System.Text;
 using VirtualVision.Application.Projects;
 using VirtualVision.Application.Running;
 using VirtualVision.Application.Scenarios;
+using VirtualVision.Bridge.Grpc;
+using VirtualVision.Engine;
 using VirtualVision.Infrastructure.Plugins;
 
 namespace VirtualVision.Cli;
@@ -15,6 +17,8 @@ public static class Program
           vv run  <프로젝트.vvproj> <시나리오.json> [--cycles N] [--seed N] [--report 출력경로(확장자 제외)]
           vv soak <프로젝트.vvproj> <시나리오.json> [--cycles N] [--seed N] [--report 출력경로] [--max-failure-rate 0.01]
                                                     [--max-heap-growth-mb 50] [--max-handle-growth 200]
+          vv serve <프로젝트.vvproj> [--scenario 시나리오.json] [--port 50051] [--mode realtime|lockstep] [--rate 1]
+                                     [--cycles N] [--seed N] [--report 출력경로]
           vv plugins
           vv import <config.json> <출력폴더>
         """;
@@ -60,6 +64,8 @@ public static class Program
                 return Run(options);
             case "soak" when options.Positional.Count == 2:
                 return Soak(options);
+            case "serve" when options.Positional.Count == 1:
+                return Serve(options).GetAwaiter().GetResult();
             case "plugins":
                 return ListPlugins();
             case "import" when options.Positional.Count == 2:
@@ -150,6 +156,81 @@ public static class Program
         }
     }
 
+    /// <summary>Runs in real time so external programs can connect, until the scenario ends or Ctrl+C.</summary>
+    private static async Task<int> Serve(Options options)
+    {
+        var scenario = options.Scenario is { } scenarioPath ? ScenarioDefinition.Load(scenarioPath) : null;
+        var session = OpenSession(options, scenario?.Seed);
+        await using (session)
+        {
+            foreach (var failure in await session.Host.StartFacesAsync())
+            {
+                Console.Error.WriteLine($"경고: {failure.DeviceId}의 {failure.Protocol} 면을 시작하지 못했습니다: {failure.Reason}");
+            }
+
+            var mode = string.Equals(options.Mode, "lockstep", StringComparison.OrdinalIgnoreCase) ? ClockMode.Lockstep : ClockMode.RealTime;
+            session.Engine.Start(mode, options.Rate ?? 1.0);
+            await using var bridge = await GrpcBridgeHost.StartAsync(session, options.Port ?? 50051);
+
+            Console.WriteLine($"gRPC: {bridge.Address} ({mode})");
+            foreach (var device in session.Project.Devices)
+            {
+                foreach (var face in session.Host.FacesOf(device.Id))
+                {
+                    Console.WriteLine($"{device.Id}: {face.Protocol}://{face.Endpoint}");
+                }
+            }
+
+            using var cancel = new CancellationTokenSource();
+            Console.CancelKeyPress += (_, e) =>
+            {
+                e.Cancel = true;
+                cancel.Cancel();
+            };
+
+            if (scenario is null)
+            {
+                Console.WriteLine("Ctrl+C로 종료합니다.");
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, cancel.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Normal exit.
+                }
+
+                return 0;
+            }
+
+            var collector = new StatisticsCollector(scenario.Cycle.TargetMs);
+            var finished = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            await session.Engine.InvokeAsync(() => session.StartScenario(scenario, options.Cycles, runner =>
+            {
+                runner.CycleCompleted += collector.Add;
+                runner.Finished += reason => finished.TrySetResult(reason);
+            }));
+            Console.WriteLine($"시나리오 시작: {scenario.Name}");
+
+            using (cancel.Token.Register(() => session.Engine.Post(() => session.CurrentRunner?.Abort("사용자 중단"))))
+            {
+                var stopped = await finished.Task;
+                var hash = await session.Engine.InvokeAsync(session.Engine.GetTraceHash);
+                var seconds = await session.Engine.InvokeAsync(() => new VirtualVision.Abstractions.SimDuration(session.Engine.Now.Nanoseconds).TotalSeconds);
+                var result = await session.Engine.InvokeAsync(() => new ScenarioRunResult(scenario.Name, collector.Compute(), stopped, hash, seconds, collector.RetainedFailures, session.Engine.Pacing));
+                Console.WriteLine(ReportWriter.Summarize(result));
+                if (options.Report is { } report)
+                {
+                    ReportWriter.WriteJson(report + ".json", result);
+                    ReportWriter.WriteHtml(report + ".html", result);
+                    Console.WriteLine($"리포트: {report}.html");
+                }
+
+                return result.Statistics.FailureRate > 0 || stopped is not null ? 1 : 0;
+            }
+        }
+    }
+
     private static int ListPlugins()
     {
         var plugins = LoadPlugins();
@@ -189,6 +270,14 @@ public static class Program
 
         public string? Report { get; private set; }
 
+        public string? Scenario { get; private set; }
+
+        public string? Mode { get; private set; }
+
+        public int? Port { get; private set; }
+
+        public double? Rate { get; private set; }
+
         public double? MaxFailureRate { get; private set; }
 
         public double? MaxHeapGrowthMb { get; private set; }
@@ -211,6 +300,18 @@ public static class Program
                         break;
                     case "--report":
                         options.Report = Value();
+                        break;
+                    case "--scenario":
+                        options.Scenario = Value();
+                        break;
+                    case "--mode":
+                        options.Mode = Value();
+                        break;
+                    case "--port":
+                        options.Port = int.Parse(Value(), CultureInfo.InvariantCulture);
+                        break;
+                    case "--rate":
+                        options.Rate = double.Parse(Value(), CultureInfo.InvariantCulture);
                         break;
                     case "--max-failure-rate":
                         options.MaxFailureRate = double.Parse(Value(), CultureInfo.InvariantCulture);

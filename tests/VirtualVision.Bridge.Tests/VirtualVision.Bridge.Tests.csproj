@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- The client stubs share a namespace with the server project's public stubs. The local ones win, as intended. -->
+    <NoWarn>$(NoWarn);CS0436</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Compiled as a client in its own namespace, exactly as an external program would. -->
+    <Protobuf Include="..\..\sdk\proto\virtualvision\v1\virtualvision.proto" ProtoRoot="..\..\sdk\proto" GrpcServices="Client" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\VirtualVision.Bridge.Grpc\VirtualVision.Bridge.Grpc.csproj" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Plc.Modbus\VirtualVision.Drivers.Plc.Modbus.csproj" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Motion.Virtual\VirtualVision.Drivers.Motion.Virtual.csproj" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Camera.Virtual\VirtualVision.Drivers.Camera.Virtual.csproj" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Io.Virtual\VirtualVision.Drivers.Io.Virtual.csproj" />
+    <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.GenericTcp\VirtualVision.Drivers.GenericTcp.csproj" />
+  </ItemGroup>
+</Project>

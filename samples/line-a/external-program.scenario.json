@@ -1,0 +1,15 @@
+{
+  // Drives an external program through a PLC handshake. Run it with:
+  //   vv serve line-a.vvproj --scenario external-program.scenario.json
+  // and start any client under sdk/ (C#, Python or C++). The program waits for Part.Present, does its work,
+  // then sets Vision.Done. The scenario measures the tact time of the external program's reaction.
+  "schema": "vv.scenario/1",
+  "name": "외부 프로그램 연동",
+  "cycle": { "count": 20, "timeoutMs": 30000, "stepTimeoutMs": 15000, "intervalMs": 50 },
+  "steps": [
+    { "type": "setTag", "id": "제품 도착", "device": "plc1", "tag": "Part.Present", "value": 1 },
+    { "type": "waitTag", "id": "프로그램 처리", "device": "plc1", "tag": "Vision.Done", "equalsValue": 1 },
+    { "type": "setTag", "id": "제품 배출", "device": "plc1", "tag": "Part.Present", "value": 0 },
+    { "type": "waitTag", "id": "완료 해제", "device": "plc1", "tag": "Vision.Done", "equalsValue": 0 }
+  ]
+}

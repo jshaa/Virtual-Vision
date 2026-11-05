@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\VirtualVision.Application\VirtualVision.Application.csproj" />
+    <ProjectReference Include="..\VirtualVision.Bridge.Grpc\VirtualVision.Bridge.Grpc.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Build order only: plugins are found at run time, never linked. -->

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>gRPC API for connecting external programs to a running simulation.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Grpc.AspNetCore" />
+  </ItemGroup>
+  <ItemGroup>
+    <Protobuf Include="..\..\sdk\proto\virtualvision\v1\virtualvision.proto" ProtoRoot="..\..\sdk\proto" GrpcServices="Server" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\VirtualVision.Application\VirtualVision.Application.csproj" />
+  </ItemGroup>
+</Project>
