@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>가상 카메라 driver plugin.</Description>
+  </PropertyGroup>
+</Project>
