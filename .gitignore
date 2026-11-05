@@ -17,3 +17,7 @@ VirtualVision/bin/**/config.json
 ## Legacy VS upgrade artifacts (leftover if an incompatible VS version ever touches this solution)
 Backup/
 UpgradeLog.htm
+
+## Build artifacts (plugins, reports) and test output
+artifacts/
+TestResults/
