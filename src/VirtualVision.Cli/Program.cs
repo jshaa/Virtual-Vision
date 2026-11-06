@@ -384,6 +384,23 @@ public static class Program
             case "uninstall":
                 installer.Uninstall();
                 Console.WriteLine("연결을 해제했습니다. MX Component 호출은 다시 실제 제품으로 갑니다.");
+
+                // The DLL copies go too. mxshim.ini stays, so a later install keeps the routes.
+                foreach (var arch in new[] { "x86", "x64" })
+                {
+                    try
+                    {
+                        Directory.Delete(Path.Combine(target, arch), recursive: true);
+                    }
+                    catch (DirectoryNotFoundException)
+                    {
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        Console.WriteLine($"{Path.Combine(target, arch)}은(는) 사용 중이라 남겨 두었습니다. 등록은 해제되었으므로 새로 시작하는 프로그램은 사용하지 않습니다.");
+                    }
+                }
+
                 return 0;
             case "status":
                 foreach (var status in installer.Status())

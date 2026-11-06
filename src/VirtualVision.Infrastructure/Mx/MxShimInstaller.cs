@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Runtime.Versioning;
 using System.Text;
 using Microsoft.Win32;
@@ -37,6 +37,12 @@ public interface IClassRegistry
     /// <param name="key">Key path below Software\Classes.</param>
     /// <returns>True when it exists.</returns>
     bool Exists(ClassView view, string key);
+
+    /// <summary>True when the key exists in what COM sees: this hive, or the machine-wide classes behind a per-user hive.</summary>
+    /// <param name="view">Registry view.</param>
+    /// <param name="key">Key path below Software\Classes.</param>
+    /// <returns>True when COM would find it.</returns>
+    bool ExistsForCom(ClassView view, string key);
 
     /// <summary>Deletes a key and everything below it. Does nothing when it does not exist.</summary>
     /// <param name="view">Registry view.</param>
@@ -106,7 +112,7 @@ public sealed class MxShimInstaller
             // The product registers its 64-bit wrappers as 32-bit local servers, which 64-bit programs also see.
             var product = ClassKey(mx.ProductClassId);
             var installed = new[] { ClassView.X86, ClassView.X64 }.Any(view =>
-                _registry.Exists(view, product + "\\InprocServer32") || _registry.Exists(view, product + "\\LocalServer32"));
+                _registry.ExistsForCom(view, product + "\\InprocServer32") || _registry.ExistsForCom(view, product + "\\LocalServer32"));
             var treatAs = _registry.Get(mx.View, product + "\\TreatAs", null);
             Guid? redirect = Guid.TryParse(treatAs, out var parsed) ? parsed : null;
             result.Add(new MxClassStatus(
@@ -157,7 +163,7 @@ public sealed class MxShimInstaller
             _registry.Set(mx.View, product + "\\TreatAs", null, mx.ShimClassId.ToString("B").ToUpperInvariant());
 
             // Scripts and VBA create the control by ProgID. Only add one when the product has not.
-            if (!_registry.Exists(mx.View, mx.ProgId))
+            if (!_registry.ExistsForCom(mx.View, mx.ProgId))
             {
                 _registry.Set(mx.View, mx.ProgId, Marker, "1");
                 _registry.Set(mx.View, mx.ProgId + "\\CLSID", null, mx.ProductClassId.ToString("B").ToUpperInvariant());
@@ -267,6 +273,24 @@ public sealed class WindowsClassRegistry : IClassRegistry
     {
         using var root = Base(view);
         using var found = root.OpenSubKey(Full(key));
+        return found is not null;
+    }
+
+    /// <inheritdoc />
+    public bool ExistsForCom(ClassView view, string key)
+    {
+        if (Exists(view, key))
+        {
+            return true;
+        }
+
+        if (_hive != RegistryHive.CurrentUser)
+        {
+            return false;
+        }
+
+        using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view == ClassView.X86 ? RegistryView.Registry32 : RegistryView.Registry64);
+        using var found = machine.OpenSubKey(Full(key));
         return found is not null;
     }
 

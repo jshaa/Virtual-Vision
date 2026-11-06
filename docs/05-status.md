@@ -6,8 +6,9 @@
 
 | 항목 | 결과 | 방법 |
 |---|---|---|
-| 자동 테스트 | 328건 (Engine 20, Drivers 123, Application 108, Bridge 13, App 39, Infrastructure 25) | `dotnet test`. 실제 CAD 파일 테스트는 해당 폴더와 변환기가 있을 때만, MX 대체 DLL 테스트는 `tools/mxshim/build.ps1`로 빌드했을 때만 실행 |
-| MX Component 대체 | vtable, DISPID, 매개변수가 설치된 MX Component 5와 슬롯 단위로 일치. 고객 방식 클라이언트 12개 항목 통과 | 제품 interop으로 빌드한 32비트 .NET Framework 프로그램(코드 생성, 폼 컨트롤 두 방식)을 `vv serve`와 연결. 레지스트리 대신 매니페스트로 시험 |
+| 자동 테스트 | 329건 (Engine 20, Drivers 123, Application 108, Bridge 13, App 39, Infrastructure 26) | `dotnet test`. 실제 CAD 파일 테스트는 해당 폴더와 변환기가 있을 때만, MX 대체 DLL 테스트는 `tools/mxshim/build.ps1`로 빌드했을 때만 실행 |
+| MX Component 대체 | vtable, DISPID, 매개변수가 설치된 MX Component 5와 슬롯 단위로 일치. 고객 방식 클라이언트 전 항목 통과 | 제품 interop으로 빌드한 프로그램을 `vv serve`와 연결. 매니페스트 방식과 실제 `vv mx install`(TreatAs) 방식 모두 시험 |
+| MX 등록과 해제 (이 PC, 사용자 단위) | 32비트 .NET(코드 생성, 폼 컨트롤) 12항목, 64비트 .NET 6항목, 32비트 VBScript ProgID 방식 통과. 프로세스가 대체 DLL을 로드함을 확인 | `vv mx uninstall` 후 관련 레지스트리 키가 설치 전과 동일하고, 실제 `ActUtlType.dll`이 다시 로드됨 |
 | CAD 실측 정확도 | 아래 표 | 실제 파일을 앱에서 불러와 확인, 화면 픽셀로 축척 측정 |
 | Mitsubishi MC 프로토콜 | 3E/4E, 바이너리/ASCII | 매뉴얼 프레임, 제3자 클라이언트 IoTClient로 실제 TCP 통신 |
 | 결정론 | 같은 시드에서 트레이스 해시 동일 | 테스트, CLI 2회 실행 비교 |
@@ -98,9 +99,10 @@ D555의 위쪽 방향은 파일 기록(SolidWorks)을 근거로 +Y를 제안합�
 | 팔레트에서 끌어다 놓기 | 실제 마우스 없이는 OLE 드래그를 재현할 수 없음. 배치 로직은 테스트했고, 클릭 추가는 확인함 |
 | 이동한 CAD 파일로 프로젝트 열기, 대형 조립품 | 상대 경로는 테스트했으나 실제 큰 조립품을 옮겨 보지는 않음. 시험한 최대 파일은 STEP 37MB, 15만 삼각형 |
 | Mitsubishi 실기 대조 | 매뉴얼과 제3자 클라이언트로만 검증. 실제 PLC와 비교하지 않음 |
-| MX 대체의 TreatAs 등록 | 등록 로직은 메모리 레지스트리로 테스트. 이 PC의 실제 레지스트리에는 등록해 보지 않음 (실제 MX Component에 영향) |
+| MX 대체의 모든 사용자 등록 (`--all-users`) | 관리자 권한이 필요해 시험하지 않음. 사용자 단위 등록만 실제로 시험함 |
+| MX Component가 없는 PC | 제품 없이 대체 DLL과 ProgID만 등록하는 경로는 메모리 레지스트리로만 테스트 |
 | MX 대체의 세부 동작 | `OnDeviceStatus`를 조건이 참이 되는 순간마다 한 번 발생시킴(매뉴얼 해석). 비트 Block의 16배수가 아닌 시작 번호를 허용함. 실제 제품과 PLC로 대조하지 못함 |
-| VB6, VBA, C++ 고객 프로그램 | .NET Framework 프로그램과 IDispatch 지연 바인딩만 시험 |
+| VB6, VBA, C++ 고객 프로그램 | .NET Framework 32/64비트, VBScript(ProgID), .NET의 IDispatch 지연 바인딩만 시험 |
 | 라이선스 적용 후 동작 | 제품 공개키가 설정되지 않아 현재 빌드는 항상 평가판. 검증 로직은 테스트함 |
 | 장시간 실시간 실행 | 최대 속도로만 장시간 시험함 |
 | 고부하 통신 | 동시 접속 다수, 고빈도 요청 성능 미측정 |

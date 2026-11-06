@@ -28,6 +28,13 @@ public sealed class MxShimInstallerTests
 
         public bool Exists(ClassView view, string key) => Keys.ContainsKey(Id(view, key));
 
+        /// <summary>Keys registered for all users, which a per-user install sees but must not change.</summary>
+        public HashSet<(ClassView, string)> Machine { get; } = [];
+
+        public bool ExistsForCom(ClassView view, string key) => Exists(view, key) || Machine.Contains(Id(view, key));
+
+        public void AddMachine(ClassView view, string key) => Machine.Add(Id(view, key));
+
         public void Delete(ClassView view, string key)
         {
             var prefix = key.ToUpperInvariant();
@@ -75,6 +82,29 @@ public sealed class MxShimInstallerTests
         Assert.True(status.Single(s => s.Class.Name == "ActUtlType").ProductInstalled);
         Assert.Equal(@"C:\Program Files (x86)\MELSOFT\ACT\Control\ActUtlType.dll", registry.Get(ClassView.X86, @"CLSID\{63885648-1785-41A4-82D5-C578D29E4DA8}\InprocServer32", null));
         Assert.Equal("Both", registry.Get(ClassView.X86, @"CLSID\{D0F1B3A1-6C1E-4B7E-9A51-0B5C7E2A1101}\InprocServer32", "ThreadingModel"));
+    }
+
+    /// <summary>The usual case: MX Component is installed for all users and the shim per user, as on the development PC.</summary>
+    [Fact]
+    public void PerUserInstall_OverAMachineWideProduct_AddsNoProgIds_AndLeavesNothingBehind()
+    {
+        var registry = new FakeRegistry();
+        registry.AddMachine(ClassView.X86, @"CLSID\{63885648-1785-41A4-82D5-C578D29E4DA8}\InprocServer32");
+        registry.AddMachine(ClassView.X86, @"CLSID\{F0B1A112-BFCB-4DA3-9535-C296D69A17E0}\LocalServer32");
+        foreach (var progId in new[] { "ActUtlType.ActUtlType", "ActProgType.ActProgType" })
+        {
+            registry.AddMachine(ClassView.X86, progId);
+        }
+
+        var installer = new MxShimInstaller(registry);
+        Assert.Empty(installer.Install("a.dll", "b.dll"));
+
+        Assert.False(registry.Exists(ClassView.X86, "ActUtlType.ActUtlType"));
+        Assert.True(installer.Status().Single(s => s.Class.Name == "ActUtlType").ProductInstalled);
+        Assert.True(installer.Status().Single(s => s.Class.Name == "ActUtlType64").ProductInstalled);
+
+        installer.Uninstall();
+        Assert.DoesNotContain(registry.Keys.Keys, k => k.Item2 is not "CLSID");
     }
 
     [Fact]

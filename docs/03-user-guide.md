@@ -198,7 +198,7 @@ vv mx install --station 1=127.0.0.1:5000
 ```
 
 3. 고객 프로그램을 그대로 실행합니다. `Open()`이 가상 PLC에 연결됩니다.
-4. 끝나면 되돌립니다. MX Component 자체 등록은 건드리지 않으므로 해제하면 원래대로 동작합니다.
+4. 끝나면 되돌립니다. MX Component 자체 등록은 건드리지 않으므로 해제하면 원래대로 동작합니다. 복사한 DLL도 지우고, 연결 설정 `mxshim.ini`만 남깁니다.
 
 ```bash
 vv mx uninstall
