@@ -140,6 +140,8 @@ The **Help** menu at the top right offers:
 | Open source notices | The open source components included and their licenses |
 | About VirtualVision | Version, build date, end date, license and PC ID. **Copy information** puts it on the clipboard for a report |
 
+**Settings** at the top right changes the screen language and the gRPC port for external programs (default 50051), and opens the data folder.
+
 When something goes wrong, select **Report a problem...** to create the diagnostics file, write down what you were doing and what happened, and send both together.
 
 ### Clock modes

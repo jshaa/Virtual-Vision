@@ -40,7 +40,7 @@
         <!-- Command bar -->
         <Border Grid.Row="0" Background="{StaticResource Surface}" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" Padding="6,4">
             <DockPanel>
-                <Menu DockPanel.Dock="Right" Background="Transparent" VerticalAlignment="Top" Margin="4,2,0,0" DataContext="{Binding Help}">
+                <Menu DockPanel.Dock="Right" Background="Transparent" VerticalAlignment="Top" Margin="0,2,0,0" DataContext="{Binding Help}">
                     <MenuItem Header="{l:T '도움말'}" Padding="8,4">
                         <MenuItem Header="{l:T '사용 안내서'}" Command="{Binding UserGuideCommand}" InputGestureText="F1" />
                         <MenuItem Header="{l:T '릴리스 노트'}" Command="{Binding ReleaseNotesCommand}" />
@@ -57,6 +57,9 @@
                         <MenuItem Header="{l:T '오픈소스 고지'}" Command="{Binding NoticesCommand}" />
                         <MenuItem Header="{l:T 'VirtualVision 정보'}" Command="{Binding AboutCommand}" />
                     </MenuItem>
+                </Menu>
+                <Menu DockPanel.Dock="Right" Background="Transparent" VerticalAlignment="Top" Margin="4,2,0,0">
+                    <MenuItem Header="{l:T '설정'}" Padding="8,4" Command="{Binding Settings.OpenCommand}" />
                 </Menu>
                 <!-- Docked, not wrapped: the clock stays on the first row however wide the labels are. -->
                 <TextBlock DockPanel.Dock="Right" Text="{Binding SimTimeText}" FontFamily="Consolas" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Top" Margin="10,5,4,0" />

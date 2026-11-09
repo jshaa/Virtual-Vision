@@ -97,6 +97,8 @@ public partial class App : System.Windows.Application
 
         var files = ProductFiles.ForThisApplication();
         var machineId = MachineIdentity.Current();
+        var helpActions = new WpfHelpActions();
+        shell.Settings = new SettingsViewModel(settings, () => SaveSettings(settings), _paths, helpActions);
         shell.Help = new HelpViewModel(
             product,
             license.Current.Message,
@@ -104,7 +106,7 @@ public partial class App : System.Windows.Application
             testPeriod.Message,
             _paths,
             files,
-            new WpfHelpActions(),
+            helpActions,
             () => new DiagnosticsContext(
                 license.Current.Message,
                 machineId,

@@ -359,5 +359,12 @@
   "작업 복구": "Recover work",
   "저장하지 않은 작업이 남아 있습니다.\n\n프로젝트: {0}\n파일: {1}\n자동 저장: {2:yyyy-MM-dd HH:mm}\n\n복구할까요? [아니요]를 누르면 이 복구본을 지웁니다.": "Unsaved work was left behind.\n\nProject: {0}\nFile: {1}\nAutosaved: {2:yyyy-MM-dd HH:mm}\n\nRecover it? Select No to delete this recovery copy.",
   "지난번 VirtualVision이 정상적으로 종료되지 않았습니다. 문제가 있었다면 도움말 > 문제 보고로 알려 주세요.": "VirtualVision did not close normally last time. If something went wrong, tell us with Help > Report a problem.",
-  "가져오기": "Import"
+  "가져오기": "Import",
+  "gRPC 포트는 1에서 65535 사이의 숫자여야 합니다.": "The gRPC port must be a number from 1 to 65535.",
+  "다시 시작하면 적용됩니다.": "Applies after a restart.",
+  "다음에 시뮬레이션을 시작할 때부터 적용됩니다. 기본값은 50051입니다.": "Applies from the next simulation start. The default is 50051.",
+  "로그, 오류 보고서, 설정, 자동 저장 복구본이 있습니다.": "Holds logs, error reports, settings and autosave recovery copies.",
+  "설정": "Settings",
+  "외부 프로그램용 gRPC 포트": "gRPC port for external programs",
+  "화면 언어": "Screen language"
 }

@@ -47,6 +47,10 @@ public sealed class HelpAndStartTests
         public string? PickFileToSave(string title, string filter, string suggestedName) => NextSave;
 
         public void ShowAbout(HelpViewModel help) => AboutShown++;
+
+        public int SettingsShown { get; private set; }
+
+        public void ShowSettings(SettingsViewModel settings) => SettingsShown++;
     }
 
     private sealed class Dialogs : IUserDialogs

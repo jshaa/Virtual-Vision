@@ -43,6 +43,10 @@ public interface IHelpActions
     /// <summary>Shows the about window.</summary>
     /// <param name="help">Supplies the text and commands.</param>
     void ShowAbout(HelpViewModel help);
+
+    /// <summary>Shows the settings window. It stores the edits itself when confirmed.</summary>
+    /// <param name="settings">The settings being edited.</param>
+    void ShowSettings(SettingsViewModel settings);
 }
 
 /// <summary>The Windows implementation.</summary>
@@ -73,6 +77,9 @@ public sealed class WpfHelpActions : IHelpActions
 
     /// <inheritdoc />
     public void ShowAbout(HelpViewModel help) => new AboutWindow(help) { Owner = Owner(), Title = Loc.T("VirtualVision 정보") }.ShowDialog();
+
+    /// <inheritdoc />
+    public void ShowSettings(SettingsViewModel settings) => new SettingsWindow(settings) { Owner = Owner() }.ShowDialog();
 
     private static Window Owner() => System.Windows.Application.Current.MainWindow;
 }

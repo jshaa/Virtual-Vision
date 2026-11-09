@@ -371,6 +371,9 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     /// <summary>How often unsaved changes are copied for recovery.</summary>
     public TimeSpan AutosaveInterval { get; set; } = TimeSpan.FromMinutes(1);
 
+    /// <summary>The settings window. Set once at startup.</summary>
+    public SettingsViewModel? Settings { get; set; }
+
     /// <summary>The help menu. Set once at startup.</summary>
     public HelpViewModel? Help { get; set; }
 
