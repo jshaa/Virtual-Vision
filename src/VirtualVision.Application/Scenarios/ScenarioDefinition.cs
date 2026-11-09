@@ -233,6 +233,19 @@ public sealed class ScenarioDefinition
     /// <summary>The schema version this code reads and writes.</summary>
     public const string CurrentSchema = "vv.scenario/1";
 
+    /// <summary>The format name in <see cref="Schema"/>.</summary>
+    public const string SchemaKind = "vv.scenario";
+
+    /// <summary>The format version this code reads and writes.</summary>
+    public const int CurrentVersion = 1;
+
+    /// <summary>
+    /// Upgrade steps keyed by the format version they upgrade from (see <see cref="FileFormat"/>). Empty while the
+    /// format is at version 1.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<int, Action<System.Text.Json.Nodes.JsonObject>> Upgrades =
+        new Dictionary<int, Action<System.Text.Json.Nodes.JsonObject>>();
+
     /// <summary>Schema version of the file.</summary>
     public string Schema { get; set; } = CurrentSchema;
 
@@ -258,12 +271,21 @@ public sealed class ScenarioDefinition
     /// <param name="path">The file to read.</param>
     /// <returns>The scenario.</returns>
     /// <exception cref="DefinitionException">The file is malformed.</exception>
-    public static ScenarioDefinition Load(string path)
+    public static ScenarioDefinition Load(string path) => Parse(File.ReadAllText(path), path);
+
+    /// <summary>Reads scenario text, upgrading it first if it was written by an earlier version.</summary>
+    /// <param name="json">The scenario's JSON.</param>
+    /// <param name="path">Where it came from, for error messages.</param>
+    /// <returns>The scenario.</returns>
+    /// <exception cref="DefinitionException">The text is malformed or from an unsupported version.</exception>
+    public static ScenarioDefinition Parse(string json, string path)
     {
+        ArgumentNullException.ThrowIfNull(json);
         ScenarioDefinition? scenario;
         try
         {
-            scenario = JsonSerializer.Deserialize<ScenarioDefinition>(File.ReadAllText(path), DefinitionJson.Options);
+            json = FileFormat.UpgradeIfOlder(json, path, SchemaKind, CurrentVersion, Upgrades, "시나리오") ?? json;
+            scenario = JsonSerializer.Deserialize<ScenarioDefinition>(json, DefinitionJson.Options);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {

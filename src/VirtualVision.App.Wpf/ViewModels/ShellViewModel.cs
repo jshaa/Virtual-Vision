@@ -1054,10 +1054,14 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     {
         try
         {
-            var scenario = JsonSerializer.Deserialize<ScenarioDefinition>(ScenarioText, DefinitionJson.Options)
-                ?? throw new JsonException("내용이 비어 있습니다.");
+            var scenario = ScenarioDefinition.Parse(ScenarioText, string.IsNullOrEmpty(ScenarioPath) ? "scenario" : ScenarioPath);
             ScenarioStatus = $"문법 정상: {scenario.Name}, 단계 {scenario.Steps.Count}개";
             return scenario;
+        }
+        catch (DefinitionException ex)
+        {
+            ScenarioStatus = "오류: " + string.Join(" ", ex.Errors);
+            return null;
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or ArgumentException)
         {

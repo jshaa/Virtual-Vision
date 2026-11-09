@@ -1,0 +1,29 @@
+{
+  // Self-contained: no external program needed, so it runs in pure simulation time and is fully repeatable.
+  "schema": "vv.scenario/1",
+  "name": "검사 후 이송",
+  "cycle": { "count": 100, "targetMs": 5200, "timeoutMs": 20000, "stepTimeoutMs": 8000 },
+  "setup": [
+    { "type": "home", "id": "원점 X", "device": "gantry", "axis": "X" },
+    { "type": "home", "id": "원점 Z", "device": "gantry", "axis": "Z" }
+  ],
+  "steps": [
+    { "type": "setTag", "id": "제품 도착", "device": "plc1", "tag": "Part.Present", "value": 1 },
+    { "type": "trigger", "id": "검사", "device": "cam1", "expect": "ok" },
+    { "type": "setTag", "id": "결과 기록", "device": "plc1", "tag": "Vision.Result", "value": 1 },
+    { "type": "move", "id": "하강", "device": "gantry", "targets": { "Z": 200 }, "velocityMmPerS": 400, "accelerationMmPerS2": 2000 },
+    { "type": "setIo", "id": "그립", "device": "io1", "channel": 0, "output": true, "level": true },
+    { "type": "delay", "id": "그립 대기", "ms": 80 },
+    { "type": "move", "id": "상승", "device": "gantry", "targets": { "Z": 0 }, "velocityMmPerS": 400, "accelerationMmPerS2": 2000 },
+    { "type": "move", "id": "이송", "device": "gantry", "targets": { "X": 1200 }, "velocityMmPerS": 800, "accelerationMmPerS2": 3000 },
+    { "type": "setIo", "id": "해제", "device": "io1", "channel": 0, "output": true, "level": false },
+    {
+      "type": "parallel",
+      "id": "복귀와 정리",
+      "branches": [
+        [ { "type": "move", "device": "gantry", "targets": { "X": 0 }, "velocityMmPerS": 800, "accelerationMmPerS2": 3000 } ],
+        [ { "type": "setTag", "device": "plc1", "tag": "Part.Present", "value": 0 } ]
+      ]
+    }
+  ]
+}

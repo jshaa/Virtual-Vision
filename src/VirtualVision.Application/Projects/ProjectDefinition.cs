@@ -101,6 +101,12 @@ public sealed class ProjectDefinition
     /// <summary>The schema version this code reads and writes.</summary>
     public const string CurrentSchema = "vv.project/1";
 
+    /// <summary>The format name in <see cref="Schema"/>.</summary>
+    public const string SchemaKind = "vv.project";
+
+    /// <summary>The format version this code reads and writes.</summary>
+    public const int CurrentVersion = 1;
+
     /// <summary>Schema version of the file.</summary>
     public string Schema { get; set; } = CurrentSchema;
 
@@ -161,6 +167,13 @@ public static class ProjectStore
     /// <summary>The file extension of project files.</summary>
     public const string Extension = ".vvproj";
 
+    /// <summary>
+    /// Upgrade steps keyed by the format version they upgrade from (see <see cref="FileFormat"/>). Empty while the
+    /// format is at version 1.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<int, Action<System.Text.Json.Nodes.JsonObject>> Upgrades =
+        new Dictionary<int, Action<System.Text.Json.Nodes.JsonObject>>();
+
     /// <summary>Reads a project file.</summary>
     /// <param name="path">The file to read.</param>
     /// <returns>The validated project.</returns>
@@ -170,7 +183,9 @@ public static class ProjectStore
         ProjectDefinition? project;
         try
         {
-            project = JsonSerializer.Deserialize<ProjectDefinition>(File.ReadAllText(path), DefinitionJson.Options);
+            var json = File.ReadAllText(path);
+            json = FileFormat.UpgradeIfOlder(json, path, ProjectDefinition.SchemaKind, ProjectDefinition.CurrentVersion, Upgrades, "프로젝트") ?? json;
+            project = JsonSerializer.Deserialize<ProjectDefinition>(json, DefinitionJson.Options);
         }
         catch (JsonException ex)
         {
@@ -279,7 +294,7 @@ public static class ProjectStore
 
     private static void Migrate(ProjectDefinition project, string path)
     {
-        // Older schema versions get converted here as the format evolves.
+        // FileFormat has already upgraded older files, so anything else here is a file that names no version properly.
         if (project.Schema != ProjectDefinition.CurrentSchema)
         {
             throw new DefinitionException(path, [$"지원하지 않는 프로젝트 버전입니다: {project.Schema}"]);
