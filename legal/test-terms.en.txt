@@ -2,7 +2,7 @@
 
 VirtualVision Test Version Terms of Use
 
-These terms govern your use of the VirtualVision test version (the "Software") provided by [Company name] (the "Company"). By selecting Accept, you agree to these terms.
+These terms govern your use of the VirtualVision test version (the "Software") provided by [Company name] (the "Company"). By selecting Accept and start, you agree to these terms.
 
 1. Purpose
 The Software is a pre-release test version for checking features and quality before release. You may use it only to evaluate it and give feedback.

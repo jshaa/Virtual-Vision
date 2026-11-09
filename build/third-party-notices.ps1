@@ -1,6 +1,6 @@
 ﻿param(
     # Where to write the notices. The repository keeps a copy at its root; build/publish.ps1 writes one into the package.
-    [string]$Output = (Join-Path $PSScriptRoot '..\THIRD-PARTY-NOTICES.txt'),
+    [string]$Output = '',
     # When set, license texts found in the packages are copied here and referenced from the notices.
     [string]$LicenseDir = '',
     # When set, the bundled CAD runtime (a Python folder) is listed too: Python itself and every installed package.
@@ -11,6 +11,8 @@
 # License data comes from each package's own metadata. Have legal review the result before outside distribution.
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+# Windows PowerShell leaves $PSScriptRoot empty in parameter defaults, so the default is set here.
+if ($Output -eq '') { $Output = Join-Path $root 'THIRD-PARTY-NOTICES.txt' }
 if ($LicenseDir -ne '') { New-Item -ItemType Directory -Force -Path $LicenseDir | Out-Null }
 
 function Copy-License([string]$source, [string]$name) {
@@ -116,10 +118,10 @@ if ($PythonRuntime -ne '') {
             $classifier = $metadata | Where-Object { $_ -like 'Classifier: License ::*' } | Select-Object -First 1
             $expression = if ($classifier) { $classifier -replace '^Classifier: License :: (OSI Approved :: )?', '' } else { 'UNKNOWN' }
         }
-        $home = ($metadata | Where-Object { $_ -like 'Home-page: *' } | Select-Object -First 1) -replace '^Home-page: ', ''
+        $homePage = ($metadata | Where-Object { $_ -like 'Home-page: *' } | Select-Object -First 1) -replace '^Home-page: ', ''
         $licenseFile = Get-ChildItem -LiteralPath $info.FullName -Recurse -File | Where-Object { $_.Name -match '^(LICENSE|LICENCE|COPYING|NOTICE)' } | Select-Object -First 1
         $copied = if ($licenseFile) { Copy-License $licenseFile.FullName "python-$pkgName-$pkgVersion" } else { '' }
-        Section "$pkgName $pkgVersion (Python)" $expression $home '' $copied
+        Section "$pkgName $pkgVersion (Python)" $expression $homePage '' $copied
     }
 }
 

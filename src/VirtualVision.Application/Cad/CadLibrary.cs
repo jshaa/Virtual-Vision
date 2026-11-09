@@ -44,15 +44,33 @@ public sealed class PythonCadConverter : ICadConverter
     /// <inheritdoc />
     public bool IsAvailable => _python is not null && File.Exists(_python) && File.Exists(_script);
 
-    /// <summary>Finds the interpreter: the environment variable first, then the folder <c>vv cad setup</c> installs to.</summary>
+    /// <summary>The bundled runtime's interpreter, relative to the install folder. build/publish.ps1 puts it there.</summary>
+    public static readonly string BundledPython = Path.Combine("tools", "cad", "runtime", "python.exe");
+
+    /// <summary>
+    /// Finds the interpreter: the environment variable first, then the runtime bundled with the install, then the folder
+    /// <c>vv cad setup</c> installs to.
+    /// </summary>
     /// <param name="userDataRoot">The user's data folder.</param>
     /// <returns>The converter.</returns>
-    public static PythonCadConverter Locate(string userDataRoot)
+    public static PythonCadConverter Locate(string userDataRoot) => Locate(userDataRoot, AppContext.BaseDirectory);
+
+    /// <summary>Finds the interpreter for an install folder. See <see cref="Locate(string)"/>.</summary>
+    /// <param name="userDataRoot">The user's data folder.</param>
+    /// <param name="installDirectory">The folder holding the executable and tools.</param>
+    /// <returns>The converter.</returns>
+    public static PythonCadConverter Locate(string userDataRoot, string installDirectory)
     {
         var fromEnvironment = Environment.GetEnvironmentVariable(PythonVariable);
-        var python = !string.IsNullOrWhiteSpace(fromEnvironment) ? fromEnvironment : Path.Combine(userDataRoot, "cad-python", "Scripts", "python.exe");
-        return new PythonCadConverter(python, Path.Combine(AppContext.BaseDirectory, "tools", "cad", "cad_to_stl.py"));
+        var bundled = Path.Combine(installDirectory, BundledPython);
+        var python = !string.IsNullOrWhiteSpace(fromEnvironment) ? fromEnvironment
+            : File.Exists(bundled) ? bundled
+            : Path.Combine(userDataRoot, "cad-python", "Scripts", "python.exe");
+        return new PythonCadConverter(python, Path.Combine(installDirectory, "tools", "cad", "cad_to_stl.py"));
     }
+
+    /// <summary>The interpreter this converter uses, or null.</summary>
+    public string? Python => _python;
 
     /// <inheritdoc />
     public async Task ConvertAsync(string source, string output, CancellationToken cancellationToken)
@@ -75,6 +93,10 @@ public sealed class PythonCadConverter : ICadConverter
         start.ArgumentList.Add(source);
         start.ArgumentList.Add(output);
         start.Environment["PYTHONUTF8"] = "1";
+
+        // A Python installed on the PC must not redirect the bundled runtime to its own libraries.
+        start.Environment.Remove("PYTHONHOME");
+        start.Environment.Remove("PYTHONPATH");
 
         using var process = Process.Start(start) ?? throw new CadFormatException(Loc.T("CAD 변환기를 시작할 수 없습니다."));
         var outputText = process.StandardOutput.ReadToEndAsync(cancellationToken);
