@@ -81,6 +81,9 @@ public sealed class AppSettings
     /// <summary>The port of the external program API.</summary>
     public int BridgePort { get; set; } = 50051;
 
+    /// <summary>The screen language: ko, en, or auto to follow the Windows display language. Applied at the next start.</summary>
+    public string Language { get; set; } = "auto";
+
     /// <summary>Recently opened projects, newest first.</summary>
     public List<string> RecentProjects { get; set; } = [];
 

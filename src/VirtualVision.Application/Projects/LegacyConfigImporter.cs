@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using VirtualVision.Application.Scenarios;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Application.Projects;
 
@@ -22,12 +23,12 @@ public static class LegacyConfigImporter
         }
         catch (JsonException ex)
         {
-            throw new DefinitionException(path, ["JSON 오류: " + ex.Message]);
+            throw new DefinitionException(path, [Loc.T("JSON 오류: ") + ex.Message]);
         }
 
         if (root?["Equipment"] is not JsonArray equipment)
         {
-            throw new DefinitionException(path, ["Equipment 항목이 없어 기존 설정 파일로 볼 수 없습니다."]);
+            throw new DefinitionException(path, [Loc.T("Equipment 항목이 없어 기존 설정 파일로 볼 수 없습니다.")]);
         }
 
         var project = new ProjectDefinition { Name = Path.GetFileNameWithoutExtension(path) };

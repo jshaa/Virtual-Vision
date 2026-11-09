@@ -4,6 +4,7 @@ using VirtualVision.Application.Projects;
 using VirtualVision.Application.Scenarios;
 using VirtualVision.Engine;
 using VirtualVision.Infrastructure.Plugins;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Application.Running;
 
@@ -74,7 +75,7 @@ public sealed class SimulationSession : IAsyncDisposable
             }
             catch (Exception ex) when (ex is KeyNotFoundException or ArgumentException or JsonException or IOException or UnauthorizedAccessException)
             {
-                errors.Add($"디바이스 '{definition.Id}': {ex.Message}");
+                errors.Add(Loc.F("디바이스 '{0}': {1}", definition.Id, ex.Message));
             }
         }
 

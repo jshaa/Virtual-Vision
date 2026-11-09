@@ -1,4 +1,5 @@
 using VirtualVision.Abstractions;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.ViewModels;
 
@@ -36,9 +37,9 @@ public static class DeviceStatus
     /// <returns>The label.</returns>
     public static string Label(DeviceStatusKind kind) => kind switch
     {
-        DeviceStatusKind.Working => "정상적으로 작동",
-        DeviceStatusKind.Abnormal => "비정상 작동",
-        _ => "작동안함",
+        DeviceStatusKind.Working => Loc.T("정상적으로 작동"),
+        DeviceStatusKind.Abnormal => Loc.T("비정상 작동"),
+        _ => Loc.T("작동안함"),
     };
 
     /// <summary>A symbol whose shape alone tells the states apart, for readers who cannot rely on color.</summary>
@@ -66,8 +67,8 @@ public static class DeviceStatus
     /// <returns>"알람", "모델 오류" or empty.</returns>
     public static string Detail(DeviceHealth health) => health switch
     {
-        DeviceHealth.Alarm => "알람",
-        DeviceHealth.Faulted => "모델 오류",
+        DeviceHealth.Alarm => Loc.T("알람"),
+        DeviceHealth.Faulted => Loc.T("모델 오류"),
         _ => string.Empty,
     };
 

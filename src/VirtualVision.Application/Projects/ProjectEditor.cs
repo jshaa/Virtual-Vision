@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using VirtualVision.Abstractions;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Application.Projects;
 
@@ -139,7 +140,7 @@ public sealed class ProjectEditor
         {
             Id = id,
             Type = type.Id,
-            DisplayName = $"{type.DisplayName} {id[prefix.Length..]}",
+            DisplayName = $"{Loc.T(type.DisplayName)} {id[prefix.Length..]}",
             Pose = new Pose { X = x, Y = y },
             Faces = type.DefaultProtocols.Select(p => new FaceDefinition { Protocol = p, Settings = new JsonObject() }).ToList(),
         };
@@ -308,7 +309,7 @@ public static class LayoutValidator
         {
             if (device.Pose.Z < 0)
             {
-                issues.Add(new LayoutIssue(device.Id, device.Id, string.Create(CultureInfo.InvariantCulture, $"{device.DisplayName}이(가) 바닥(Z=0)보다 {-device.Pose.Z:0.#}mm 아래에 있습니다.")));
+                issues.Add(new LayoutIssue(device.Id, device.Id, Loc.F("{0}이(가) 바닥(Z=0)보다 {1:0.#}mm 아래에 있습니다.", device.DisplayName, -device.Pose.Z)));
             }
 
             if (footprintOf(device) is { } size)
@@ -330,11 +331,11 @@ public static class LayoutValidator
 
                 if (Overlaps(a.Pose, sizeA, b.Pose, sizeB, 0))
                 {
-                    issues.Add(new LayoutIssue(a.Id, b.Id, $"{a.DisplayName}와(과) {b.DisplayName}의 외곽이 겹칩니다."));
+                    issues.Add(new LayoutIssue(a.Id, b.Id, Loc.F("{0}와(과) {1}의 외곽이 겹칩니다.", a.DisplayName, b.DisplayName)));
                 }
                 else if (clearanceMm > 0 && Overlaps(a.Pose, sizeA, b.Pose, sizeB, clearanceMm))
                 {
-                    issues.Add(new LayoutIssue(a.Id, b.Id, $"{a.DisplayName}와(과) {b.DisplayName}의 간격이 {clearanceMm:0}mm보다 좁습니다."));
+                    issues.Add(new LayoutIssue(a.Id, b.Id, Loc.F("{0}와(과) {1}의 간격이 {2:0}mm보다 좁습니다.", a.DisplayName, b.DisplayName, clearanceMm)));
                 }
             }
         }

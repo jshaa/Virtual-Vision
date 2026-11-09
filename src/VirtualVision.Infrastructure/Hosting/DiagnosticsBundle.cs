@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Infrastructure.Hosting;
 
@@ -24,8 +25,8 @@ public static class DiagnosticsBundle
     public const int MaxCrashReports = 20;
 
     /// <summary>What the bundle contains, for the notice shown before it is created.</summary>
-    public const string ContentNotice =
-        "진단 정보에는 버전, Windows 버전, PC 이름, 파일 경로, 설정, 최근 로그와 오류 보고서가 들어갑니다. 프로젝트 파일은 선택한 경우에만 들어갑니다. 파일은 자동으로 전송되지 않으니 내용을 확인한 뒤 직접 보내 주세요.";
+    public static string ContentNotice =>
+        Loc.T("진단 정보에는 버전, Windows 버전, PC 이름, 파일 경로, 설정, 최근 로그와 오류 보고서가 들어갑니다. 프로젝트 파일은 선택한 경우에만 들어갑니다. 파일은 자동으로 전송되지 않으니 내용을 확인한 뒤 직접 보내 주세요.");
 
     /// <summary>A file name with the current time, such as virtualvision-diag-20261109-153000.zip.</summary>
     /// <param name="now">The local time.</param>

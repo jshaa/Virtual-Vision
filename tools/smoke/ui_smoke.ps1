@@ -2,10 +2,12 @@
     [Parameter(Mandatory = $true)][string]$Exe,
     [Parameter(Mandatory = $true)][string]$Project,
     [Parameter(Mandatory = $true)][string]$Scenario,
-    [Parameter(Mandatory = $true)][string]$OutDir
+    [Parameter(Mandatory = $true)][string]$OutDir,
+    [ValidateSet('ko', 'en')][string]$Language = 'ko'
 )
 # End-to-end check of the real application through UI Automation: opens a project, operates a device by hand, runs a
-# scenario, and closes cleanly. Saves a screenshot of the application's own window at each stage.
+# scenario, and closes cleanly. Saves a screenshot of the application's own window at each stage. Runs with its own
+# data folder, so the user's settings, logs and recent projects are left alone.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type @"
@@ -34,6 +36,16 @@ $AE = [System.Windows.Automation.AutomationElement]
 $TS = [System.Windows.Automation.TreeScope]
 $CT = [System.Windows.Automation.ControlType]
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+
+# Screen text in the language under test.
+$Names = @{
+    ko = @{ View3D = '3D 뷰'; Layout2D = '2D 배치'; Manual = '수동'; Start = '▶ 시작'; Trigger = '트리거'; External = '외부 프로그램'; Log = '로그'; Stop = '■ 정지'; Auto = '자동'; Scenario = '시나리오'; RunScenario = '▶ 시나리오 실행'; Tact = '택타임'; Done = '완료'; Design = '설계' }
+    en = @{ View3D = '3D view'; Layout2D = '2D layout'; Manual = 'Manual'; Start = '▶ Start'; Trigger = 'Trigger'; External = 'External programs'; Log = 'Log'; Stop = '■ Stop'; Auto = 'Auto'; Scenario = 'Scenario'; RunScenario = '▶ Run scenario'; Tact = 'Tact time'; Done = 'Done'; Design = 'Design' }
+}[$Language]
+$data = Join-Path ([System.IO.Path]::GetTempPath()) ("vv-smoke-" + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $data | Out-Null
+[System.IO.File]::WriteAllText((Join-Path $data 'settings.json'), "{ `"language`": `"$Language`", `"termsAccepted`": `"*`" }")
+$env:VIRTUALVISION_DATA = $data
 
 function By($prop, $value) { New-Object System.Windows.Automation.PropertyCondition($prop, $value) }
 function Find($root, $type, $name) {
@@ -85,26 +97,26 @@ try {
     Start-Sleep -Milliseconds 500
     Shot $h "2-selected"
 
-    Tab $win "3D 뷰"
+    Tab $win $Names.View3D
     Start-Sleep -Seconds 1
     Shot $h "3-3d"
-    Tab $win "2D 배치"
+    Tab $win $Names.Layout2D
 
-    Toggle $win "수동"
-    Click $win "▶ 시작"
+    Toggle $win $Names.Manual
+    Click $win $Names.Start
     Start-Sleep -Seconds 2
-    Click $win "트리거"
+    Click $win $Names.Trigger
     Start-Sleep -Seconds 1
     Shot $h "4-manual"
-    Tab $win "외부 프로그램"
+    Tab $win $Names.External
     Start-Sleep -Milliseconds 500
     Shot $h "5-external"
-    Tab $win "로그"
-    Click $win "■ 정지"
+    Tab $win $Names.Log
+    Click $win $Names.Stop
     Start-Sleep -Seconds 1
 
-    Toggle $win "자동"
-    Tab $win "시나리오"
+    Toggle $win $Names.Auto
+    Tab $win $Names.Scenario
     Start-Sleep -Milliseconds 300
     $combo = $win.FindFirst($TS::Descendants, (By $AE::ControlTypeProperty $CT::ComboBox))
     $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
@@ -114,15 +126,15 @@ try {
     $items[1].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()
     Start-Sleep -Milliseconds 300
-    Click $win "▶ 시나리오 실행"
+    Click $win $Names.RunScenario
     Start-Sleep -Seconds 4
-    Tab $win "택타임"
+    Tab $win $Names.Tact
     Start-Sleep -Seconds 1
     Shot $h "6-auto"
-    Write-Output ("status: " + (TextOf $win "완료"))
-    Click $win "■ 정지"
+    Write-Output ("status: " + (TextOf $win $Names.Done))
+    Click $win $Names.Stop
     Start-Sleep -Seconds 1
-    Toggle $win "설계"
+    Toggle $win $Names.Design
     Start-Sleep -Milliseconds 500
 
     $win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
@@ -130,4 +142,5 @@ try {
 }
 finally {
     if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -Confirm:$false }
+    Remove-Item Env:VIRTUALVISION_DATA -ErrorAction SilentlyContinue
 }

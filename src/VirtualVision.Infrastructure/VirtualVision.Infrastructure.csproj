@@ -15,6 +15,10 @@
     <AssemblyMetadata Include="VvTestExpires" Value="$(VvTestExpires)" Condition="'$(VvChannel)' == 'test'" />
   </ItemGroup>
   <ItemGroup>
+    <!-- English text keyed by the Korean source text. Read by Loc. -->
+    <EmbeddedResource Include="Localization\en.json" LogicalName="VirtualVision.Localization.en.json" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Serilog" />
     <PackageReference Include="Serilog.Sinks.File" />
   </ItemGroup>

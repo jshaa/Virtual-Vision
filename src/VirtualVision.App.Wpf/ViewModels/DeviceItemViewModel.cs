@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VirtualVision.Abstractions;
 using VirtualVision.Application.Projects;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.ViewModels;
 
@@ -25,7 +26,7 @@ public sealed partial class ManualParameterViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(parameter);
         Name = parameter.Name;
-        DisplayName = parameter.DisplayName;
+        DisplayName = Loc.T(parameter.DisplayName);
         _value = parameter.DefaultValue;
     }
 
@@ -51,7 +52,7 @@ public sealed partial class ManualCommandViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(command);
         Id = command.Id;
-        DisplayName = command.DisplayName;
+        DisplayName = Loc.T(command.DisplayName);
         Parameters = command.Parameters.Select(p => new ManualParameterViewModel(p)).ToList();
         _execute = execute;
         ExecuteCommand = new AsyncRelayCommand(RunAsync);
@@ -73,12 +74,13 @@ public sealed partial class ManualCommandViewModel : ObservableObject
     {
         try
         {
-            Result = await _execute(Id, Parameters.ToDictionary(p => p.Name, p => p.Value));
+            // Plugins answer in Korean. Fixed answers such as 리셋됨 are translated; messages with values stay as sent.
+            Result = Loc.T(await _execute(Id, Parameters.ToDictionary(p => p.Name, p => p.Value)));
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or KeyNotFoundException or InvalidOperationException or OverflowException)
         {
             // Operator input errors belong next to the button, not in a crash report.
-            Result = "오류: " + ex.Message;
+            Result = Loc.T("오류: ") + ex.Message;
         }
     }
 }
@@ -155,7 +157,7 @@ public sealed partial class DeviceItemViewModel : ObservableObject
     public string Id => Definition.Id;
 
     /// <summary>The type's display name, or a warning if its plugin is missing.</summary>
-    public string TypeName => Type?.DisplayName ?? $"{Definition.Type} (플러그인 없음)";
+    public string TypeName => Type is not null ? Loc.T(Type.DisplayName) : Loc.F("{0} (플러그인 없음)", Definition.Type);
 
     /// <summary>The display name.</summary>
     public string DisplayName
@@ -214,7 +216,7 @@ public sealed partial class DeviceItemViewModel : ObservableObject
     }
 
     /// <summary>Position and rotation in one line, such as "X 1200, Y 0, Z 700 mm · 회전 90°".</summary>
-    public string PlacementText => string.Create(CultureInfo.InvariantCulture, $"X {X:0.#}, Y {Y:0.#}, Z {Z:0.#} mm · 회전 {YawDeg:0.#}°");
+    public string PlacementText => Loc.F("X {0:0.#}, Y {1:0.#}, Z {2:0.#} mm · 회전 {3:0.#}°", X, Y, Z, YawDeg);
 
     /// <summary>The state shown during an operation test.</summary>
     public DeviceStatusKind StatusKind => DeviceStatus.From(Health);
@@ -229,16 +231,16 @@ public sealed partial class DeviceItemViewModel : ObservableObject
     public bool HasStatusReason => StatusKind == DeviceStatusKind.Abnormal;
 
     /// <summary>Why the device is abnormal, or a pointer to the log when it did not say.</summary>
-    public string StatusReasonText => StatusReason.Length > 0 ? "원인: " + StatusReason : "원인을 보고받지 못했습니다. 로그 탭을 확인하세요.";
+    public string StatusReasonText => StatusReason.Length > 0 ? Loc.T("원인: ") + StatusReason : Loc.T("원인을 보고받지 못했습니다. 로그 탭을 확인하세요.");
 
     /// <summary>True when the device's CAD model could not be shown.</summary>
     public bool HasModelError => ModelError.Length > 0;
 
     /// <summary>The 3D model file name, or a note that the default shape is used.</summary>
-    public string ModelText => Definition.Model is { } model ? Path.GetFileName(model.Path) : "기본 형상";
+    public string ModelText => Definition.Model is { } model ? Path.GetFileName(model.Path) : Loc.T("기본 형상");
 
     /// <summary>Protocol faces, as text.</summary>
-    public string FacesText => Definition.Faces.Count == 0 ? "없음 (gRPC로 접근)" : string.Join(", ", Definition.Faces.Select(f => f.Protocol));
+    public string FacesText => Definition.Faces.Count == 0 ? Loc.T("없음 (gRPC로 접근)") : string.Join(", ", Definition.Faces.Select(f => f.Protocol));
 
     /// <summary>Live values while running.</summary>
     public ObservableCollection<LiveValue> Values { get; } = [];
@@ -267,7 +269,7 @@ public sealed partial class DeviceItemViewModel : ObservableObject
         Health = snapshot.Health;
         for (var i = 0; i < snapshot.Values.Count; i++)
         {
-            var value = new LiveValue(snapshot.Values[i].Key, snapshot.Values[i].Value);
+            var value = new LiveValue(Loc.T(snapshot.Values[i].Key), Loc.T(snapshot.Values[i].Value));
             if (i >= Values.Count)
             {
                 Values.Add(value);
@@ -331,7 +333,7 @@ public sealed partial class DeviceItemViewModel : ObservableObject
     {
         var pose = Definition.Pose.Clone();
         change(pose);
-        _editor.SetPoses(new Dictionary<string, Pose> { [Id] = pose }, "위치 변경");
+        _editor.SetPoses(new Dictionary<string, Pose> { [Id] = pose }, Loc.T("위치 변경"));
     }
 
     private void RefreshSettingsText()
@@ -352,7 +354,7 @@ public sealed partial class DeviceItemViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            SettingsError = "JSON 오류: " + ex.Message;
+            SettingsError = Loc.T("JSON 오류: ") + ex.Message;
         }
     }
 }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Application.Projects;
 
@@ -39,16 +40,16 @@ public static class FileFormat
 
         if (version > currentVersion)
         {
-            throw new DefinitionException(path, [$"이 {kindName} 파일은 더 새로운 VirtualVision에서 만들어졌습니다 (파일 형식 {version}, 이 버전이 읽을 수 있는 형식 {currentVersion}). VirtualVision을 최신 버전으로 업데이트하세요."]);
+            throw new DefinitionException(path, [Loc.F("이 {0} 파일은 더 새로운 VirtualVision에서 만들어졌습니다 (파일 형식 {1}, 이 버전이 읽을 수 있는 형식 {2}). VirtualVision을 최신 버전으로 업데이트하세요.", kindName, version, currentVersion)]);
         }
 
         var root = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject
-            ?? throw new DefinitionException(path, ["파일의 최상위가 JSON 객체가 아닙니다."]);
+            ?? throw new DefinitionException(path, [Loc.T("파일의 최상위가 JSON 객체가 아닙니다.")]);
         for (var from = version.Value; from < currentVersion; from++)
         {
             if (!upgrades.TryGetValue(from, out var step))
             {
-                throw new DefinitionException(path, [$"{kindName} 파일 형식 {from}을(를) 변환할 수 없습니다. 지원하지 않는 버전입니다."]);
+                throw new DefinitionException(path, [Loc.F("{0} 파일 형식 {1}을(를) 변환할 수 없습니다. 지원하지 않는 버전입니다.", kindName, from)]);
             }
 
             step(root);
@@ -94,11 +95,11 @@ public static class FileFormat
         var slash = schema.LastIndexOf('/');
         if (slash <= 0 || !string.Equals(schema[..slash], kind, StringComparison.Ordinal))
         {
-            throw new DefinitionException(path, [$"{kindName} 파일이 아닙니다 (형식: {schema})."]);
+            throw new DefinitionException(path, [Loc.F("{0} 파일이 아닙니다 (형식: {1}).", kindName, schema)]);
         }
 
         return int.TryParse(schema[(slash + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var version) && version > 0
             ? version
-            : throw new DefinitionException(path, [$"{kindName} 파일 형식을 알 수 없습니다: {schema}"]);
+            : throw new DefinitionException(path, [Loc.F("{0} 파일 형식을 알 수 없습니다: {1}", kindName, schema)]);
     }
 }

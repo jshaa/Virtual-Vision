@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using VirtualVision.Abstractions;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Application.Cad;
 
@@ -75,7 +76,7 @@ public sealed class PythonCadConverter : ICadConverter
         start.ArgumentList.Add(output);
         start.Environment["PYTHONUTF8"] = "1";
 
-        using var process = Process.Start(start) ?? throw new CadFormatException("CAD 변환기를 시작할 수 없습니다.");
+        using var process = Process.Start(start) ?? throw new CadFormatException(Loc.T("CAD 변환기를 시작할 수 없습니다."));
         var outputText = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var errorText = process.StandardError.ReadToEndAsync(cancellationToken);
         try
@@ -105,7 +106,7 @@ public sealed class PythonCadConverter : ICadConverter
             }
         }
 
-        throw new CadFormatException($"CAD 파일을 변환할 수 없습니다: {message.Trim()}");
+        throw new CadFormatException(Loc.F("CAD 파일을 변환할 수 없습니다: {0}", message.Trim()));
     }
 }
 
@@ -137,14 +138,14 @@ public sealed record CadInspection(
 public sealed class CadLibrary
 {
     /// <summary>Shown when a STEP or IGES file is opened without the kernel installed.</summary>
-    public const string ConverterMissingMessage =
-        "STEP/IGES를 읽으려면 CAD 변환기를 한 번 설치해야 합니다.\n명령 프롬프트에서 다음을 실행하세요: vv cad setup\n\n설치 없이 사용하려면 CAD 프로그램에서 STL로 내보내 불러오세요.";
+    public static string ConverterMissingMessage =>
+        Loc.T("STEP/IGES를 읽으려면 CAD 변환기를 한 번 설치해야 합니다.\n명령 프롬프트에서 다음을 실행하세요: vv cad setup\n\n설치 없이 사용하려면 CAD 프로그램에서 STL로 내보내 불러오세요.");
 
     /// <summary>Shown for native SolidWorks files. Their format is closed, and reading them needs SolidWorks itself.</summary>
-    public const string SolidWorksMessage =
-        "SolidWorks 원본 파일(.SLDPRT, .SLDASM)은 형식이 비공개라 직접 읽을 수 없습니다.\n\n" +
-        "SolidWorks에서 [다른 이름으로 저장]으로 STEP(*.step) 또는 STL로 내보낸 뒤 불러오세요. " +
-        "조립품은 STEP으로 내보내면 위치 관계와 단위가 함께 저장됩니다.";
+    public static string SolidWorksMessage =>
+        Loc.T("SolidWorks 원본 파일(.SLDPRT, .SLDASM)은 형식이 비공개라 직접 읽을 수 없습니다.\n\n") +
+        Loc.T("SolidWorks에서 [다른 이름으로 저장]으로 STEP(*.step) 또는 STL로 내보낸 뒤 불러오세요. ") +
+        Loc.T("조립품은 STEP으로 내보내면 위치 관계와 단위가 함께 저장됩니다.");
 
     private readonly string _cacheDirectory;
     private readonly ICadConverter _converter;
@@ -160,7 +161,7 @@ public sealed class CadLibrary
 
     /// <summary>The file types offered in file dialogs.</summary>
     public static string FileFilter =>
-        "CAD 모델 (*.stl;*.step;*.stp;*.iges;*.igs;*.obj)|*.stl;*.step;*.stp;*.iges;*.igs;*.obj|SolidWorks 원본 (*.sldprt;*.sldasm)|*.sldprt;*.sldasm|모든 파일 (*.*)|*.*";
+        Loc.T("CAD 모델 (*.stl;*.step;*.stp;*.iges;*.igs;*.obj)|*.stl;*.step;*.stp;*.iges;*.igs;*.obj|SolidWorks 원본 (*.sldprt;*.sldasm)|*.sldprt;*.sldasm|모든 파일 (*.*)|*.*");
 
     /// <summary>Reads a file and works out what can be said about its size.</summary>
     /// <param name="path">The file.</param>
@@ -179,12 +180,12 @@ public sealed class CadLibrary
                 // The kernel converts to millimeters while reading, so the mesh is in mm whatever the file declared.
                 return new CadInspection(path, "STEP", mesh.Bounds, mesh.TriangleCount, header.MillimetersPerUnit is not null, header.UnitName, 1, UpFromSystem(header.OriginatingSystem), header.OriginatingSystem);
             case ".iges" or ".igs":
-                return new CadInspection(path, "IGES", mesh.Bounds, mesh.TriangleCount, true, "파일에 지정됨", 1, UpAxis.PlusZ, string.Empty);
+                return new CadInspection(path, "IGES", mesh.Bounds, mesh.TriangleCount, true, Loc.T("파일에 지정됨"), 1, UpAxis.PlusZ, string.Empty);
             case ".stl":
                 var stlHeader = StlReader.ReadHeader(path);
-                return new CadInspection(path, "STL", mesh.Bounds, mesh.TriangleCount, false, "STL은 단위 정보가 없습니다", SuggestUnit(mesh.Bounds), SuggestUpForStl(stlHeader, mesh.Bounds), string.Empty);
+                return new CadInspection(path, "STL", mesh.Bounds, mesh.TriangleCount, false, Loc.T("STL은 단위 정보가 없습니다"), SuggestUnit(mesh.Bounds), SuggestUpForStl(stlHeader, mesh.Bounds), string.Empty);
             default:
-                return new CadInspection(path, "OBJ", mesh.Bounds, mesh.TriangleCount, false, "OBJ는 단위 정보가 없습니다", SuggestUnit(mesh.Bounds), UpAxis.PlusZ, string.Empty);
+                return new CadInspection(path, "OBJ", mesh.Bounds, mesh.TriangleCount, false, Loc.T("OBJ는 단위 정보가 없습니다"), SuggestUnit(mesh.Bounds), UpAxis.PlusZ, string.Empty);
         }
     }
 
@@ -203,7 +204,7 @@ public sealed class CadLibrary
 
         if (!File.Exists(path))
         {
-            throw new CadFormatException($"파일을 찾을 수 없습니다: {path}");
+            throw new CadFormatException(Loc.F("파일을 찾을 수 없습니다: {0}", path));
         }
 
         switch (extension)
@@ -216,7 +217,7 @@ public sealed class CadLibrary
                 var meshFile = await ConvertWithCacheAsync(path, cancellationToken).ConfigureAwait(false);
                 return await Task.Run(() => StlReader.Read(meshFile), cancellationToken).ConfigureAwait(false);
             default:
-                throw new CadFormatException($"지원하지 않는 형식입니다: {extension}\nSTL, STEP, IGES, OBJ로 내보내 불러오세요.");
+                throw new CadFormatException(Loc.F("지원하지 않는 형식입니다: {0}\nSTL, STEP, IGES, OBJ로 내보내 불러오세요.", extension));
         }
     }
 
@@ -228,12 +229,12 @@ public sealed class CadLibrary
         var longest = Math.Max(size.WidthMm, Math.Max(size.DepthMm, size.HeightMm));
         if (longest < 5)
         {
-            return string.Create(CultureInfo.InvariantCulture, $"가장 긴 변이 {longest:0.###} mm입니다. 단위가 m나 inch가 아닌지 확인하세요.");
+            return Loc.F("가장 긴 변이 {0:0.###} mm입니다. 단위가 m나 inch가 아닌지 확인하세요.", longest);
         }
 
         if (longest > 50_000)
         {
-            return string.Create(CultureInfo.InvariantCulture, $"가장 긴 변이 {longest / 1000:0.#} m입니다. 단위가 mm가 아닌지 확인하세요.");
+            return Loc.F("가장 긴 변이 {0:0.#} m입니다. 단위가 mm가 아닌지 확인하세요.", longest / 1000);
         }
 
         return null;

@@ -3,6 +3,7 @@ using Microsoft.Win32;
 using VirtualVision.Application.Cad;
 using VirtualVision.ViewModels;
 using VirtualVision.Views;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Services;
 
@@ -82,7 +83,7 @@ public sealed class WpfUserDialogs : IUserDialogs
 
     /// <inheritdoc />
     public SaveChoice AskToSave(string projectName) =>
-        MessageBox.Show($"'{projectName}'의 변경 내용을 저장할까요?", "VirtualVision", MessageBoxButton.YesNoCancel, MessageBoxImage.Question) switch
+        MessageBox.Show(Loc.F("'{0}'의 변경 내용을 저장할까요?", projectName), "VirtualVision", MessageBoxButton.YesNoCancel, MessageBoxImage.Question) switch
         {
             MessageBoxResult.Yes => SaveChoice.Save,
             MessageBoxResult.No => SaveChoice.Discard,

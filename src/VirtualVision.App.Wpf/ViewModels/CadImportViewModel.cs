@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using VirtualVision.Abstractions;
 using VirtualVision.Application.Cad;
 using VirtualVision.Application.Projects;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.ViewModels;
 
@@ -68,14 +69,14 @@ public sealed partial class CadImportViewModel : ObservableObject
         Units = new ObservableCollection<UnitChoice>(LengthUnits.All.Select(u => new UnitChoice(u.Name, u.MillimetersPerUnit)));
         UpChoices =
         [
-            new(UpAxis.PlusZ, "+Z (기본)"),
-            new(UpAxis.PlusY, "+Y (SolidWorks 기본)"),
+            new(UpAxis.PlusZ, Loc.T("+Z (기본)")),
+            new(UpAxis.PlusY, Loc.T("+Y (SolidWorks 기본)")),
             new(UpAxis.PlusX, "+X"),
             new(UpAxis.MinusZ, "-Z"),
             new(UpAxis.MinusY, "-Y"),
             new(UpAxis.MinusX, "-X"),
         ];
-        Sides = [new("가로 (X)", 0), new("세로 (Y)", 1), new("높이 (Z)", 2)];
+        Sides = [new(Loc.T("가로 (X)"), 0), new(Loc.T("세로 (Y)"), 1), new(Loc.T("높이 (Z)"), 2)];
         _calibrationSide = Sides[2];
 
         var perUnit = existing?.MillimetersPerUnit ?? inspection.SuggestedMillimetersPerUnit;
@@ -100,8 +101,8 @@ public sealed partial class CadImportViewModel : ObservableObject
 
     /// <summary>What the file says about its unit.</summary>
     public string DeclaredUnitText => _inspection.DeclaresUnit
-        ? $"파일에 선언됨: {_inspection.DeclaredUnitName} (mm로 자동 변환)"
-        : _inspection.DeclaredUnitName + ". 아래에서 지정하세요.";
+        ? Loc.F("파일에 선언됨: {0} (mm로 자동 변환)", _inspection.DeclaredUnitName)
+        : _inspection.DeclaredUnitName + Loc.T(". 아래에서 지정하세요.");
 
     /// <summary>True when the file does not state its unit, so it must be chosen.</summary>
     public bool CanChooseUnit => !_inspection.DeclaresUnit;
@@ -110,7 +111,7 @@ public sealed partial class CadImportViewModel : ObservableObject
     public string RawSizeText => string.Create(CultureInfo.InvariantCulture, $"{_inspection.Bounds.SizeX:0.###} × {_inspection.Bounds.SizeY:0.###} × {_inspection.Bounds.SizeZ:0.###}");
 
     /// <summary>Mesh size.</summary>
-    public string TriangleText => _inspection.TriangleCount.ToString("N0", CultureInfo.InvariantCulture) + "개 삼각형";
+    public string TriangleText => _inspection.TriangleCount.ToString("N0", CultureInfo.InvariantCulture) + Loc.T("개 삼각형");
 
     /// <summary>The unit choices.</summary>
     public ObservableCollection<UnitChoice> Units { get; }
@@ -175,7 +176,7 @@ public sealed partial class CadImportViewModel : ObservableObject
             return known;
         }
 
-        var custom = new UnitChoice(string.Create(CultureInfo.InvariantCulture, $"보정값 (1단위 = {perUnit:0.####} mm)"), perUnit);
+        var custom = new UnitChoice(Loc.F("보정값 (1단위 = {0:0.####} mm)", perUnit), perUnit);
         Units.Add(custom);
         return custom;
     }
@@ -184,7 +185,7 @@ public sealed partial class CadImportViewModel : ObservableObject
     {
         if (!double.TryParse(CalibrationValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var real) || real <= 0)
         {
-            CalibrationError = "실측값은 0보다 큰 숫자(mm)여야 합니다.";
+            CalibrationError = Loc.T("실측값은 0보다 큰 숫자(mm)여야 합니다.");
             return;
         }
 
@@ -198,7 +199,7 @@ public sealed partial class CadImportViewModel : ObservableObject
         };
         if (modelSide <= 0)
         {
-            CalibrationError = "이 방향으로는 모델에 두께가 없습니다.";
+            CalibrationError = Loc.T("이 방향으로는 모델에 두께가 없습니다.");
             return;
         }
 

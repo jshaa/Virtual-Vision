@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using VirtualVision.Infrastructure.Plugins;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Infrastructure.Licensing;
 
@@ -50,9 +51,9 @@ public sealed record LicenseInfo(LicenseStatus Status, LicensePayload? Payload, 
     public string DisplayText => Status switch
     {
         LicenseStatus.Licensed => Payload!.Edition,
-        LicenseStatus.Expired => "라이선스 만료",
-        LicenseStatus.Invalid => "라이선스 오류",
-        _ => "평가판",
+        LicenseStatus.Expired => Loc.T("라이선스 만료"),
+        LicenseStatus.Invalid => Loc.T("라이선스 오류"),
+        _ => Loc.T("평가판"),
     };
 }
 
@@ -153,12 +154,12 @@ public sealed class SignedLicenseService : ILicenseService
     {
         if (!File.Exists(licensePath))
         {
-            return new LicenseInfo(LicenseStatus.Evaluation, null, "라이선스가 설치되어 있지 않아 평가판으로 실행합니다.");
+            return new LicenseInfo(LicenseStatus.Evaluation, null, Loc.T("라이선스가 설치되어 있지 않아 평가판으로 실행합니다."));
         }
 
         if (string.IsNullOrWhiteSpace(publicKeyPem))
         {
-            return new LicenseInfo(LicenseStatus.Evaluation, null, "이 빌드에는 라이선스 검증 키가 설정되어 있지 않아 평가판으로 실행합니다.");
+            return new LicenseInfo(LicenseStatus.Evaluation, null, Loc.T("이 빌드에는 라이선스 검증 키가 설정되어 있지 않아 평가판으로 실행합니다."));
         }
 
         LicensePayload? payload;
@@ -171,24 +172,24 @@ public sealed class SignedLicenseService : ILicenseService
             rsa.ImportFromPem(publicKeyPem);
             if (!rsa.VerifyData(payloadBytes, Convert.FromBase64String(file.Signature), HashAlgorithmName.SHA256, RSASignaturePadding.Pss))
             {
-                return new LicenseInfo(LicenseStatus.Invalid, null, "라이선스 파일의 서명이 올바르지 않습니다.");
+                return new LicenseInfo(LicenseStatus.Invalid, null, Loc.T("라이선스 파일의 서명이 올바르지 않습니다."));
             }
 
             payload = JsonSerializer.Deserialize<LicensePayload>(payloadBytes, Options) ?? throw new InvalidDataException("empty payload");
         }
         catch (Exception ex) when (ex is JsonException or FormatException or CryptographicException or IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
         {
-            return new LicenseInfo(LicenseStatus.Invalid, null, "라이선스 파일을 읽을 수 없습니다: " + ex.Message);
+            return new LicenseInfo(LicenseStatus.Invalid, null, Loc.T("라이선스 파일을 읽을 수 없습니다: ") + ex.Message);
         }
 
         if (payload.MachineId is { } locked && !string.Equals(locked, machineId, StringComparison.OrdinalIgnoreCase))
         {
-            return new LicenseInfo(LicenseStatus.Invalid, null, "다른 PC에 발급된 라이선스입니다.");
+            return new LicenseInfo(LicenseStatus.Invalid, null, Loc.T("다른 PC에 발급된 라이선스입니다."));
         }
 
         if (payload.ExpiresUtc is { } expires && expires < utcNow)
         {
-            return new LicenseInfo(LicenseStatus.Expired, payload, $"라이선스가 {expires:yyyy-MM-dd}에 만료되었습니다.");
+            return new LicenseInfo(LicenseStatus.Expired, payload, Loc.F("라이선스가 {0:yyyy-MM-dd}에 만료되었습니다.", expires));
         }
 
         return new LicenseInfo(LicenseStatus.Licensed, payload, $"{payload.Licensee}: {payload.Edition}");

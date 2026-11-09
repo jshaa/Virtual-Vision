@@ -1,4 +1,5 @@
 using VirtualVision.Infrastructure.Hosting;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Infrastructure.Licensing;
 
@@ -56,13 +57,13 @@ public static class TestBuildPolicy
         if (daysLeft <= 0)
         {
             return new TestBuildStatus(TestBuildState.Ended, lastDay, daysLeft,
-                $"테스트 버전의 사용 기간이 {lastDay:yyyy-MM-dd}에 끝났습니다. 프로젝트를 열고 저장할 수는 있지만 시뮬레이션은 실행할 수 없습니다. 새 테스트 버전을 받아 설치하세요.");
+                Loc.F("테스트 버전의 사용 기간이 {0:yyyy-MM-dd}에 끝났습니다. 프로젝트를 열고 저장할 수는 있지만 시뮬레이션은 실행할 수 없습니다. 새 테스트 버전을 받아 설치하세요.", lastDay));
         }
 
         if (daysLeft <= WarningDays)
         {
             return new TestBuildStatus(TestBuildState.EndingSoon, lastDay, daysLeft,
-                $"테스트 버전의 사용 기간이 {daysLeft}일 남았습니다 ({lastDay:yyyy-MM-dd}까지). 새 테스트 버전을 받아 설치하세요.");
+                Loc.F("테스트 버전의 사용 기간이 {0}일 남았습니다 ({1:yyyy-MM-dd}까지). 새 테스트 버전을 받아 설치하세요.", daysLeft, lastDay));
         }
 
         return new TestBuildStatus(TestBuildState.Active, lastDay, daysLeft, string.Empty);

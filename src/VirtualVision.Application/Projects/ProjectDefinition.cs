@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using VirtualVision.Abstractions;
 using VirtualVision.Application.Cad;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Application.Projects;
 
@@ -111,7 +112,7 @@ public sealed class ProjectDefinition
     public string Schema { get; set; } = CurrentSchema;
 
     /// <summary>Project name.</summary>
-    public string Name { get; set; } = "새 프로젝트";
+    public string Name { get; set; } = Loc.T("새 프로젝트");
 
     /// <summary>Length unit of all poses. Only "mm" is supported.</summary>
     public string Units { get; set; } = "mm";
@@ -184,17 +185,17 @@ public static class ProjectStore
         try
         {
             var json = File.ReadAllText(path);
-            json = FileFormat.UpgradeIfOlder(json, path, ProjectDefinition.SchemaKind, ProjectDefinition.CurrentVersion, Upgrades, "프로젝트") ?? json;
+            json = FileFormat.UpgradeIfOlder(json, path, ProjectDefinition.SchemaKind, ProjectDefinition.CurrentVersion, Upgrades, Loc.T("프로젝트")) ?? json;
             project = JsonSerializer.Deserialize<ProjectDefinition>(json, DefinitionJson.Options);
         }
         catch (JsonException ex)
         {
-            throw new DefinitionException(path, [$"JSON 오류 ({ex.LineNumber + 1}행): {ex.Message}"]);
+            throw new DefinitionException(path, [Loc.F("JSON 오류 ({0}행): {1}", ex.LineNumber + 1, ex.Message)]);
         }
 
         if (project is null)
         {
-            throw new DefinitionException(path, ["파일이 비어 있습니다."]);
+            throw new DefinitionException(path, [Loc.T("파일이 비어 있습니다.")]);
         }
 
         Migrate(project, path);
@@ -268,7 +269,7 @@ public static class ProjectStore
         var errors = new List<string>();
         if (project.Units != "mm")
         {
-            errors.Add($"지원하지 않는 단위입니다: {project.Units}");
+            errors.Add(Loc.F("지원하지 않는 단위입니다: {0}", project.Units));
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -276,16 +277,16 @@ public static class ProjectStore
         {
             if (string.IsNullOrWhiteSpace(device.Id))
             {
-                errors.Add("id가 없는 디바이스가 있습니다.");
+                errors.Add(Loc.T("id가 없는 디바이스가 있습니다."));
             }
             else if (!seen.Add(device.Id))
             {
-                errors.Add($"디바이스 id가 중복됩니다: {device.Id}");
+                errors.Add(Loc.F("디바이스 id가 중복됩니다: {0}", device.Id));
             }
 
             if (string.IsNullOrWhiteSpace(device.Type))
             {
-                errors.Add($"디바이스 '{device.Id}'에 type이 없습니다.");
+                errors.Add(Loc.F("디바이스 '{0}'에 type이 없습니다.", device.Id));
             }
         }
 
@@ -297,7 +298,7 @@ public static class ProjectStore
         // FileFormat has already upgraded older files, so anything else here is a file that names no version properly.
         if (project.Schema != ProjectDefinition.CurrentSchema)
         {
-            throw new DefinitionException(path, [$"지원하지 않는 프로젝트 버전입니다: {project.Schema}"]);
+            throw new DefinitionException(path, [Loc.F("지원하지 않는 프로젝트 버전입니다: {0}", project.Schema)]);
         }
     }
 }

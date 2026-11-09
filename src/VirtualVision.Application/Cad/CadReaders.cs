@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Application.Cad;
 
@@ -71,7 +72,7 @@ public static class StlReader
         var text = Encoding.ASCII.GetString(data);
         if (!text.TrimStart().StartsWith("solid", StringComparison.OrdinalIgnoreCase))
         {
-            throw new CadFormatException("STL 파일이 아니거나 손상되었습니다.");
+            throw new CadFormatException(Loc.T("STL 파일이 아니거나 손상되었습니다."));
         }
 
         var values = new List<float>();
@@ -89,7 +90,7 @@ public static class StlReader
                 || !float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var y)
                 || !float.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var z))
             {
-                throw new CadFormatException("STL 파일의 좌표를 읽을 수 없습니다: " + trimmed);
+                throw new CadFormatException(Loc.T("STL 파일의 좌표를 읽을 수 없습니다: ") + trimmed);
             }
 
             values.Add(x);
@@ -99,7 +100,7 @@ public static class StlReader
 
         if (values.Count % 9 != 0)
         {
-            throw new CadFormatException("STL 파일이 중간에 잘렸습니다.");
+            throw new CadFormatException(Loc.T("STL 파일이 중간에 잘렸습니다."));
         }
 
         return Checked(new CadMesh(values.ToArray()));
@@ -111,11 +112,11 @@ public static class StlReader
         {
             if (!float.IsFinite(value))
             {
-                throw new CadFormatException("STL 파일에 잘못된 좌표(NaN 또는 무한대)가 있습니다.");
+                throw new CadFormatException(Loc.T("STL 파일에 잘못된 좌표(NaN 또는 무한대)가 있습니다."));
             }
         }
 
-        return mesh.TriangleCount > 0 ? mesh : throw new CadFormatException("STL 파일에 면이 없습니다.");
+        return mesh.TriangleCount > 0 ? mesh : throw new CadFormatException(Loc.T("STL 파일에 면이 없습니다."));
     }
 }
 
@@ -153,11 +154,11 @@ public static class ObjReader
             }
             catch (Exception ex) when (ex is FormatException or ArgumentOutOfRangeException or OverflowException)
             {
-                throw new CadFormatException($"OBJ 파일 {lineNumber}행을 읽을 수 없습니다: {line}");
+                throw new CadFormatException(Loc.F("OBJ 파일 {0}행을 읽을 수 없습니다: {1}", lineNumber, line));
             }
         }
 
-        return positions.Count > 0 ? new CadMesh(positions.ToArray()) : throw new CadFormatException("OBJ 파일에 면이 없습니다.");
+        return positions.Count > 0 ? new CadMesh(positions.ToArray()) : throw new CadFormatException(Loc.T("OBJ 파일에 면이 없습니다."));
     }
 
     private static float Float(string text) => float.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
@@ -255,7 +256,7 @@ public sealed record StepHeader(double? MillimetersPerUnit, string UnitName, str
             return new StepHeader(factor, name, system);
         }
 
-        return new StepHeader(null, "알 수 없음", system);
+        return new StepHeader(null, Loc.T("알 수 없음"), system);
     }
 
     private static string ReadScanWindow(string path)

@@ -7,6 +7,7 @@ using System.Windows.Media.Media3D;
 using HelixToolkit.Wpf;
 using VirtualVision.Scene3D;
 using VirtualVision.ViewModels;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Views;
 
@@ -398,7 +399,7 @@ public partial class LayoutView3D : UserControl
         FloorGrid.Center = new Point3D(Math.Round((minX + maxX) / 2), Math.Round((minY + maxY) / 2), 0);
         FloorGrid.Length = Math.Ceiling(maxX - minX + (2 * MarginM));
         FloorGrid.Width = Math.Ceiling(maxY - minY + (2 * MarginM));
-        GridText.Text = string.Create(CultureInfo.InvariantCulture, $"바닥 격자: 가는 선 0.5 m · 굵은 선 1 m · 바닥 {FloorGrid.Length:0} × {FloorGrid.Width:0} m");
+        GridText.Text = Loc.F("바닥 격자: 가는 선 0.5 m · 굵은 선 1 m · 바닥 {0:0} × {1:0} m", FloorGrid.Length, FloorGrid.Width);
     }
 
     private Model3D ModelFor(DeviceItemViewModel device)
@@ -561,7 +562,7 @@ public partial class LayoutView3D : UserControl
 
         PositionLabels();
 
-        DragText.Text = string.Create(CultureInfo.InvariantCulture, $"이동 중: ΔX {_dragOffsetMm.X:0} mm, ΔY {_dragOffsetMm.Y:0} mm ({(snap > 0 ? "50mm 격자" : "격자 해제")})");
+        DragText.Text = Loc.F("이동 중: ΔX {0:0} mm, ΔY {1:0} mm ({2})", _dragOffsetMm.X, _dragOffsetMm.Y, snap > 0 ? Loc.T("50mm 격자") : Loc.T("격자 해제"));
         DragText.Visibility = Visibility.Visible;
         e.Handled = true;
     }
@@ -633,7 +634,7 @@ public partial class LayoutView3D : UserControl
     {
         var axis = dxMm != 0 ? "X" : "Y";
         var amount = dxMm != 0 ? dxMm : dyMm;
-        DragText.Text = string.Create(CultureInfo.InvariantCulture, $"방향키 이동: {axis} {amount:+0;-0} mm (Shift 10 mm, Ctrl 1 mm)");
+        DragText.Text = Loc.F("방향키 이동: {0} {1:+0;-0} mm (Shift 10 mm, Ctrl 1 mm)", axis, amount);
         DragText.Visibility = Visibility.Visible;
     }
 

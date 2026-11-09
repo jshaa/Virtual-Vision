@@ -9,6 +9,7 @@ using VirtualVision.Infrastructure.Licensing;
 using VirtualVision.Infrastructure.Plugins;
 using VirtualVision.Services;
 using VirtualVision.ViewModels;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision;
 
@@ -35,6 +36,9 @@ public partial class App : System.Windows.Application
         {
             _log.Warning("Settings file problem, using defaults: {Problem}", settingsProblem);
         }
+
+        // Before any window or view model exists: text is resolved once, when it is created.
+        Loc.Use(Loc.Resolve(settings.Language, System.Globalization.CultureInfo.CurrentUICulture));
 
         var license = new SignedLicenseService(_paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow);
         var product = ProductInfo.Current;
@@ -115,7 +119,7 @@ public partial class App : System.Windows.Application
     {
         var report = AppLogging.WriteCrashReport(_paths.CrashDirectory, "UI thread", e.Exception);
         _log.Error(e.Exception, "Unhandled UI exception. Report: {Report}", report);
-        MessageBox.Show($"예기치 않은 오류가 발생했습니다.\n\n{e.Exception.Message}\n\n오류 보고서: {report}", "VirtualVision", MessageBoxButton.OK, MessageBoxImage.Error);
+        MessageBox.Show(Loc.F("예기치 않은 오류가 발생했습니다.\n\n{0}\n\n오류 보고서: {1}", e.Exception.Message, report), "VirtualVision", MessageBoxButton.OK, MessageBoxImage.Error);
         e.Handled = true;
     }
 

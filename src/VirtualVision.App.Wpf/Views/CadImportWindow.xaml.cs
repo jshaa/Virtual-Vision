@@ -6,6 +6,7 @@ using HelixToolkit.Wpf;
 using VirtualVision.Application.Cad;
 using VirtualVision.Scene3D;
 using VirtualVision.ViewModels;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Views;
 
@@ -34,7 +35,7 @@ public partial class CadImportWindow : Window
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        PreviewNote.Text = "미리보기 준비 중...";
+        PreviewNote.Text = Loc.T("미리보기 준비 중...");
         try
         {
             _mesh = await _library.LoadMeshAsync(_viewModel.SourcePath);
@@ -43,7 +44,7 @@ public partial class CadImportWindow : Window
         }
         catch (CadFormatException ex)
         {
-            PreviewNote.Text = "미리보기를 표시할 수 없습니다: " + ex.Message;
+            PreviewNote.Text = Loc.T("미리보기를 표시할 수 없습니다: ") + ex.Message;
         }
     }
 
@@ -77,7 +78,7 @@ public partial class CadImportWindow : Window
             Thickness = spacing / 40,
             Fill = new SolidColorBrush(Color.FromRgb(0xB4, 0xBB, 0xC6)),
         });
-        PreviewNote.Text = string.Create(CultureInfo.InvariantCulture, $"격자 한 칸 = {spacing * 1000:0} mm");
+        PreviewNote.Text = Loc.F("격자 한 칸 = {0:0} mm", spacing * 1000);
 
         // Reframe only when the scale really changes, so turning the up axis does not lose the user's viewpoint.
         if (Math.Abs(longestM - _framedAtLongestSide) > 1e-6)

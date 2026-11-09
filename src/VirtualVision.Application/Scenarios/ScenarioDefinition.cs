@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using VirtualVision.Application.Projects;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Application.Scenarios;
 
@@ -284,22 +285,22 @@ public sealed class ScenarioDefinition
         ScenarioDefinition? scenario;
         try
         {
-            json = FileFormat.UpgradeIfOlder(json, path, SchemaKind, CurrentVersion, Upgrades, "시나리오") ?? json;
+            json = FileFormat.UpgradeIfOlder(json, path, SchemaKind, CurrentVersion, Upgrades, Loc.T("시나리오")) ?? json;
             scenario = JsonSerializer.Deserialize<ScenarioDefinition>(json, DefinitionJson.Options);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
-            throw new DefinitionException(path, ["JSON 오류: " + ex.Message]);
+            throw new DefinitionException(path, [Loc.T("JSON 오류: ") + ex.Message]);
         }
 
         if (scenario is null)
         {
-            throw new DefinitionException(path, ["파일이 비어 있습니다."]);
+            throw new DefinitionException(path, [Loc.T("파일이 비어 있습니다.")]);
         }
 
         if (scenario.Schema != CurrentSchema)
         {
-            throw new DefinitionException(path, [$"지원하지 않는 시나리오 버전입니다: {scenario.Schema}"]);
+            throw new DefinitionException(path, [Loc.F("지원하지 않는 시나리오 버전입니다: {0}", scenario.Schema)]);
         }
 
         return scenario;

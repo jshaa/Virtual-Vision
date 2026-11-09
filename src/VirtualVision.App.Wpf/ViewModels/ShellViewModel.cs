@@ -13,6 +13,7 @@ using VirtualVision.Application.Scenarios;
 using VirtualVision.Engine;
 using VirtualVision.Infrastructure.Plugins;
 using VirtualVision.Services;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.ViewModels;
 
@@ -31,7 +32,11 @@ public enum WorkMode
 
 /// <summary>A palette entry.</summary>
 /// <param name="Type">The device type it creates.</param>
-public sealed record PaletteItem(DeviceTypeDescriptor Type);
+public sealed record PaletteItem(DeviceTypeDescriptor Type)
+{
+    /// <summary>The type's name in the screen language. Plugins name their types in Korean.</summary>
+    public string DisplayName => Loc.T(Type.DisplayName);
+}
 
 /// <summary>A palette section.</summary>
 /// <param name="Title">The section title.</param>
@@ -59,11 +64,11 @@ public sealed record ClockChoice(ClockMode Mode, string DisplayName);
 public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 {
     /// <summary>Filter for project file dialogs.</summary>
-    public const string ProjectFilter = "VirtualVision 프로젝트 (*.vvproj)|*.vvproj|모든 파일 (*.*)|*.*";
+    public static string ProjectFilter => Loc.T("VirtualVision 프로젝트 (*.vvproj)|*.vvproj|모든 파일 (*.*)|*.*");
 
-    private const string ScenarioFilter = "시나리오 (*.json)|*.json|모든 파일 (*.*)|*.*";
-    private const string ReportFilter = "HTML 리포트 (*.html)|*.html";
-    private const string LogFilter = "텍스트 파일 (*.txt)|*.txt";
+    private static string ScenarioFilter => Loc.T("시나리오 (*.json)|*.json|모든 파일 (*.*)|*.*");
+    private static string ReportFilter => Loc.T("HTML 리포트 (*.html)|*.html");
+    private static string LogFilter => Loc.T("텍스트 파일 (*.txt)|*.txt");
     private const int MaxLogLines = 2000;
     private const double PlacementGapMm = 300;
     private const int MaxLinesPerTick = 300;
@@ -91,7 +96,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     private string _simTimeText = "00:00:00.000";
 
     [ObservableProperty]
-    private string _statusText = "준비";
+    private string _statusText = Loc.T("준비");
 
     [ObservableProperty]
     private string _jitterText = string.Empty;
@@ -124,7 +129,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     private bool _isScenarioRunning;
 
     [ObservableProperty]
-    private string _externalAddress = "실행 중이 아닙니다";
+    private string _externalAddress = Loc.T("실행 중이 아닙니다");
 
     [ObservableProperty]
     private bool _isCadBusy;
@@ -172,7 +177,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
             .OrderBy(g => g.Key)
             .Select(g => new PaletteGroup(CategoryTitle(g.Key), g.Select(t => new PaletteItem(t)).ToList()))
             .ToList();
-        ClockChoices = [new(ClockMode.RealTime, "실시간"), new(ClockMode.AsFastAsPossible, "최대 속도"), new(ClockMode.Lockstep, "Lockstep")];
+        ClockChoices = [new(ClockMode.RealTime, Loc.T("실시간")), new(ClockMode.AsFastAsPossible, Loc.T("최대 속도")), new(ClockMode.Lockstep, "Lockstep")];
         _selectedClock = ClockChoices[0];
         Rates = [0.1, 0.5, 1, 2, 5, 10];
 
@@ -192,7 +197,8 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         SaveScenarioCommand = new RelayCommand(SaveScenario);
         ValidateScenarioCommand = new RelayCommand(() => ParseScenario());
         RunScenarioCommand = new AsyncRelayCommand(RunScenarioAsync, () => !IsScenarioRunning && !_busy);
-        AbortScenarioCommand = new RelayCommand(() => _controller.AbortScenario("사용자 중단"), () => IsScenarioRunning);
+        // The reason is recorded in the trace, which must be identical in every language, so it is never translated.
+        AbortScenarioCommand = new RelayCommand(() => _controller.AbortScenario("사용자 중단" /* NoLoc */), () => IsScenarioRunning);
         SaveReportCommand = new RelayCommand(SaveReport, () => Tact.Latest is not null);
         SaveLogCommand = new RelayCommand(SaveLog);
         ClearLogCommand = new RelayCommand(ClearLogs);
@@ -469,7 +475,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
         if (poses.Count > 0)
         {
-            _editor.SetPoses(poses, "회전");
+            _editor.SetPoses(poses, Loc.T("회전"));
         }
     }
 
@@ -492,7 +498,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
         if (poses.Count > 0)
         {
-            _editor.SetPoses(poses, "회전");
+            _editor.SetPoses(poses, Loc.T("회전"));
         }
     }
 
@@ -510,7 +516,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         }
         catch (Exception ex) when (ex is DefinitionException or IOException or UnauthorizedAccessException)
         {
-            _dialogs.ShowError("프로젝트를 열 수 없습니다", ex.Message);
+            _dialogs.ShowError(Loc.T("프로젝트를 열 수 없습니다"), ex.Message);
             return false;
         }
     }
@@ -527,7 +533,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _dialogs.ShowError("시나리오를 열 수 없습니다", ex.Message);
+            _dialogs.ShowError(Loc.T("시나리오를 열 수 없습니다"), ex.Message);
         }
     }
 
@@ -567,10 +573,10 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     /// <param name="reason">Why it failed.</param>
     public void ReportModelFailure(string deviceId, string reason)
     {
-        AddAlarm(deviceId, "3D 모델", reason, SimEventSeverity.Warning);
+        AddAlarm(deviceId, Loc.T("3D 모델"), reason, SimEventSeverity.Warning);
         if (Devices.FirstOrDefault(d => d.Id == deviceId) is { } device)
         {
-            device.ModelError = "3D 모델을 표시할 수 없어 기본 형상으로 대신합니다: " + reason;
+            device.ModelError = Loc.T("3D 모델을 표시할 수 없어 기본 형상으로 대신합니다: ") + reason;
         }
     }
 
@@ -623,12 +629,12 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     private static string CategoryTitle(DeviceCategory category) => category switch
     {
         DeviceCategory.Plc => "PLC",
-        DeviceCategory.Camera => "카메라",
-        DeviceCategory.Motion => "모션",
-        DeviceCategory.DigitalIo => "디지털 IO",
-        DeviceCategory.Robot => "로봇",
-        DeviceCategory.Conveyor => "컨베이어",
-        _ => "기타 장비",
+        DeviceCategory.Camera => Loc.T("카메라"),
+        DeviceCategory.Motion => Loc.T("모션"),
+        DeviceCategory.DigitalIo => Loc.T("디지털 IO"),
+        DeviceCategory.Robot => Loc.T("로봇"),
+        DeviceCategory.Conveyor => Loc.T("컨베이어"),
+        _ => Loc.T("기타 장비"),
     };
 
     private void NotifyCommands()
@@ -724,9 +730,9 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         SelectedDevice = selected.Count == 1 ? selected[0] : null;
         SelectionSummary = selected.Count switch
         {
-            0 => "선택 없음: 장비를 클릭하면 크기와 위치가 표시됩니다",
+            0 => Loc.T("선택 없음: 장비를 클릭하면 크기와 위치가 표시됩니다"),
             1 => $"{selected[0].DisplayName} · {selected[0].WidthMm:0.#} × {selected[0].DepthMm:0.#} × {selected[0].HeightMm:0.#} mm · {selected[0].PlacementText}",
-            _ => $"{selected.Count}개 선택 · 함께 이동하고 회전합니다",
+            _ => Loc.F("{0}개 선택 · 함께 이동하고 회전합니다", selected.Count),
         };
         DeleteSelectedCommand.NotifyCanExecuteChanged();
         CountStatuses();
@@ -785,7 +791,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
         Devices.Clear();
         AttachEditor(editor);
-        StatusText = $"{editor.Project.Name}: 디바이스 {editor.Project.Devices.Count}개";
+        StatusText = Loc.F("{0}: 디바이스 {1}개", editor.Project.Name, editor.Project.Devices.Count);
     }
 
     private void NewProject()
@@ -803,7 +809,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var path = _dialogs.PickFileToOpen("프로젝트 열기", ProjectFilter);
+        var path = _dialogs.PickFileToOpen(Loc.T("프로젝트 열기"), ProjectFilter);
         if (path is not null)
         {
             OpenProjectFile(path);
@@ -814,7 +820,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     private bool SaveProjectAs()
     {
-        var path = _dialogs.PickFileToSave("프로젝트 저장", ProjectFilter, _editor.Project.Name + ProjectStore.Extension);
+        var path = _dialogs.PickFileToSave(Loc.T("프로젝트 저장"), ProjectFilter, _editor.Project.Name + ProjectStore.Extension);
         return path is not null && SaveTo(path);
     }
 
@@ -825,12 +831,12 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
             ProjectStore.Save(path, _editor.Project);
             _editor.MarkSaved(path);
             ProjectOpened?.Invoke(path);
-            StatusText = "저장됨: " + path;
+            StatusText = Loc.T("저장됨: ") + path;
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _dialogs.ShowError("저장할 수 없습니다", ex.Message);
+            _dialogs.ShowError(Loc.T("저장할 수 없습니다"), ex.Message);
             return false;
         }
     }
@@ -842,7 +848,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var path = _dialogs.PickFileToOpen("기존 config.json 가져오기", "설정 파일 (config.json)|*.json");
+        var path = _dialogs.PickFileToOpen(Loc.T("기존 config.json 가져오기"), Loc.T("설정 파일 (config.json)|*.json"));
         if (path is null)
         {
             return;
@@ -854,11 +860,11 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
             ReplaceProject(new ProjectEditor(project));
             ScenarioText = JsonSerializer.Serialize(scenario, DefinitionJson.Options);
             ScenarioPath = string.Empty;
-            StatusText = "가져옴: 디바이스와 시나리오가 준비되었습니다. 저장해 두세요.";
+            StatusText = Loc.T("가져옴: 디바이스와 시나리오가 준비되었습니다. 저장해 두세요.");
         }
         catch (Exception ex) when (ex is DefinitionException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            _dialogs.ShowError("가져올 수 없습니다", ex.Message);
+            _dialogs.ShowError(Loc.T("가져올 수 없습니다"), ex.Message);
         }
     }
 
@@ -888,9 +894,9 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
         StatusText = _mode switch
         {
-            WorkMode.Design => "설계 모드: 배치를 편집합니다.",
-            WorkMode.Manual => "수동 모드: 시작하면 디바이스를 직접 조작할 수 있습니다.",
-            _ => "자동 모드: 시나리오를 실행하고 택타임을 측정합니다.",
+            WorkMode.Design => Loc.T("설계 모드: 배치를 편집합니다."),
+            WorkMode.Manual => Loc.T("수동 모드: 시작하면 디바이스를 직접 조작할 수 있습니다."),
+            _ => Loc.T("자동 모드: 시나리오를 실행하고 택타임을 측정합니다."),
         };
     }
 
@@ -909,7 +915,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     {
         if (RunBlockedReason is { } blocked)
         {
-            _dialogs.ShowError("시뮬레이션을 실행할 수 없습니다", blocked);
+            _dialogs.ShowError(Loc.T("시뮬레이션을 실행할 수 없습니다"), blocked);
             return false;
         }
 
@@ -932,30 +938,30 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
             else
             {
                 ExternalAddress = SelectedClock.Mode == ClockMode.AsFastAsPossible
-                    ? "최대 속도 모드에서는 외부 프로그램을 연결할 수 없습니다"
-                    : result.BridgeError ?? "사용 안 함";
+                    ? Loc.T("최대 속도 모드에서는 외부 프로그램을 연결할 수 없습니다")
+                    : result.BridgeError ?? Loc.T("사용 안 함");
             }
 
             foreach (var failure in result.FaceFailures)
             {
-                AddAlarm(failure.DeviceId, failure.Protocol + " 시작 실패", failure.Reason, SimEventSeverity.Error);
+                AddAlarm(failure.DeviceId, failure.Protocol + Loc.T(" 시작 실패"), failure.Reason, SimEventSeverity.Error);
             }
 
             if (result.BridgeError is { } bridgeError)
             {
-                AddAlarm("gRPC", "브리지 시작 실패", bridgeError, SimEventSeverity.Error);
+                AddAlarm("gRPC", Loc.T("브리지 시작 실패"), bridgeError, SimEventSeverity.Error);
             }
 
             PopulateRunState();
             StatusText = result.FaceFailures.Count > 0
-                ? $"실행 중 (통신 {result.FaceFailures.Count}건 시작 실패: 알람 탭 확인)"
-                : "실행 중";
+                ? Loc.F("실행 중 (통신 {0}건 시작 실패: 알람 탭 확인)", result.FaceFailures.Count)
+                : Loc.T("실행 중");
             return true;
         }
         catch (Exception ex) when (ex is DefinitionException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            _dialogs.ShowError("실행할 수 없습니다", ex.Message);
-            StatusText = "실행 실패";
+            _dialogs.ShowError(Loc.T("실행할 수 없습니다"), ex.Message);
+            StatusText = Loc.T("실행 실패");
             return false;
         }
         finally
@@ -1009,9 +1015,9 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
             IsPaused = false;
             IsScenarioRunning = false;
             Endpoints.Clear();
-            ExternalAddress = "실행 중이 아닙니다";
+            ExternalAddress = Loc.T("실행 중이 아닙니다");
             JitterText = string.Empty;
-            StatusText = "정지됨";
+            StatusText = Loc.T("정지됨");
             DrainCycles();
             RefreshTact();
         }
@@ -1028,19 +1034,19 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         {
             _controller.Resume();
             IsPaused = false;
-            StatusText = "실행 중";
+            StatusText = Loc.T("실행 중");
         }
         else
         {
             _controller.Pause();
             IsPaused = true;
-            StatusText = "일시정지";
+            StatusText = Loc.T("일시정지");
         }
     }
 
     private void BrowseScenario()
     {
-        var path = _dialogs.PickFileToOpen("시나리오 열기", ScenarioFilter);
+        var path = _dialogs.PickFileToOpen(Loc.T("시나리오 열기"), ScenarioFilter);
         if (path is not null)
         {
             LoadScenarioFile(path);
@@ -1051,7 +1057,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     {
         var path = !string.IsNullOrEmpty(ScenarioPath)
             ? ScenarioPath
-            : _dialogs.PickFileToSave("시나리오 저장", ScenarioFilter, "scenario.json");
+            : _dialogs.PickFileToSave(Loc.T("시나리오 저장"), ScenarioFilter, "scenario.json");
         if (path is null)
         {
             return;
@@ -1061,11 +1067,11 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         {
             File.WriteAllText(path, ScenarioText);
             ScenarioPath = path;
-            ScenarioStatus = "저장됨";
+            ScenarioStatus = Loc.T("저장됨");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _dialogs.ShowError("저장할 수 없습니다", ex.Message);
+            _dialogs.ShowError(Loc.T("저장할 수 없습니다"), ex.Message);
         }
     }
 
@@ -1074,17 +1080,17 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         try
         {
             var scenario = ScenarioDefinition.Parse(ScenarioText, string.IsNullOrEmpty(ScenarioPath) ? "scenario" : ScenarioPath);
-            ScenarioStatus = $"문법 정상: {scenario.Name}, 단계 {scenario.Steps.Count}개";
+            ScenarioStatus = Loc.F("문법 정상: {0}, 단계 {1}개", scenario.Name, scenario.Steps.Count);
             return scenario;
         }
         catch (DefinitionException ex)
         {
-            ScenarioStatus = "오류: " + string.Join(" ", ex.Errors);
+            ScenarioStatus = Loc.T("오류: ") + string.Join(" ", ex.Errors);
             return null;
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or ArgumentException)
         {
-            ScenarioStatus = "오류: " + ex.Message;
+            ScenarioStatus = Loc.T("오류: ") + ex.Message;
             return null;
         }
     }
@@ -1101,7 +1107,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
             return cycles;
         }
 
-        ScenarioStatus = "오류: 사이클 수는 양의 정수여야 합니다.";
+        ScenarioStatus = Loc.T("오류: 사이클 수는 양의 정수여야 합니다.");
         return -1;
     }
 
@@ -1135,7 +1141,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         try
         {
             IsScenarioRunning = true;
-            ScenarioStatus = $"실행 중: {scenario.Name}";
+            ScenarioStatus = Loc.F("실행 중: {0}", scenario.Name);
             await _controller.StartScenarioAsync(
                 scenario,
                 cycles,
@@ -1145,7 +1151,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         catch (DefinitionException ex)
         {
             IsScenarioRunning = false;
-            ScenarioStatus = "오류: " + string.Join(" / ", ex.Errors);
+            ScenarioStatus = Loc.T("오류: ") + string.Join(" / ", ex.Errors);
         }
     }
 
@@ -1156,7 +1162,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var path = _dialogs.PickFileToSave("리포트 저장", ReportFilter, $"{_scenarioName ?? "report"}.html");
+        var path = _dialogs.PickFileToSave(Loc.T("리포트 저장"), ReportFilter, $"{_scenarioName ?? "report"}.html");
         if (path is null)
         {
             return;
@@ -1166,17 +1172,17 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         {
             var result = new ScenarioRunResult(_scenarioName ?? string.Empty, statistics, null, string.Empty, 0, Tact.RetainedFailures, default);
             ReportWriter.WriteHtml(path, result);
-            StatusText = "리포트 저장됨: " + path;
+            StatusText = Loc.T("리포트 저장됨: ") + path;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _dialogs.ShowError("저장할 수 없습니다", ex.Message);
+            _dialogs.ShowError(Loc.T("저장할 수 없습니다"), ex.Message);
         }
     }
 
     private void SaveLog()
     {
-        var path = _dialogs.PickFileToSave("로그 저장", LogFilter, $"virtualvision-log-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+        var path = _dialogs.PickFileToSave(Loc.T("로그 저장"), LogFilter, $"virtualvision-log-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
         if (path is null)
         {
             return;
@@ -1185,11 +1191,11 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         try
         {
             File.WriteAllLines(path, _allLogLines);
-            StatusText = "로그 저장됨: " + path;
+            StatusText = Loc.T("로그 저장됨: ") + path;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _dialogs.ShowError("저장할 수 없습니다", ex.Message);
+            _dialogs.ShowError(Loc.T("저장할 수 없습니다"), ex.Message);
         }
     }
 
@@ -1210,7 +1216,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
         if (!double.TryParse(device.FaultProbability, NumberStyles.Float, CultureInfo.InvariantCulture, out var probability) || probability is < 0 or > 1)
         {
-            StatusText = "확률은 0에서 1 사이의 숫자여야 합니다.";
+            StatusText = Loc.T("확률은 0에서 1 사이의 숫자여야 합니다.");
             return;
         }
 
@@ -1219,7 +1225,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         {
             if (!int.TryParse(device.FaultCount, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed <= 0)
             {
-                StatusText = "횟수는 양의 정수이거나 비어 있어야 합니다.";
+                StatusText = Loc.T("횟수는 양의 정수이거나 비어 있어야 합니다.");
                 return;
             }
 
@@ -1229,7 +1235,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         _ = double.TryParse(device.FaultMagnitude, NumberStyles.Float, CultureInfo.InvariantCulture, out var magnitude);
         var text = string.IsNullOrWhiteSpace(device.FaultText) ? null : device.FaultText;
         await _controller.ArmFaultAsync(device.Id, new FaultSpec(device.FaultKind, probability, count, magnitude, text));
-        StatusText = $"{device.DisplayName}: 오류 주입 {device.FaultKind}";
+        StatusText = Loc.F("{0}: 오류 주입 {1}", device.DisplayName, device.FaultKind);
     }
 
     private async Task ClearFaultsAsync()
@@ -1237,24 +1243,24 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         if (SelectedDevice is { } device)
         {
             await _controller.ClearFaultsAsync(device.Id);
-            StatusText = $"{device.DisplayName}: 오류 주입 해제";
+            StatusText = Loc.F("{0}: 오류 주입 해제", device.DisplayName);
         }
     }
 
     private async Task<CadInspection?> InspectCadAsync(string path)
     {
         IsCadBusy = true;
-        StatusText = $"CAD 읽는 중: {Path.GetFileName(path)}";
+        StatusText = Loc.F("CAD 읽는 중: {0}", Path.GetFileName(path));
         try
         {
             var inspection = await Cad.InspectAsync(path);
-            StatusText = "준비";
+            StatusText = Loc.T("준비");
             return inspection;
         }
         catch (Exception ex) when (ex is CadFormatException or IOException or UnauthorizedAccessException)
         {
-            StatusText = "CAD를 불러오지 못했습니다";
-            _dialogs.ShowError("CAD를 불러올 수 없습니다", ex.Message);
+            StatusText = Loc.T("CAD를 불러오지 못했습니다");
+            _dialogs.ShowError(Loc.T("CAD를 불러올 수 없습니다"), ex.Message);
             return null;
         }
         finally
@@ -1265,7 +1271,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     private async Task ImportCadAsNewDeviceAsync()
     {
-        var path = _dialogs.PickFileToOpen("CAD 불러오기", CadLibrary.FileFilter);
+        var path = _dialogs.PickFileToOpen(Loc.T("CAD 불러오기"), CadLibrary.FileFilter);
         if (path is null || await InspectCadAsync(path) is not { } inspection)
         {
             return;
@@ -1293,7 +1299,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var path = _dialogs.PickFileToOpen("CAD 불러오기", CadLibrary.FileFilter);
+        var path = _dialogs.PickFileToOpen(Loc.T("CAD 불러오기"), CadLibrary.FileFilter);
         if (path is null || await InspectCadAsync(path) is not { } inspection)
         {
             return;
@@ -1437,7 +1443,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
             DrainCycles();
             RefreshTact();
             IsScenarioRunning = false;
-            ScenarioStatus = string.IsNullOrEmpty(reason) ? "완료" : "종료: " + reason;
+            ScenarioStatus = string.IsNullOrEmpty(reason) ? Loc.T("완료") : Loc.T("종료: ") + reason;
         }
     }
 
@@ -1445,7 +1451,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     {
         SimTimeText = snapshot.Now.ToString();
         JitterText = snapshot.Pacing.Samples > 0
-            ? string.Format(CultureInfo.InvariantCulture, "지터 평균 {0:0.00}ms, 최대 {1:0.0}ms", snapshot.Pacing.MeanLatenessMs, snapshot.Pacing.MaxLatenessMs)
+            ? string.Format(CultureInfo.InvariantCulture, Loc.T("지터 평균 {0:0.00}ms, 최대 {1:0.0}ms"), snapshot.Pacing.MeanLatenessMs, snapshot.Pacing.MaxLatenessMs)
             : string.Empty;
         var changed = false;
         foreach (var state in snapshot.Devices)
