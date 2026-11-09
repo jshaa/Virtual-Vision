@@ -61,3 +61,4 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe run samples/line-a/line-a.vvproj 
 | [04-driver-guide.md](docs/04-driver-guide.md) | 드라이버 플러그인과 실기 어댑터 개발 |
 | [05-status.md](docs/05-status.md) | 구현 현황, 미구현 항목, 알려진 한계 |
 | [06-vendor-connection.md](docs/06-vendor-connection.md) | Basler, DALSA, Mitsubishi, Contec 무수정 연결 방안 |
+| [07-commercialization.md](docs/07-commercialization.md) | 상용화 점검 목록: 테스트 버전 배포와 정식 판매 전에 할 일 |
