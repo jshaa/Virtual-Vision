@@ -70,7 +70,6 @@
   "고정할 태그 이름 등": "Tag name to hold, and similar",
   "기본 형상": "Default shape",
   "기존 config.json 가져오기": "Import legacy config.json",
-  "기존 설정 가져오기": "Import legacy settings",
   "기타 장비": "Other equipment",
   "높이 (Z)": "Height (Z)",
   "다른 PC에 발급된 라이선스입니다.": "This license was issued for another PC.",
@@ -352,5 +351,13 @@
   "동의하고 시작": "Accept and start",
   "동의하지 않음 (종료)": "Decline (exit)",
   "약관을 읽었으며 동의합니다.": "I have read and accept the terms.",
-  "약관": "Terms"
+  "약관": "Terms",
+  "(저장한 적 없음)": "(never saved)",
+  "복구할 수 없습니다": "Cannot recover",
+  "복구했습니다: {0} ({1:yyyy-MM-dd HH:mm} 자동 저장). 저장해 두세요.": "Recovered: {0} (autosaved {1:yyyy-MM-dd HH:mm}). Save the project.",
+  "자동 저장 실패": "Autosave failed",
+  "작업 복구": "Recover work",
+  "저장하지 않은 작업이 남아 있습니다.\n\n프로젝트: {0}\n파일: {1}\n자동 저장: {2:yyyy-MM-dd HH:mm}\n\n복구할까요? [아니요]를 누르면 이 복구본을 지웁니다.": "Unsaved work was left behind.\n\nProject: {0}\nFile: {1}\nAutosaved: {2:yyyy-MM-dd HH:mm}\n\nRecover it? Select No to delete this recovery copy.",
+  "지난번 VirtualVision이 정상적으로 종료되지 않았습니다. 문제가 있었다면 도움말 > 문제 보고로 알려 주세요.": "VirtualVision did not close normally last time. If something went wrong, tell us with Help > Report a problem.",
+  "가져오기": "Import"
 }

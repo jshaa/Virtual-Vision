@@ -321,7 +321,7 @@ cmake -S sdk/cpp -B build/cpp -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystem
 src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe import path/to/config.json imported
 ```
 
-화면에서는 **기존 설정 가져오기** 버튼을 사용합니다. 장비는 텍스트 TCP 디바이스로, 고정 5단계 시퀀스는 시나리오 파일로 변환됩니다.
+화면에서는 도구 모음의 **가져오기** 버튼을 사용합니다. 장비는 텍스트 TCP 디바이스로, 고정 5단계 시퀀스는 시나리오 파일로 변환됩니다.
 
 **동작 변경**: Server 모드는 이제 설정한 `Host`에 바인딩합니다. 기존 기본값은 `127.0.0.1`이라 다른 PC에서는 접속할 수 없습니다. 원격 접속이 필요하면 설정에서 `0.0.0.0` 또는 해당 IP로 지정하세요. 이 포트들은 인증이 없으므로 공장망 노출에 주의해야 합니다.
 

@@ -37,6 +37,12 @@ public sealed class AppPaths
     /// <summary>Crash reports.</summary>
     public string CrashDirectory => Path.Combine(UserRoot, "crash");
 
+    /// <summary>Markers of running instances, for noticing a run that did not end cleanly.</summary>
+    public string SessionDirectory => Path.Combine(UserRoot, "sessions");
+
+    /// <summary>Copies of unsaved work, for recovery after a crash.</summary>
+    public string RecoveryDirectory => Path.Combine(UserRoot, "recovery");
+
     /// <summary>The user's settings file.</summary>
     public string SettingsFile => Path.Combine(UserRoot, "settings.json");
 

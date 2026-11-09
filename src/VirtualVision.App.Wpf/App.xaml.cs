@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Threading;
 using Serilog.Core;
 using VirtualVision.Application.Cad;
+using VirtualVision.Application.Projects;
 using VirtualVision.Application.Running;
 using VirtualVision.Bridge.Grpc;
 using VirtualVision.Infrastructure.Hosting;
@@ -19,6 +20,7 @@ public partial class App : System.Windows.Application
 {
     private AppPaths _paths = null!;
     private Logger _log = null!;
+    private string? _sessionMarker;
 
     /// <inheritdoc />
     protected override void OnStartup(StartupEventArgs e)
@@ -46,6 +48,14 @@ public partial class App : System.Windows.Application
             _log.Information("Terms of use declined. Exiting.");
             Shutdown(0);
             return;
+        }
+
+        // Checked before this run marks itself, so only earlier runs can count as crashed.
+        var endedAbnormally = SessionMarker.CollectAbnormalEnds(_paths.SessionDirectory);
+        _sessionMarker = SessionMarker.Begin(_paths.SessionDirectory);
+        if (endedAbnormally)
+        {
+            _log.Warning("The previous run did not end cleanly.");
         }
 
         var license = new SignedLicenseService(_paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow);
@@ -77,7 +87,8 @@ public partial class App : System.Windows.Application
         }
 
         var testPeriod = TestBuildPolicy.Evaluate(product, DateTimeOffset.UtcNow);
-        shell.NoticeText = testPeriod.Message;
+        var crashNotice = endedAbnormally ? Loc.T("지난번 VirtualVision이 정상적으로 종료되지 않았습니다. 문제가 있었다면 도움말 > 문제 보고로 알려 주세요.") : string.Empty;
+        shell.NoticeText = string.Join("  ", new[] { testPeriod.Message, crashNotice }.Where(m => m.Length > 0));
         if (!testPeriod.CanRun)
         {
             shell.RunBlockedReason = testPeriod.Message;
@@ -114,6 +125,9 @@ public partial class App : System.Windows.Application
             shell.SetStartItems(settings.RecentProjects, samples);
         };
 
+        var recovery = new RecoveryStore(_paths.RecoveryDirectory, Path.GetFileName(_sessionMarker) ?? "session");
+        shell.Recovery = recovery;
+
         if (e.Args.Length > 0)
         {
             shell.OpenProjectFile(e.Args[0]);
@@ -125,11 +139,40 @@ public partial class App : System.Windows.Application
         }
 
         new MainWindow(shell).Show();
+        if (e.Args.Length == 0)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => OfferRecovery(shell, recovery));
+        }
+    }
+
+    /// <summary>Offers the newest copy of work left unsaved by a run that ended without saving or closing it.</summary>
+    private void OfferRecovery(ShellViewModel shell, RecoveryStore recovery)
+    {
+        // A copy whose run still has its marker belongs to another window that is open right now.
+        var lost = recovery.List().Where(entry => !File.Exists(Path.Combine(_paths.SessionDirectory, entry.Owner))).ToList();
+        if (lost.Count == 0)
+        {
+            return;
+        }
+
+        var newest = lost[0];
+        var message = Loc.F("저장하지 않은 작업이 남아 있습니다.\n\n프로젝트: {0}\n파일: {1}\n자동 저장: {2:yyyy-MM-dd HH:mm}\n\n복구할까요? [아니요]를 누르면 이 복구본을 지웁니다.", newest.ProjectName, newest.OriginalPath ?? Loc.T("(저장한 적 없음)"), newest.SavedAtUtc.ToLocalTime());
+        if (MessageBox.Show(MainWindow, message, Loc.T("작업 복구"), MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+        {
+            _log.Information("Restoring {Project} from {File}.", newest.ProjectName, newest.File);
+            shell.RestoreRecovery(newest);
+        }
+        else
+        {
+            _log.Information("Recovery of {Project} declined; copy removed.", newest.ProjectName);
+            recovery.Discard(newest);
+        }
     }
 
     /// <inheritdoc />
     protected override void OnExit(ExitEventArgs e)
     {
+        SessionMarker.End(_sessionMarker);
         _log?.Information("Exited.");
         _log?.Dispose();
         base.OnExit(e);

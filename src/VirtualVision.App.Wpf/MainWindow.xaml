@@ -58,12 +58,14 @@
                         <MenuItem Header="{l:T 'VirtualVision 정보'}" Command="{Binding AboutCommand}" />
                     </MenuItem>
                 </Menu>
+                <!-- Docked, not wrapped: the clock stays on the first row however wide the labels are. -->
+                <TextBlock DockPanel.Dock="Right" Text="{Binding SimTimeText}" FontFamily="Consolas" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Top" Margin="10,5,4,0" />
             <WrapPanel>
                 <Button Content="{l:T '새로 만들기'}" Command="{Binding NewProjectCommand}" ToolTip="Ctrl+N" />
                 <Button Content="{l:T '열기'}" Command="{Binding OpenProjectCommand}" ToolTip="Ctrl+O" />
                 <Button Content="{l:T '저장'}" Command="{Binding SaveProjectCommand}" ToolTip="Ctrl+S" />
                 <Button Content="{l:T '다른 이름으로'}" Command="{Binding SaveProjectAsCommand}" />
-                <Button Content="{l:T '기존 설정 가져오기'}" Command="{Binding ImportLegacyCommand}" ToolTip="{l:T '이전 버전의 config.json을 프로젝트로 변환합니다'}" />
+                <Button Content="{l:T '가져오기'}" Command="{Binding ImportLegacyCommand}" ToolTip="{l:T '이전 버전의 config.json을 프로젝트로 변환합니다'}" />
                 <Separator Margin="6,2" Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" />
                 <Button Content="{l:T '실행 취소'}" Command="{Binding UndoCommand}" ToolTip="Ctrl+Z" />
                 <Button Content="{l:T '다시 실행'}" Command="{Binding RedoCommand}" ToolTip="Ctrl+Y" />
@@ -86,7 +88,6 @@
                           IsEnabled="{Binding CanEditLayout}" Width="90" VerticalAlignment="Center" />
                 <TextBlock Text="{l:T '배속'}" Style="{StaticResource FieldLabel}" Margin="10,0,4,0" />
                 <ComboBox ItemsSource="{Binding Rates}" SelectedItem="{Binding Rate}" IsEnabled="{Binding CanEditLayout}" Width="58" VerticalAlignment="Center" />
-                <TextBlock Text="{Binding SimTimeText}" FontFamily="Consolas" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,0" />
             </WrapPanel>
             </DockPanel>
         </Border>

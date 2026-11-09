@@ -160,6 +160,8 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     private WorkMode _mode = WorkMode.Design;
     private bool _startDismissed;
+    private int _autosavedRevision = -1;
+    private DateTime _lastAutosaveUtc = DateTime.MinValue;
 
     /// <summary>Creates the view model.</summary>
     /// <param name="registry">The available device types.</param>
@@ -362,6 +364,12 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     /// <summary>The project being edited.</summary>
     public ProjectEditor Editor => _editor;
+
+    /// <summary>Keeps copies of unsaved work for recovery after a crash. Null turns autosave off. Set once at startup.</summary>
+    public RecoveryStore? Recovery { get; set; }
+
+    /// <summary>How often unsaved changes are copied for recovery.</summary>
+    public TimeSpan AutosaveInterval { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>The help menu. Set once at startup.</summary>
     public HelpViewModel? Help { get; set; }
@@ -599,6 +607,60 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
                 // The run stopped while the snapshot was on its way.
             }
         }
+
+        AutosaveIfDue(DateTime.UtcNow);
+    }
+
+    /// <summary>Copies unsaved changes for recovery when the interval has passed since the last copy.</summary>
+    /// <param name="utcNow">The current time.</param>
+    /// <returns>True when a copy was written.</returns>
+    public bool AutosaveIfDue(DateTime utcNow)
+    {
+        if (Recovery is null || !_editor.IsDirty || _editor.Revision == _autosavedRevision || utcNow - _lastAutosaveUtc < AutosaveInterval)
+        {
+            return false;
+        }
+
+        try
+        {
+            Recovery.Save(_editor.Project, _editor.FilePath, utcNow);
+            _autosavedRevision = _editor.Revision;
+            _lastAutosaveUtc = utcNow;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Never interrupt work for this. Try again at the next interval.
+            _lastAutosaveUtc = utcNow;
+            AddAlarm("autosave", Loc.T("자동 저장 실패"), ex.Message, SimEventSeverity.Warning);
+            return false;
+        }
+    }
+
+    /// <summary>Reopens a project from its recovery copy, with its changes marked unsaved and under its original file.</summary>
+    /// <param name="entry">The copy.</param>
+    /// <returns>True when it opened.</returns>
+    public bool RestoreRecovery(RecoveryEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        try
+        {
+            var editor = new ProjectEditor(RecoveryStore.Load(entry), entry.OriginalPath);
+            ReplaceProject(editor);
+            editor.MarkUnsaved();
+
+            // The copy belongs to the run that crashed; this run keeps its own from now on.
+            Recovery?.Discard(entry);
+            _autosavedRevision = -1;
+            _lastAutosaveUtc = DateTime.MinValue;
+            StatusText = Loc.F("복구했습니다: {0} ({1:yyyy-MM-dd HH:mm} 자동 저장). 저장해 두세요.", entry.ProjectName, entry.SavedAtUtc.ToLocalTime());
+            return true;
+        }
+        catch (Exception ex) when (ex is DefinitionException or IOException or UnauthorizedAccessException)
+        {
+            _dialogs.ShowError(Loc.T("복구할 수 없습니다"), ex.Message);
+            return false;
+        }
     }
 
     /// <summary>Finds a model's file, wherever the project file is now.</summary>
@@ -634,7 +696,17 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     /// <summary>Asks about unsaved changes and stops any run before the window closes.</summary>
     /// <returns>False when the user chose to stay.</returns>
-    public bool ConfirmClose() => ConfirmDiscardChanges();
+    public bool ConfirmClose()
+    {
+        if (!ConfirmDiscardChanges())
+        {
+            return false;
+        }
+
+        // Saved or deliberately discarded: nothing left to recover.
+        Recovery?.Discard(_editor.FilePath);
+        return true;
+    }
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -856,6 +928,11 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         }
 
         Devices.Clear();
+
+        // The project being replaced was saved or its changes discarded on purpose, so its recovery copy goes too.
+        Recovery?.Discard(_editor.FilePath);
+        _autosavedRevision = -1;
+        _lastAutosaveUtc = DateTime.MinValue;
         AttachEditor(editor);
         StatusText = Loc.F("{0}: 디바이스 {1}개", editor.Project.Name, editor.Project.Devices.Count);
     }
@@ -896,8 +973,11 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     {
         try
         {
+            var previous = _editor.FilePath;
             ProjectStore.Save(path, _editor.Project);
             _editor.MarkSaved(path);
+            Recovery?.Discard(previous);
+            Recovery?.Discard(path);
             ProjectOpened?.Invoke(path);
             StatusText = Loc.T("저장됨: ") + path;
             return true;

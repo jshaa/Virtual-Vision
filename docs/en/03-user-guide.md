@@ -326,7 +326,7 @@ Start with `vv serve --mode lockstep` and join with `Simulation.JoinLockstep`: s
 vv import path/to/config.json imported
 ```
 
-On the screen, use **Import legacy settings**. Equipment becomes text TCP devices, and the fixed five-step sequence becomes a scenario file.
+On the screen, use **Import** in the toolbar. Equipment becomes text TCP devices, and the fixed five-step sequence becomes a scenario file.
 
 **Changed behavior**: Server mode now binds to the configured `Host`. The previous default was `127.0.0.1`, which other PCs cannot reach. If remote access is needed, set `0.0.0.0` or the specific IP address in the settings. These ports have no authentication, so take care when exposing them on a plant network.
 

@@ -50,6 +50,16 @@ public sealed class ProjectEditor
     /// <summary>True when there are changes not yet saved.</summary>
     public bool IsDirty => _revision != _savedRevision;
 
+    /// <summary>Counts changes, including undo and redo. A different value means the project changed.</summary>
+    public int Revision => _revision;
+
+    /// <summary>Marks the project as having unsaved changes, such as one restored from a recovery copy.</summary>
+    public void MarkUnsaved()
+    {
+        _savedRevision = -1;
+        Changed?.Invoke();
+    }
+
     /// <summary>True when something can be undone.</summary>
     public bool CanUndo => _undo.Count > 0;
 
