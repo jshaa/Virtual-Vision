@@ -34,8 +34,8 @@ See Help > User guide for details.
 | Real-time accuracy | Windows is not a real-time operating system, so real-time mode can show jitter of a few tens of milliseconds. Do not use it for checks at PLC scan level |
 | MX Component connection | Do not install it on a production PC: while registered, every MX Component program on that PC connects to the virtual PLC. It has not yet been checked against a real Mitsubishi PLC |
 | External connections | gRPC and device communication ports accept connections only from this PC (127.0.0.1) by default, and have no authentication |
-| Autosave | Not yet available. Save often |
-| Updates | New versions are not announced in the application. Your contact sends new test versions |
+| Autosave | Unsaved changes are kept in a recovery copy every minute, and after an abnormal exit the next start offers to recover them. The copy never replaces your file, so keep saving yourself |
+| Updates | Help > Check for updates checks for a new version when an update address is set. Nothing is announced or installed automatically |
 
 ## Reporting a problem
 

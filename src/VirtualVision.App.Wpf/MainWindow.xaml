@@ -44,6 +44,7 @@
                     <MenuItem Header="{l:T '도움말'}" Padding="8,4">
                         <MenuItem Header="{l:T '사용 안내서'}" Command="{Binding UserGuideCommand}" InputGestureText="F1" />
                         <MenuItem Header="{l:T '릴리스 노트'}" Command="{Binding ReleaseNotesCommand}" />
+                        <MenuItem Header="{l:T '새 버전 확인...'}" Command="{Binding CheckUpdatesCommand}" />
                         <Separator />
                         <MenuItem Header="{l:T '문제 보고...'}" Command="{Binding ReportProblemCommand}" />
                         <MenuItem Header="{l:T '진단 정보 내보내기...'}" Command="{Binding ExportDiagnosticsCommand}" />

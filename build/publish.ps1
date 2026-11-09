@@ -10,6 +10,9 @@ param(
     [string]$TestExpires = '',
     # Where testers send problem reports: an e-mail address or web page, shown in the app.
     [string]$SupportContact = '',
+    # https address of the update feed: a JSON file { "latest": "0.1.0-test.42", "download": "https://...", "notes": "..." }
+    # that Help > Check for updates reads. Without it, the app tells testers to ask their contact.
+    [string]$UpdateUrl = '',
     # python.exe of an environment with tools/cad/requirements.txt installed (for example the folder `vv cad setup`
     # creates). Its Python and packages are bundled so STEP and IGES open without any setup on the tester's PC.
     [string]$CadPython = '',
@@ -87,6 +90,7 @@ if (-not $SkipMx) {
 $stamp = @('-p:DebugType=none', '-p:GenerateDocumentationFile=false', '-p:SatelliteResourceLanguages=en%3Bko', "-p:VvChannel=$Channel", "-p:VvBuildNumber=$BuildNumber", "-p:VvTestDays=$TestDays")
 if ($TestExpires -ne '') { $stamp += "-p:VvTestExpires=$TestExpires" }
 if ($SupportContact -ne '') { $stamp += "-p:VvSupportContact=$SupportContact" }
+if ($UpdateUrl -ne '') { $stamp += "-p:VvUpdateUrl=$UpdateUrl" }
 
 # --- Build -----------------------------------------------------------------------------------------------------------
 $staging = Join-Path $Output 'staging'

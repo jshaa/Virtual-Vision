@@ -133,6 +133,7 @@ The **Help** menu at the top right offers:
 |---|---|
 | User guide (F1) | Opens this document |
 | Release notes | What this version does and its known limits |
+| Check for updates... | Checks for a new version only when selected, and opens its download page if there is one. Nothing connects to the internet on its own |
 | Report a problem... | Says where to send a report and what to include, then creates the diagnostics file |
 | Export diagnostics... | Packs the version, Windows details, settings, recent logs and error reports into one zip, with the current project if you choose. Nothing is sent automatically |
 | Open data folder | The folder with logs, error reports and settings |

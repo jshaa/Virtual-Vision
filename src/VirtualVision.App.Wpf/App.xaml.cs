@@ -123,6 +123,13 @@ public partial class App : System.Windows.Application
                 var result = LicenseInstaller.Install(file, _paths.LicenseFile, ProductLicenseKey.PublicKeyPem, machineId, DateTimeOffset.UtcNow);
                 _log.Information("License install from {File}: {Result}", file, result.Message);
                 return result;
+            },
+            async () =>
+            {
+                using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+                var result = await UpdateChecker.CheckAsync(http, product);
+                _log.Information("Update check: {State} {Message}", result.State, result.Message);
+                return result;
             });
         var samples = files.SampleProjects();
         shell.SetStartItems(settings.RecentProjects, samples);

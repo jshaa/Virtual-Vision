@@ -503,5 +503,13 @@
   "컨트롤러가 동작 상태가 아닙니다.": "The controller is not running.",
   "MELSOFT 접속 감지: MX Component, GX Works는 MC 프로토콜이 아닌 전용 프로토콜을 사용합니다. MX Component 프로그램은 `vv mx install`로 연결하세요.": "MELSOFT connection detected: MX Component and GX Works use their own protocol, not the MC protocol. Connect MX Component programs with `vv mx install`.",
   "MC 프로토콜이 아닌 접속을 닫았습니다 (첫 바이트 {0:X2} {1:X2}).": "Closed a connection that is not MC protocol (first bytes {0:X2} {1:X2}).",
-  "태그 '{0}'가 없습니다": "There is no tag '{0}'"
+  "태그 '{0}'가 없습니다": "There is no tag '{0}'",
+  "다운로드 페이지를 열까요?": "Open the download page?",
+  "새 버전 {0}이(가) 있습니다 (지금 버전 {1}).": "A new version, {0}, is available (this version is {1}).",
+  "새 버전 정보의 형식이 올바르지 않습니다.": "The new version information is not in the expected format.",
+  "새 버전 확인": "Check for updates",
+  "새 버전 확인...": "Check for updates...",
+  "새 버전을 확인하지 못했습니다: ": "Could not check for a new version: ",
+  "이 빌드에는 새 버전 확인 주소가 없습니다. 새 버전은 테스트 버전을 전달한 담당자에게 문의하세요.": "This build has no update address. Ask the person who gave you this test version about new versions.",
+  "최신 버전입니다 ({0}).": "This is the latest version ({0})."
 }

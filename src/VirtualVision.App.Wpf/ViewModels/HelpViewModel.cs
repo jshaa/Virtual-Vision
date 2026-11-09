@@ -28,6 +28,7 @@ public sealed class HelpViewModel
     private readonly Func<string?> _currentProject;
     private readonly Action<string> _saveLanguage;
     private readonly Func<string, LicenseInstallResult>? _installLicense;
+    private readonly Func<Task<UpdateCheck>>? _checkUpdates;
     private readonly string _license;
     private readonly string _machineId;
     private readonly string _testPeriod;
@@ -44,6 +45,7 @@ public sealed class HelpViewModel
     /// <param name="currentProject">The open project file, or null.</param>
     /// <param name="saveLanguage">Stores the language setting.</param>
     /// <param name="installLicense">Checks and installs a license file, or null when this build cannot install one.</param>
+    /// <param name="checkUpdates">Reads the update feed, or null to say only that no feed is set.</param>
     public HelpViewModel(
         ProductInfo product,
         string license,
@@ -55,7 +57,8 @@ public sealed class HelpViewModel
         Func<DiagnosticsContext> context,
         Func<string?> currentProject,
         Action<string> saveLanguage,
-        Func<string, LicenseInstallResult>? installLicense = null)
+        Func<string, LicenseInstallResult>? installLicense = null,
+        Func<Task<UpdateCheck>>? checkUpdates = null)
     {
         _product = product;
         _license = license;
@@ -68,6 +71,7 @@ public sealed class HelpViewModel
         _currentProject = currentProject;
         _saveLanguage = saveLanguage;
         _installLicense = installLicense;
+        _checkUpdates = checkUpdates;
 
         AboutCommand = new RelayCommand(() => _actions.ShowAbout(this));
         UserGuideCommand = new RelayCommand(() => OpenDocument(UserGuide));
@@ -80,6 +84,32 @@ public sealed class HelpViewModel
         LanguageCommand = new RelayCommand<string>(SetLanguage);
         CopyMachineIdCommand = new RelayCommand(() => _actions.Copy(_machineId));
         InstallLicenseCommand = new RelayCommand(() => InstallLicense());
+        CheckUpdatesCommand = new AsyncRelayCommand(CheckUpdatesAsync);
+    }
+
+    /// <summary>Checks for a newer build and offers its download page. Only when the user asks.</summary>
+    public IAsyncRelayCommand CheckUpdatesCommand { get; }
+
+    /// <summary>Checks for a newer build and offers to open its download page.</summary>
+    /// <returns>The result.</returns>
+    public async Task<UpdateCheck> CheckUpdatesAsync()
+    {
+        var result = _checkUpdates is null
+            ? new UpdateCheck(UpdateState.NotConfigured, null, Loc.T("이 빌드에는 새 버전 확인 주소가 없습니다. 새 버전은 테스트 버전을 전달한 담당자에게 문의하세요."))
+            : await _checkUpdates().ConfigureAwait(true);
+        if (result.State == UpdateState.Available && result.Feed is { } feed)
+        {
+            if (_actions.Confirm(Loc.T("새 버전 확인"), result.Message + "\n\n" + Loc.T("다운로드 페이지를 열까요?")))
+            {
+                _actions.Open(feed.Download);
+            }
+        }
+        else
+        {
+            _actions.Inform(Loc.T("새 버전 확인"), result.Message);
+        }
+
+        return result;
     }
 
     /// <summary>Copies this PC's id, which the vendor needs to issue a license locked to it.</summary>

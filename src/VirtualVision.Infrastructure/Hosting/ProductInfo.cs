@@ -26,6 +26,9 @@ public sealed record ProductInfo(string Version, string? Commit, string Channel,
     /// <summary>Where testers send problem reports: an e-mail address or web page, or null when none was given at build time.</summary>
     public string? SupportContact { get; init; }
 
+    /// <summary>The https address of the update feed (see UpdateChecker), or null when none was given at build time.</summary>
+    public string? UpdateUrl { get; init; }
+
     /// <summary>True for builds given to outside testers.</summary>
     public bool IsTestBuild => string.Equals(Channel, TestChannel, StringComparison.OrdinalIgnoreCase);
 
@@ -64,6 +67,7 @@ public sealed record ProductInfo(string Version, string? Commit, string Channel,
         return new ProductInfo(version, commit, channel, Date(metadata, "VvBuildDate"), Date(metadata, "VvTestExpires"))
         {
             SupportContact = metadata.TryGetValue("VvSupportContact", out var contact) && !string.IsNullOrWhiteSpace(contact) ? contact.Trim() : null,
+            UpdateUrl = metadata.TryGetValue("VvUpdateUrl", out var feed) && !string.IsNullOrWhiteSpace(feed) ? feed.Trim() : null,
         };
     }
 

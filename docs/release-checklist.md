@@ -29,6 +29,7 @@ powershell -ExecutionPolicy Bypass -File build/publish.ps1 -CadPython "%AppData%
 |---|---|
 | `-TestDays 90` / `-TestExpires 2027-02-28` | 사용 기한 |
 | `-BuildNumber N` | 빌드 번호. 기본은 커밋 수 |
+| `-UpdateUrl https://...` | 새 버전 확인 주소. JSON `{ "latest": "0.1.0-test.42", "download": "https://...", "notes": "..." }`을 이 주소에 올립니다 |
 | `-SkipMx` | MX 대체 DLL 제외 |
 | `-SkipCad` | CAD 변환기 제외. 테스트 사용자가 STEP을 열려면 Python과 `vv cad setup`이 필요해짐 |
 | `-AllowDraftTerms` | 약관이 초안이어도 진행. **내부 확인용 패키지에만** 사용 |
