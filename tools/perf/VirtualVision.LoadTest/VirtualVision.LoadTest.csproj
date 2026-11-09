@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>vvload</AssemblyName>
+    <RootNamespace>VirtualVision.LoadTest</RootNamespace>
+    <Description>Load client for measuring vv serve under many connections and frequent requests. Not shipped.</Description>
+    <!-- Generated gRPC client code has no XML documentation. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+    <Protobuf Include="..\..\..\sdk\proto\virtualvision\v1\virtualvision.proto" ProtoRoot="..\..\..\sdk\proto" GrpcServices="Client" />
+  </ItemGroup>
+</Project>

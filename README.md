@@ -47,7 +47,11 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe run samples/line-a/line-a.vvproj 
 | `sdk/` | proto와 C#, Python, C++ 샘플 |
 | `samples/` | 샘플 프로젝트와 시나리오 |
 | `tests/` | 테스트 프로젝트 |
-| `tools/smoke` | 실제 앱을 조작하는 UI 스모크 테스트 |
+| `tools/smoke` | 실제 앱을 조작하는 UI 스모크 테스트 (`-Language`로 한국어, 영어) |
+| `tools/perf` | 성능 측정: 실시간 장시간 실행, 부하 도구 `vvload`, 대형 라인 화면 |
+| `tools/license` | 판매자용 라이선스 발급 도구 `vvlic` (패키지에 넣지 않음) |
+| `build`, `installer` | 패키지(`publish.ps1`), 오픈소스 고지, MSI 설치 프로그램 |
+| `legal` | 테스트 버전 이용 약관 (초안) |
 | `tools/cad` | STEP, IGES 변환기 |
 | `src/native/VirtualVision.MxShim`, `tools/mxshim` | MX Component 대체 COM DLL (C++/ATL), 빌드와 검증 스크립트 |
 
@@ -64,4 +68,5 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe run samples/line-a/line-a.vvproj 
 | [07-commercialization.md](docs/07-commercialization.md) | 상용화 점검 목록: 테스트 버전 배포와 정식 판매 전에 할 일 |
 | [release-notes.md](docs/release-notes.md) | 테스트 사용자용 릴리스 노트: 되는 것, 알려진 제한, 문제 보고 |
 | [release-checklist.md](docs/release-checklist.md) | 테스트 버전 패키지 만들기와 배포 전 점검 |
+| [perf-results.md](docs/perf-results.md) | 실시간 장시간 실행, 외부 접속 부하, 대형 라인 화면 측정 결과 |
 | [en/](docs/en/README.md) | English: README, user guide, release notes |
