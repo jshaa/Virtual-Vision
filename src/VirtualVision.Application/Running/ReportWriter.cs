@@ -4,10 +4,14 @@ using System.Text;
 using System.Text.Json;
 using VirtualVision.Application.Projects;
 using VirtualVision.Application.Scenarios;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Application.Running;
 
-/// <summary>Writes run reports as JSON for tools and as a self-contained HTML page for people.</summary>
+/// <summary>
+/// Writes run reports as JSON for tools and as a self-contained HTML page for people. The JSON holds the run's data as
+/// recorded, in Korean where the run produced Korean text; the HTML and console summary are in the screen language.
+/// </summary>
 public static class ReportWriter
 {
     /// <summary>Writes a scenario run's result as JSON.</summary>
@@ -36,17 +40,18 @@ public static class ReportWriter
     public static void WriteHtml(string path, SoakReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
-        var html = Page(report.Run.ScenarioName + " 안정화 시험", sb =>
+        var html = Page(Loc.F("{0} 안정화 시험", report.Run.ScenarioName), sb =>
         {
-            sb.Append(CultureInfo.InvariantCulture, $"<p class=\"verdict {(report.Passed ? "ok" : "ng")}\">{(report.Passed ? "합격" : "불합격")}</p>");
+            var verdict = report.Passed ? Loc.T("합격") : Loc.T("불합격");
+            sb.Append(CultureInfo.InvariantCulture, $"<p class=\"verdict {(report.Passed ? "ok" : "ng")}\">{E(verdict)}</p>");
             foreach (var violation in report.Violations)
             {
                 sb.Append(CultureInfo.InvariantCulture, $"<p class=\"ng\">{E(violation)}</p>");
             }
 
-            sb.Append(CultureInfo.InvariantCulture, $"<p>실행 시간 {report.WallSeconds:0.0}초, 시뮬레이션 시간 {report.Run.SimulatedSeconds:0.0}초</p>");
+            sb.Append(CultureInfo.InvariantCulture, $"<p>{E(Loc.F("실행 시간 {0:0.0}초, 시뮬레이션 시간 {1:0.0}초", report.WallSeconds, report.Run.SimulatedSeconds))}</p>");
             AppendRun(sb, report.Run);
-            sb.Append("<h2>자원 추이</h2><table><tr><th>사이클</th><th>관리 힙 (MB)</th><th>작업 집합 (MB)</th><th>핸들</th><th>스레드</th></tr>");
+            sb.Append(CultureInfo.InvariantCulture, $"<h2>{E(Loc.T("자원 추이"))}</h2><table><tr>{Headers("사이클", "관리 힙 (MB)", "작업 집합 (MB)", "핸들", "스레드")}</tr>");
             foreach (var s in report.Samples)
             {
                 sb.Append(CultureInfo.InvariantCulture, $"<tr><td>{s.Cycle}</td><td>{s.HeapMb:0.0}</td><td>{s.WorkingSetMb:0.0}</td><td>{s.Handles}</td><td>{s.Threads}</td></tr>");
@@ -55,7 +60,7 @@ public static class ReportWriter
             sb.Append("</table>");
             foreach (var failure in report.Failures)
             {
-                sb.Append(CultureInfo.InvariantCulture, $"<h3>사이클 {failure.Cycle.Index}: {failure.Cycle.Status}</h3><p>{E(failure.Cycle.Failure)}</p><pre>{E(string.Join('\n', failure.TraceTail))}</pre>");
+                sb.Append(CultureInfo.InvariantCulture, $"<h3>{E(Loc.F("사이클 {0}: {1}", failure.Cycle.Index, failure.Cycle.Status))}</h3><p>{E(Loc.TranslateText(failure.Cycle.Failure))}</p><pre>{E(string.Join('\n', failure.TraceTail))}</pre>");
             }
         });
         WriteAll(path, html);
@@ -70,46 +75,49 @@ public static class ReportWriter
         var s = result.Statistics;
         var c = s.CycleTime;
         var text = new StringBuilder();
-        text.AppendLine(CultureInfo.InvariantCulture, $"시나리오    : {result.ScenarioName}");
-        text.AppendLine(CultureInfo.InvariantCulture, $"사이클      : {s.TotalCycles} (성공 {s.OkCycles}, 실패율 {s.FailureRate:P2})");
+        void Line(string label, string value) => text.Append(Loc.T(label).PadRight(12)).Append(": ").AppendLine(value);
+        Line("시나리오", result.ScenarioName);
+        Line("사이클", Loc.F("{0} (성공 {1}, 실패율 {2:P2})", s.TotalCycles, s.OkCycles, s.FailureRate));
         foreach (var (status, count) in s.CountsByStatus.Where(k => k.Key != CycleStatus.Ok).OrderBy(k => k.Key))
         {
             text.AppendLine(CultureInfo.InvariantCulture, $"  - {status}: {count}");
         }
 
-        text.AppendLine(CultureInfo.InvariantCulture, $"사이클 타임 : 평균 {c.Mean:0.0}ms, P50 {c.P50:0.0}ms, P95 {c.P95:0.0}ms, P99 {c.P99:0.0}ms, 최대 {c.Max:0.0}ms, 표준편차 {c.StdDev:0.00}ms");
+        Line("사이클 타임", Loc.F("평균 {0:0.0}ms, P50 {1:0.0}ms, P95 {2:0.0}ms, P99 {3:0.0}ms, 최대 {4:0.0}ms, 표준편차 {5:0.00}ms", c.Mean, c.P50, c.P95, c.P99, c.Max, c.StdDev));
         if (s.TargetMs > 0)
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"목표        : {s.TargetMs:0.0}ms, 달성률 {s.WithinTargetRate:P1}");
+            Line("목표", Loc.F("{0:0.0}ms, 달성률 {1:P1}", s.TargetMs, s.WithinTargetRate));
         }
 
         foreach (var step in s.Steps)
         {
-            var mark = step.Id == s.Bottleneck ? " <- 병목" : string.Empty;
-            text.AppendLine(CultureInfo.InvariantCulture, $"  {step.Id,-20} 평균 {step.Duration.Mean,9:0.0}ms  P95 {step.Duration.P95,9:0.0}ms{mark}");
+            var mark = step.Id == s.Bottleneck ? Loc.T(" <- 병목") : string.Empty;
+            text.AppendLine(Loc.F("  {0,-20} 평균 {1,9:0.0}ms  P95 {2,9:0.0}ms{3}", step.Id, step.Duration.Mean, step.Duration.P95, mark));
         }
 
-        text.AppendLine(CultureInfo.InvariantCulture, $"시뮬레이션  : {result.SimulatedSeconds:0.0}초");
+        Line("시뮬레이션", Loc.F("{0:0.0}초", result.SimulatedSeconds));
         if (result.Pacing.Samples > 0)
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"타이밍 지터 : 평균 {result.Pacing.MeanLatenessMs:0.00}ms, 최대 {result.Pacing.MaxLatenessMs:0.00}ms");
+            Line("타이밍 지터", Loc.F("평균 {0:0.00}ms, 최대 {1:0.00}ms", result.Pacing.MeanLatenessMs, result.Pacing.MaxLatenessMs));
         }
 
-        text.AppendLine(CultureInfo.InvariantCulture, $"트레이스    : {result.TraceHash}");
+        Line("트레이스", result.TraceHash);
         if (result.StoppedEarly is not null)
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"조기 종료   : {result.StoppedEarly}");
+            Line("조기 종료", Loc.TranslateText(result.StoppedEarly));
         }
 
         foreach (var failure in result.Failures.Take(5))
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"  실패 사이클 {failure.Index}: {failure.Status} @ {failure.FailedStep}: {failure.Failure}");
+            text.AppendLine(Loc.F("  실패 사이클 {0}: {1} @ {2}: {3}", failure.Index, failure.Status, failure.FailedStep, Loc.TranslateText(failure.Failure)));
         }
 
         return text.ToString();
     }
 
     private static string E(string? text) => WebUtility.HtmlEncode(text ?? string.Empty);
+
+    private static string Headers(params string[] labels) => string.Concat(labels.Select(l => "<th>" + E(Loc.T(l)) + "</th>"));
 
     private static void WriteAll(string path, string content)
     {
@@ -121,7 +129,7 @@ public static class ReportWriter
     private static string Page(string title, Action<StringBuilder> body)
     {
         var sb = new StringBuilder();
-        sb.Append("<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>");
+        sb.Append("<!doctype html><html lang=\"").Append(Loc.Language).Append("\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>");
         sb.Append(E(title));
         sb.Append("</title><style>");
         sb.Append(":root{color-scheme:light dark}body{font-family:system-ui,'Malgun Gothic',sans-serif;margin:24px;max-width:1000px}");
@@ -140,16 +148,16 @@ public static class ReportWriter
     {
         var s = result.Statistics;
         var c = s.CycleTime;
-        sb.Append(CultureInfo.InvariantCulture, $"<p>사이클 {s.TotalCycles}회, 성공 {s.OkCycles}회, 실패율 {s.FailureRate:P2}</p>");
+        sb.Append(CultureInfo.InvariantCulture, $"<p>{E(Loc.F("사이클 {0}회, 성공 {1}회, 실패율 {2:P2}", s.TotalCycles, s.OkCycles, s.FailureRate))}</p>");
         if (result.StoppedEarly is not null)
         {
-            sb.Append(CultureInfo.InvariantCulture, $"<p class=\"ng\">조기 종료: {E(result.StoppedEarly)}</p>");
+            sb.Append(CultureInfo.InvariantCulture, $"<p class=\"ng\">{E(Loc.T("조기 종료: ") + Loc.TranslateText(result.StoppedEarly))}</p>");
         }
 
-        sb.Append("<h2>사이클 타임 (ms)</h2><table><tr><th>평균</th><th>P50</th><th>P95</th><th>P99</th><th>최소</th><th>최대</th><th>표준편차</th>");
+        sb.Append(CultureInfo.InvariantCulture, $"<h2>{E(Loc.T("사이클 타임 (ms)"))}</h2><table><tr>{Headers("평균", "P50", "P95", "P99", "최소", "최대", "표준편차")}");
         if (s.TargetMs > 0)
         {
-            sb.Append("<th>목표</th><th>달성률</th>");
+            sb.Append(Headers("목표", "달성률"));
         }
 
         sb.Append(CultureInfo.InvariantCulture, $"</tr><tr><td>{c.Mean:0.0}</td><td>{c.P50:0.0}</td><td>{c.P95:0.0}</td><td>{c.P99:0.0}</td><td>{c.Min:0.0}</td><td>{c.Max:0.0}</td><td>{c.StdDev:0.00}</td>");
@@ -158,7 +166,7 @@ public static class ReportWriter
             sb.Append(CultureInfo.InvariantCulture, $"<td>{s.TargetMs:0.0}</td><td>{s.WithinTargetRate:P1}</td>");
         }
 
-        sb.Append("</tr></table><h2>단계별 시간 (ms)</h2><table><tr><th>단계</th><th>평균</th><th>P95</th><th>최대</th><th style=\"text-align:left\">비중</th></tr>");
+        sb.Append(CultureInfo.InvariantCulture, $"</tr></table><h2>{E(Loc.T("단계별 시간 (ms)"))}</h2><table><tr>{Headers("단계", "평균", "P95", "최대")}<th style=\"text-align:left\">{E(Loc.T("비중"))}</th></tr>");
         var total = s.Steps.Sum(x => x.Duration.Mean);
         foreach (var step in s.Steps)
         {
@@ -170,10 +178,10 @@ public static class ReportWriter
         sb.Append("</table>");
         if (result.Failures.Count > 0)
         {
-            sb.Append("<h2>실패 사이클</h2><table><tr><th>사이클</th><th>상태</th><th>단계</th><th style=\"text-align:left\">원인</th></tr>");
+            sb.Append(CultureInfo.InvariantCulture, $"<h2>{E(Loc.T("실패 사이클"))}</h2><table><tr>{Headers("사이클", "상태", "단계")}<th style=\"text-align:left\">{E(Loc.T("원인"))}</th></tr>");
             foreach (var f in result.Failures.Take(50))
             {
-                sb.Append(CultureInfo.InvariantCulture, $"<tr><td>{f.Index}</td><td>{f.Status}</td><td>{E(f.FailedStep)}</td><td style=\"text-align:left\">{E(f.Failure)}</td></tr>");
+                sb.Append(CultureInfo.InvariantCulture, $"<tr><td>{f.Index}</td><td>{f.Status}</td><td>{E(f.FailedStep)}</td><td style=\"text-align:left\">{E(Loc.TranslateText(f.Failure))}</td></tr>");
             }
 
             sb.Append("</table>");
@@ -181,9 +189,9 @@ public static class ReportWriter
 
         if (result.Pacing.Samples > 0)
         {
-            sb.Append(CultureInfo.InvariantCulture, $"<p>실시간 타이밍 지터: 평균 {result.Pacing.MeanLatenessMs:0.00}ms, 최대 {result.Pacing.MaxLatenessMs:0.00}ms</p>");
+            sb.Append(CultureInfo.InvariantCulture, $"<p>{E(Loc.F("실시간 타이밍 지터: 평균 {0:0.00}ms, 최대 {1:0.00}ms", result.Pacing.MeanLatenessMs, result.Pacing.MaxLatenessMs))}</p>");
         }
 
-        sb.Append(CultureInfo.InvariantCulture, $"<p><small>트레이스 해시 {E(result.TraceHash)}</small></p>");
+        sb.Append(CultureInfo.InvariantCulture, $"<p><small>{E(Loc.T("트레이스 해시"))} {E(result.TraceHash)}</small></p>");
     }
 }

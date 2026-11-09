@@ -3,6 +3,7 @@
 
 using VirtualVision.Abstractions;
 using VirtualVision.Application.Scenarios;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Application.Running;
 
@@ -121,17 +122,17 @@ public static class SoakRunner
         var violations = new List<string>();
         if (result.StoppedEarly is { } stopped)
         {
-            violations.Add("런이 조기 종료됨: " + stopped);
+            violations.Add(Loc.T("런이 조기 종료됨: ") + stopped);
         }
 
         if (result.Statistics.TotalCycles < options.Cycles)
         {
-            violations.Add($"사이클 {options.Cycles}회 중 {result.Statistics.TotalCycles}회만 수행됨");
+            violations.Add(Loc.F("사이클 {0}회 중 {1}회만 수행됨", options.Cycles, result.Statistics.TotalCycles));
         }
 
         if (result.Statistics.FailureRate > options.MaxFailureRate)
         {
-            violations.Add($"실패율 {result.Statistics.FailureRate:P2}가 허용치 {options.MaxFailureRate:P2}를 초과함");
+            violations.Add(Loc.F("실패율 {0:P2}가 허용치 {1:P2}를 초과함", result.Statistics.FailureRate, options.MaxFailureRate));
         }
 
         var warmUpCycle = (int)(options.Cycles * options.WarmUpFraction);
@@ -140,13 +141,13 @@ public static class SoakRunner
         var heapGrowth = last.HeapMb - baseline.HeapMb;
         if (heapGrowth > options.MaxHeapGrowthMb)
         {
-            violations.Add($"관리 힙 증가 {heapGrowth:0.0}MB가 허용치 {options.MaxHeapGrowthMb:0.0}MB를 초과함");
+            violations.Add(Loc.F("관리 힙 증가 {0:0.0}MB가 허용치 {1:0.0}MB를 초과함", heapGrowth, options.MaxHeapGrowthMb));
         }
 
         var handleGrowth = last.Handles - baseline.Handles;
         if (handleGrowth > options.MaxHandleGrowth)
         {
-            violations.Add($"핸들 증가 {handleGrowth}개가 허용치 {options.MaxHandleGrowth}개를 초과함");
+            violations.Add(Loc.F("핸들 증가 {0}개가 허용치 {1}개를 초과함", handleGrowth, options.MaxHandleGrowth));
         }
 
         return violations;

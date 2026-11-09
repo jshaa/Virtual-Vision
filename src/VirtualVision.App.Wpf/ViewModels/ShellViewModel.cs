@@ -1505,7 +1505,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         for (var i = 0; i < batch.Count; i++)
         {
             var e = batch[i];
-            var line = new LogLine(e.Time.ToString(), e.Source, e.Kind, e.Detail, e.Severity);
+            var line = new LogLine(e.Time.ToString(), e.Source, e.Kind, Loc.TranslateText(e.Detail), e.Severity);
             Remember(line);
 
             // Kept even for lines dropped from the display below, so the device always shows its latest reason.
@@ -1556,7 +1556,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     private void AddAlarm(string source, string kind, string detail, SimEventSeverity severity)
     {
-        var line = new LogLine(string.Empty, source, kind, detail, severity);
+        var line = new LogLine(string.Empty, source, kind, Loc.TranslateText(detail), severity);
         Remember(line);
         AddBounded(Alarms, line);
         AddBounded(Logs, line);
@@ -1594,7 +1594,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
             DrainCycles();
             RefreshTact();
             IsScenarioRunning = false;
-            ScenarioStatus = string.IsNullOrEmpty(reason) ? Loc.T("완료") : Loc.T("종료: ") + reason;
+            ScenarioStatus = string.IsNullOrEmpty(reason) ? Loc.T("완료") : Loc.T("종료: ") + Loc.TranslateText(reason);
         }
     }
 

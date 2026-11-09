@@ -8,13 +8,14 @@ using VirtualVision.Bridge.Grpc;
 using VirtualVision.Engine;
 using VirtualVision.Infrastructure.Licensing;
 using VirtualVision.Infrastructure.Plugins;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Cli;
 
 /// <summary>Command line entry point. Exit codes: 0 success, 1 run or soak failed, 2 usage or definition error.</summary>
 public static class Program
 {
-    private const string Usage = """
+    private const string UsageKorean = """
         사용법:
           vv run  <프로젝트.vvproj> <시나리오.json> [--cycles N] [--seed N] [--report 출력경로(확장자 제외)]
           vv soak <프로젝트.vvproj> <시나리오.json> [--cycles N] [--seed N] [--report 출력경로] [--max-failure-rate 0.01]
@@ -36,6 +37,30 @@ public static class Program
           vv license install <라이선스.vvlic>
         """;
 
+    private const string UsageEnglish = """
+        Usage:
+          vv run  <project.vvproj> <scenario.json> [--cycles N] [--seed N] [--report output-path-without-extension]
+          vv soak <project.vvproj> <scenario.json> [--cycles N] [--seed N] [--report output-path] [--max-failure-rate 0.01]
+                                                  [--max-heap-growth-mb 50] [--max-handle-growth 200]
+          vv serve <project.vvproj> [--scenario scenario.json] [--port 50051] [--mode realtime|lockstep] [--rate 1]
+                                    [--cycles N] [--seed N] [--report output-path]
+          vv plugins
+          vv plugins trust <plugin-folder>
+          vv import <config.json> <output-folder>
+          vv cad setup
+          vv cad inspect <file> [--unit mm|cm|inch|ft|m] [--up plusZ|plusY|plusX|minusZ|minusY|minusX]
+          vv mx install [--all-users] [--endpoint 127.0.0.1:5000] [--station number=host:port]...
+          vv mx uninstall [--all-users]
+          vv mx status [--all-users]
+          vv version
+          vv diag [output.zip] [--project project.vvproj]
+          vv license id
+          vv license status
+          vv license install <license.vvlic>
+        """;
+
+    private static string Usage => Loc.Language == Loc.English ? UsageEnglish : UsageKorean;
+
     /// <summary>Runs the command line.</summary>
     /// <param name="args">Command line arguments.</param>
     /// <returns>The process exit code.</returns>
@@ -43,6 +68,10 @@ public static class Program
     {
         ArgumentNullException.ThrowIfNull(args);
         Console.OutputEncoding = Encoding.UTF8;
+
+        // The same language as the application: the setting, or the Windows display language.
+        var settings = VirtualVision.Infrastructure.Hosting.AppSettings.Load(VirtualVision.Infrastructure.Hosting.AppPaths.Default().SettingsFile, out _);
+        Loc.Use(Loc.Resolve(settings.Language, CultureInfo.CurrentUICulture));
         try
         {
             return args.Length == 0 ? Fail(Usage) : Dispatch(args);
@@ -55,14 +84,14 @@ public static class Program
         {
             foreach (var error in ex.Errors)
             {
-                Console.Error.WriteLine("오류: " + error);
+                Console.Error.WriteLine(Loc.T("오류: ") + error);
             }
 
             return 2;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or FormatException)
         {
-            return Fail("오류: " + ex.Message);
+            return Fail(Loc.T("오류: ") + ex.Message);
         }
     }
 
@@ -108,15 +137,15 @@ public static class Program
     {
         var product = VirtualVision.Infrastructure.Hosting.ProductInfo.Current;
         Console.WriteLine($"VirtualVision {product.DisplayVersion}");
-        Console.WriteLine($"채널: {product.Channel}");
+        Console.WriteLine(Loc.F("채널: {0}", product.Channel));
         if (product.BuildDate is { } built)
         {
-            Console.WriteLine($"빌드: {built:yyyy-MM-dd}");
+            Console.WriteLine(Loc.F("빌드: {0:yyyy-MM-dd}", built));
         }
 
         if (product.TestExpires is { } expires)
         {
-            Console.WriteLine($"사용 기한: {expires:yyyy-MM-dd}");
+            Console.WriteLine(Loc.F("사용 기한: {0:yyyy-MM-dd}", expires));
         }
 
         return 0;
@@ -128,7 +157,7 @@ public static class Program
         var status = TestBuildPolicy.Evaluate(VirtualVision.Infrastructure.Hosting.ProductInfo.Current, DateTimeOffset.UtcNow);
         if (status.Message.Length > 0)
         {
-            Console.Error.WriteLine((status.CanRun ? "경고: " : "오류: ") + status.Message);
+            Console.Error.WriteLine((status.CanRun ? Loc.T("경고: ") : Loc.T("오류: ")) + status.Message);
         }
 
         return status.CanRun ? null : 2;
@@ -150,7 +179,7 @@ public static class Program
         VirtualVision.Infrastructure.Hosting.DiagnosticsBundle.Create(
             output, paths, VirtualVision.Infrastructure.Hosting.ProductInfo.Current, context, options.Project, DateTime.Now);
         Console.WriteLine(VirtualVision.Infrastructure.Hosting.DiagnosticsBundle.ContentNotice);
-        Console.WriteLine($"진단 정보: {Path.GetFullPath(output)}");
+        Console.WriteLine(Loc.F("진단 정보: {0}", Path.GetFullPath(output)));
         return 0;
     }
 
@@ -164,7 +193,7 @@ public static class Program
         var result = new PluginLoadResult([.. bundled.Plugins, .. machineWide.Plugins], [.. bundled.Failures, .. machineWide.Failures]);
         foreach (var failure in result.Failures)
         {
-            Console.Error.WriteLine($"경고: 플러그인을 불러오지 못했습니다 ({failure.Directory}): {failure.Reason}");
+            Console.Error.WriteLine(Loc.F("경고: 플러그인을 불러오지 못했습니다 ({0}): {1}", failure.Directory, failure.Reason));
         }
 
         return result;
@@ -190,7 +219,7 @@ public static class Program
             {
                 ReportWriter.WriteJson(report + ".json", result);
                 ReportWriter.WriteHtml(report + ".html", result);
-                Console.WriteLine($"리포트: {report}.html");
+                Console.WriteLine(Loc.F("리포트: {0}.html", report));
             }
 
             return result.Statistics.FailureRate > 0 || result.StoppedEarly is not null ? 1 : 0;
@@ -214,9 +243,9 @@ public static class Program
         var session = OpenSession(options, scenario.Seed);
         try
         {
-            var report = SoakRunner.Run(session, scenario, soakOptions, done => Console.Error.WriteLine($"  진행: {done}/{soakOptions.Cycles}"));
+            var report = SoakRunner.Run(session, scenario, soakOptions, done => Console.Error.WriteLine(Loc.F("  진행: {0}/{1}", done, soakOptions.Cycles)));
             Console.WriteLine(ReportWriter.Summarize(report.Run));
-            Console.WriteLine(report.Passed ? "판정: 합격" : "판정: 불합격");
+            Console.WriteLine(report.Passed ? Loc.T("판정: 합격") : Loc.T("판정: 불합격"));
             foreach (var violation in report.Violations)
             {
                 Console.WriteLine("  - " + violation);
@@ -224,12 +253,12 @@ public static class Program
 
             var first = report.Samples[0];
             var last = report.Samples[^1];
-            Console.WriteLine($"자원: 힙 {first.HeapMb:0.0} -> {last.HeapMb:0.0}MB, 핸들 {first.Handles} -> {last.Handles}, 실행 {report.WallSeconds:0.0}초");
+            Console.WriteLine(Loc.F("자원: 힙 {0:0.0} -> {1:0.0}MB, 핸들 {2} -> {3}, 실행 {4:0.0}초", first.HeapMb, last.HeapMb, first.Handles, last.Handles, report.WallSeconds));
             if (options.Report is { } path)
             {
                 ReportWriter.WriteJson(path + ".json", report);
                 ReportWriter.WriteHtml(path + ".html", report);
-                Console.WriteLine($"리포트: {path}.html");
+                Console.WriteLine(Loc.F("리포트: {0}.html", path));
             }
 
             return report.Passed ? 0 : 1;
@@ -249,7 +278,7 @@ public static class Program
         {
             foreach (var failure in await session.Host.StartFacesAsync())
             {
-                Console.Error.WriteLine($"경고: {failure.DeviceId}의 {failure.Protocol} 면을 시작하지 못했습니다: {failure.Reason}");
+                Console.Error.WriteLine(Loc.F("경고: {0}의 {1} 면을 시작하지 못했습니다: {2}", failure.DeviceId, failure.Protocol, failure.Reason));
             }
 
             var mode = string.Equals(options.Mode, "lockstep", StringComparison.OrdinalIgnoreCase) ? ClockMode.Lockstep : ClockMode.RealTime;
@@ -274,7 +303,7 @@ public static class Program
 
             if (scenario is null)
             {
-                Console.WriteLine("Ctrl+C로 종료합니다.");
+                Console.WriteLine(Loc.T("Ctrl+C로 종료합니다."));
                 try
                 {
                     await Task.Delay(Timeout.Infinite, cancel.Token);
@@ -294,9 +323,9 @@ public static class Program
                 runner.CycleCompleted += collector.Add;
                 runner.Finished += reason => finished.TrySetResult(reason);
             }));
-            Console.WriteLine($"시나리오 시작: {scenario.Name}");
+            Console.WriteLine(Loc.F("시나리오 시작: {0}", scenario.Name));
 
-            using (cancel.Token.Register(() => session.Engine.Post(() => session.CurrentRunner?.Abort("사용자 중단"))))
+            using (cancel.Token.Register(() => session.Engine.Post(() => session.CurrentRunner?.Abort("사용자 중단" /* NoLoc: recorded in the trace, identical in every language */))))
             {
                 var stopped = await finished.Task;
                 var hash = await session.Engine.InvokeAsync(session.Engine.GetTraceHash);
@@ -307,7 +336,7 @@ public static class Program
                 {
                     ReportWriter.WriteJson(report + ".json", result);
                     ReportWriter.WriteHtml(report + ".html", result);
-                    Console.WriteLine($"리포트: {report}.html");
+                    Console.WriteLine(Loc.F("리포트: {0}.html", report));
                 }
 
                 return result.Statistics.FailureRate > 0 || stopped is not null ? 1 : 0;
@@ -321,26 +350,26 @@ public static class Program
         var manifestFile = Path.Combine(directory, "plugin.json");
         if (!File.Exists(manifestFile))
         {
-            return Fail($"플러그인 폴더가 아닙니다 (plugin.json 없음): {directory}");
+            return Fail(Loc.F("플러그인 폴더가 아닙니다 (plugin.json 없음): {0}", directory));
         }
 
         var manifest = System.Text.Json.JsonSerializer.Deserialize<PluginManifest>(File.ReadAllText(manifestFile), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
         if (manifest is null || string.IsNullOrWhiteSpace(manifest.Id))
         {
-            return Fail("plugin.json에 id가 없습니다.");
+            return Fail(Loc.T("plugin.json에 id가 없습니다."));
         }
 
         var paths = VirtualVision.Infrastructure.Hosting.AppPaths.Default();
         try
         {
             var approved = new PluginAllowList(paths.PluginAllowListFile).Allow(directory, manifest.Id, DateTime.UtcNow);
-            Console.WriteLine($"허용했습니다: {approved.Id} (지문 {approved.Digest[..16]}...)");
-            Console.WriteLine("폴더의 파일이 하나라도 바뀌면 다시 허용해야 합니다.");
+            Console.WriteLine(Loc.F("허용했습니다: {0} (지문 {1}...)", approved.Id, approved.Digest[..16]));
+            Console.WriteLine(Loc.T("폴더의 파일이 하나라도 바뀌면 다시 허용해야 합니다."));
             return 0;
         }
         catch (UnauthorizedAccessException)
         {
-            return Fail($"허용 목록에 쓸 권한이 없습니다: {paths.PluginAllowListFile}\n관리자 권한 명령창에서 다시 실행하세요.");
+            return Fail(Loc.F("허용 목록에 쓸 권한이 없습니다: {0}\n관리자 권한 명령창에서 다시 실행하세요.", paths.PluginAllowListFile));
         }
     }
 
@@ -372,15 +401,15 @@ public static class Program
                 var perUnit = options.Unit is { } unit ? LengthUnits.All.First(u => u.Name == unit).MillimetersPerUnit : found.SuggestedMillimetersPerUnit;
                 var up = options.Up is { } upText ? Enum.Parse<UpAxis>(upText, ignoreCase: true) : found.SuggestedUp;
                 var size = CadTransform.RealSize(found.Bounds, perUnit, up);
-                Console.WriteLine($"형식     : {found.FormatName} ({found.OriginatingSystem})");
-                Console.WriteLine($"선언 단위: {found.DeclaredUnitName}");
-                Console.WriteLine($"메시     : {found.TriangleCount:N0}개 삼각형, 원시 범위 {found.Bounds.SizeX:0.###} x {found.Bounds.SizeY:0.###} x {found.Bounds.SizeZ:0.###}");
-                Console.WriteLine($"적용     : 1단위 = {perUnit} mm, 위쪽 {up}");
-                Console.WriteLine("실제 크기:");
+                Console.WriteLine(Loc.F("형식     : {0} ({1})", found.FormatName, found.OriginatingSystem));
+                Console.WriteLine(Loc.F("선언 단위: {0}", found.DeclaredUnitName));
+                Console.WriteLine(Loc.F("메시     : {0:N0}개 삼각형, 원시 범위 {1:0.###} x {2:0.###} x {3:0.###}", found.TriangleCount, found.Bounds.SizeX, found.Bounds.SizeY, found.Bounds.SizeZ));
+                Console.WriteLine(Loc.F("적용     : 1단위 = {0} mm, 위쪽 {1}", perUnit, up));
+                Console.WriteLine(Loc.T("실제 크기:"));
                 Console.WriteLine(LengthUnits.DescribeSize(size));
                 if (CadLibrary.PlausibilityWarning(size) is { } warning)
                 {
-                    Console.WriteLine("경고: " + warning);
+                    Console.WriteLine(Loc.T("경고: ") + warning);
                 }
 
                 return 0;
@@ -392,7 +421,7 @@ public static class Program
     private static async Task<int> SetupCadKernel(string userRoot)
     {
         var target = Path.Combine(userRoot, "cad-python");
-        Console.WriteLine($"CAD 변환기를 설치합니다: {target}");
+        Console.WriteLine(Loc.F("CAD 변환기를 설치합니다: {0}", target));
         foreach (var (file, arguments) in new (string, string[])[]
         {
             ("python", ["-m", "venv", target]),
@@ -409,11 +438,11 @@ public static class Program
             await process.WaitForExitAsync();
             if (process.ExitCode != 0)
             {
-                return Fail($"설치에 실패했습니다. Python 3.10 이상이 설치되어 있는지 확인하세요. ({file})");
+                return Fail(Loc.F("설치에 실패했습니다. Python 3.10 이상이 설치되어 있는지 확인하세요. ({0})", file));
             }
         }
 
-        Console.WriteLine("설치했습니다. 이제 STEP과 IGES를 불러올 수 있습니다.");
+        Console.WriteLine(Loc.T("설치했습니다. 이제 STEP과 IGES를 불러올 수 있습니다."));
         return 0;
     }
 
@@ -434,7 +463,7 @@ public static class Program
                 var source = FindShim();
                 if (source is null)
                 {
-                    return Fail("MX 대체 DLL을 찾을 수 없습니다. 개발 환경이면 tools/mxshim/build.ps1로 먼저 빌드하세요.");
+                    return Fail(Loc.T("MX 대체 DLL을 찾을 수 없습니다. 개발 환경이면 tools/mxshim/build.ps1로 먼저 빌드하세요."));
                 }
 
                 foreach (var arch in new[] { "x86", "x64" })
@@ -447,7 +476,7 @@ public static class Program
                     }
                     catch (IOException) when (File.Exists(dll))
                     {
-                        return Fail($"{dll}을(를) 사용 중인 프로그램이 있어 바꿀 수 없습니다. MX Component를 쓰는 프로그램을 종료한 뒤 다시 실행하세요.");
+                        return Fail(Loc.F("{0}을(를) 사용 중인 프로그램이 있어 바꿀 수 없습니다. MX Component를 쓰는 프로그램을 종료한 뒤 다시 실행하세요.", dll));
                     }
                 }
 
@@ -463,18 +492,18 @@ public static class Program
                     return Fail(string.Join(Environment.NewLine, problems));
                 }
 
-                Console.WriteLine("MX Component 호출을 VirtualVision 가상 PLC로 연결했습니다.");
-                Console.WriteLine($"연결 설정: {settings}");
-                Console.WriteLine("되돌리려면: vv mx uninstall" + (options.AllUsers ? " --all-users" : string.Empty));
+                Console.WriteLine(Loc.T("MX Component 호출을 VirtualVision 가상 PLC로 연결했습니다."));
+                Console.WriteLine(Loc.F("연결 설정: {0}", settings));
+                Console.WriteLine(Loc.T("되돌리려면: vv mx uninstall") + (options.AllUsers ? " --all-users" : string.Empty));
                 if (!options.AllUsers)
                 {
-                    Console.WriteLine("주의: 관리자 권한으로 실행되는 프로그램에는 적용되지 않습니다. 그 경우 관리자 권한으로 --all-users를 붙여 설치하세요.");
+                    Console.WriteLine(Loc.T("주의: 관리자 권한으로 실행되는 프로그램에는 적용되지 않습니다. 그 경우 관리자 권한으로 --all-users를 붙여 설치하세요."));
                 }
 
                 return 0;
             case "uninstall":
                 installer.Uninstall();
-                Console.WriteLine("연결을 해제했습니다. MX Component 호출은 다시 실제 제품으로 갑니다.");
+                Console.WriteLine(Loc.T("연결을 해제했습니다. MX Component 호출은 다시 실제 제품으로 갑니다."));
 
                 // The DLL copies go too. mxshim.ini stays, so a later install keeps the routes.
                 foreach (var arch in new[] { "x86", "x64" })
@@ -488,7 +517,7 @@ public static class Program
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
-                        Console.WriteLine($"{Path.Combine(target, arch)}은(는) 사용 중이라 남겨 두었습니다. 등록은 해제되었으므로 새로 시작하는 프로그램은 사용하지 않습니다.");
+                        Console.WriteLine(Loc.F("{0}은(는) 사용 중이라 남겨 두었습니다. 등록은 해제되었으므로 새로 시작하는 프로그램은 사용하지 않습니다.", Path.Combine(target, arch)));
                     }
                 }
 
@@ -496,12 +525,12 @@ public static class Program
             case "status":
                 foreach (var status in installer.Status())
                 {
-                    var state = status.Redirected ? "가상 PLC로 연결됨" : status.OtherRedirect is { } other ? $"다른 클래스로 연결됨 {other:B}" : "연결 안 됨";
-                    Console.WriteLine($"{status.Class.Name,-14} 제품 {(status.ProductInstalled ? "설치됨" : "없음  ")}  {state}  {status.ShimPath}");
+                    var state = status.Redirected ? Loc.T("가상 PLC로 연결됨") : status.OtherRedirect is { } other ? Loc.F("다른 클래스로 연결됨 {0:B}", other) : Loc.T("연결 안 됨");
+                    Console.WriteLine(Loc.F("{0,-14} 제품 {1}  {2}  {3}", status.Class.Name, status.ProductInstalled ? Loc.T("설치됨") : Loc.T("없음"), state, status.ShimPath));
                 }
 
-                Console.WriteLine($"연결 설정: {Path.Combine(target, "mxshim.ini")}");
-                Console.WriteLine($"호출 기록: {Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VirtualVision", "logs")}\\mxshim-*.log");
+                Console.WriteLine(Loc.F("연결 설정: {0}", Path.Combine(target, "mxshim.ini")));
+                Console.WriteLine(Loc.F("호출 기록: {0}", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VirtualVision", "logs", "mxshim-*.log")));
                 return 0;
             default:
                 return Fail(Usage);
@@ -537,16 +566,16 @@ public static class Program
             case "status":
                 var paths = VirtualVision.Infrastructure.Hosting.AppPaths.Default();
                 var license = new SignedLicenseService(paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow).Current;
-                Console.WriteLine($"상태    : {license.DisplayText}");
-                Console.WriteLine($"내용    : {license.Message}");
+                Console.WriteLine(Loc.F("상태    : {0}", license.DisplayText));
+                Console.WriteLine(Loc.F("내용    : {0}", license.Message));
                 if (license.Payload is { } granted)
                 {
-                    Console.WriteLine($"기능    : {string.Join(", ", granted.Features)}");
-                    Console.WriteLine($"만료    : {(granted.ExpiresUtc is { } until ? until.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "없음")}");
+                    Console.WriteLine(Loc.F("기능    : {0}", string.Join(", ", granted.Features)));
+                    Console.WriteLine(Loc.F("만료    : {0}", granted.ExpiresUtc is { } until ? until.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : Loc.T("없음")));
                 }
 
                 Console.WriteLine($"PC ID   : {MachineIdentity.Current()}");
-                Console.WriteLine($"파일    : {paths.LicenseFile}");
+                Console.WriteLine(Loc.F("파일    : {0}", paths.LicenseFile));
                 return 0;
             case "install" when options.Positional.Count == 2:
                 var result = LicenseInstaller.Install(
@@ -576,8 +605,8 @@ public static class Program
         ProjectStore.Save(projectPath, project);
         var scenarioPath = Path.Combine(folder, "sequence.scenario.json");
         File.WriteAllText(scenarioPath, System.Text.Json.JsonSerializer.Serialize(scenario, DefinitionJson.Options));
-        Console.WriteLine($"프로젝트: {projectPath}");
-        Console.WriteLine($"시나리오: {scenarioPath}");
+        Console.WriteLine(Loc.F("프로젝트: {0}", projectPath));
+        Console.WriteLine(Loc.F("시나리오: {0}", scenarioPath));
         return 0;
     }
 
@@ -622,7 +651,7 @@ public static class Program
             var options = new Options();
             for (var i = 0; i < args.Length; i++)
             {
-                string Value() => ++i < args.Length ? args[i] : throw new ArgumentException($"{args[i - 1]} 뒤에 값이 필요합니다.");
+                string Value() => ++i < args.Length ? args[i] : throw new ArgumentException(Loc.F("{0} 뒤에 값이 필요합니다.", args[i - 1]));
                 switch (args[i])
                 {
                     case "--cycles":
@@ -665,7 +694,7 @@ public static class Program
                         var station = Value().Split('=', 2);
                         if (station.Length != 2 || !int.TryParse(station[0], NumberStyles.None, CultureInfo.InvariantCulture, out var number))
                         {
-                            throw new ArgumentException("--station은 번호=host:port 형식입니다. 예: --station 1=127.0.0.1:5000");
+                            throw new ArgumentException(Loc.T("--station은 번호=host:port 형식입니다. 예: --station 1=127.0.0.1:5000"));
                         }
 
                         options.Stations[number] = station[1];
@@ -682,7 +711,7 @@ public static class Program
                     default:
                         if (args[i].StartsWith("--", StringComparison.Ordinal))
                         {
-                            throw new ArgumentException($"알 수 없는 옵션입니다: {args[i]}");
+                            throw new ArgumentException(Loc.F("알 수 없는 옵션입니다: {0}", args[i]));
                         }
 
                         options.Positional.Add(args[i]);

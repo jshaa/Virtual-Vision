@@ -74,8 +74,8 @@ public sealed partial class ManualCommandViewModel : ObservableObject
     {
         try
         {
-            // Plugins answer in Korean. Fixed answers such as 리셋됨 are translated; messages with values stay as sent.
-            Result = Loc.T(await _execute(Id, Parameters.ToDictionary(p => p.Name, p => p.Value)));
+            // Plugins answer in Korean; answers matching a known pattern are shown translated.
+            Result = Loc.TranslateText(await _execute(Id, Parameters.ToDictionary(p => p.Name, p => p.Value)));
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or KeyNotFoundException or InvalidOperationException or OverflowException)
         {
@@ -312,7 +312,7 @@ public sealed partial class DeviceItemViewModel : ObservableObject
 
         _reasonFromHealth = fromHealth;
         var text = string.IsNullOrWhiteSpace(detail) ? kind : $"{detail} ({kind})";
-        StatusReason = string.IsNullOrEmpty(time) ? text : $"{time} {text}";
+        StatusReason = string.IsNullOrEmpty(time) ? Loc.TranslateText(text) : $"{time} {Loc.TranslateText(text)}";
     }
 
     partial void OnHealthChanged(DeviceHealth value)

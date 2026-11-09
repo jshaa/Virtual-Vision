@@ -28,7 +28,7 @@ See Help > User guide for details.
 |---|---|
 | Windows warnings | The executables are not code-signed yet, so Windows SmartScreen or antivirus software may warn. Select More info > Run anyway. If company security policy blocks it, tell your contact |
 | Native SolidWorks files | `.SLDPRT` and `.SLDASM` cannot be opened directly. Export STEP from SolidWorks and import that |
-| Korean in the English screen | Output of the `vv` command line, scenario results and reports, messages sent by devices, and the device names in the sample projects are in Korean |
+| Korean in the English screen | Names written in Korean in projects and scenarios (such as the sample devices and steps) are shown as written. A report's JSON file holds the run as recorded, so it can contain Korean text |
 | Robots, conveyors | They have no motion model. Place a robot as a text TCP device or general equipment |
 | Scenario editing | Scenarios are edited as JSON. There is no editing screen yet |
 | Real-time accuracy | Windows is not a real-time operating system, so real-time mode can show jitter of a few tens of milliseconds. Do not use it for checks at PLC scan level |

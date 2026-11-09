@@ -1,6 +1,7 @@
 using System.Globalization;
 using VirtualVision.Abstractions;
 using VirtualVision.Engine;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.Application.Scenarios;
 
@@ -682,17 +683,17 @@ public static class ScenarioValidator
         var errors = new List<string>();
         if (scenario.Steps.Count == 0)
         {
-            errors.Add("시나리오에 단계가 없습니다.");
+            errors.Add(Loc.T("시나리오에 단계가 없습니다."));
         }
 
         if (scenario.Cycle.Count < 0)
         {
-            errors.Add("사이클 수는 음수일 수 없습니다.");
+            errors.Add(Loc.T("사이클 수는 음수일 수 없습니다."));
         }
 
         if (scenario.Steps.Count(s => s.StartsCycle) > 1)
         {
-            errors.Add("startsCycle은 한 단계에만 지정할 수 있습니다.");
+            errors.Add(Loc.T("startsCycle은 한 단계에만 지정할 수 있습니다."));
         }
 
         CheckAll(scenario.Setup, host, errors);
@@ -718,14 +719,14 @@ public static class ScenarioValidator
         var found = host.Devices.FirstOrDefault(d => d.Id == device);
         if (found is null)
         {
-            errors.Add($"{step}: 디바이스 '{device}'가 프로젝트에 없습니다.");
+            errors.Add(Loc.F("{0}: 디바이스 '{1}'가 프로젝트에 없습니다.", step, device));
             return null;
         }
 
         var capability = found.GetCapability<TCapability>();
         if (capability is null)
         {
-            errors.Add($"{step}: 디바이스 '{device}'는 {typeof(TCapability).Name} 기능을 지원하지 않습니다.");
+            errors.Add(Loc.F("{0}: 디바이스 '{1}'는 {2} 기능을 지원하지 않습니다.", step, device, typeof(TCapability).Name));
         }
 
         return capability;
@@ -774,7 +775,7 @@ public static class ScenarioValidator
             case FaultStep s:
                 if (host.Devices.All(d => d.Id != s.Device))
                 {
-                    errors.Add($"{name}: 디바이스 '{s.Device}'가 프로젝트에 없습니다.");
+                    errors.Add(Loc.F("{0}: 디바이스 '{1}'가 프로젝트에 없습니다.", name, s.Device));
                 }
 
                 break;
@@ -792,7 +793,7 @@ public static class ScenarioValidator
     {
         if (plc is not null && !plc.TagNames.Contains(tag))
         {
-            errors.Add($"{step}: 태그 '{tag}'가 없습니다.");
+            errors.Add(Loc.F("{0}: 태그 '{1}'가 없습니다.", step, tag));
         }
     }
 
@@ -800,7 +801,7 @@ public static class ScenarioValidator
     {
         if (motion is not null && !motion.Axes.Contains(axis))
         {
-            errors.Add($"{step}: 축 '{axis}'가 없습니다.");
+            errors.Add(Loc.F("{0}: 축 '{1}'가 없습니다.", step, axis));
         }
     }
 
@@ -808,7 +809,7 @@ public static class ScenarioValidator
     {
         if (io is not null && (channel < 0 || channel >= (output ? io.OutputCount : io.InputCount)))
         {
-            errors.Add($"{step}: 채널 {channel}이 범위를 벗어났습니다.");
+            errors.Add(Loc.F("{0}: 채널 {1}이 범위를 벗어났습니다.", step, channel));
         }
     }
 }

@@ -181,7 +181,7 @@ Exit codes: 0 success, 1 run or check failed, 2 input error or test period ended
 
 `soak` pass criteria options: `--max-failure-rate`, `--max-heap-growth-mb`, `--max-handle-growth`. The defaults are a failure rate of 0, 50 MB of heap and 200 handles.
 
-Command output is in Korean in this version.
+Command output follows the screen language setting.
 
 ## 4. Writing scenarios
 
@@ -226,7 +226,7 @@ Use `startsCycle: true` for a start trigger such as waiting for a part. It waits
 
 `abortOn`: aborts the cycle when the given message arrives. Every pending wait is cancelled.
 
-Scenario results, reports and driver messages are in Korean in this version, so that the same seed reproduces the same run in every language.
+Failure reasons and device messages are recorded in Korean, so that the same seed reproduces the same run in every language; the screen, the console and HTML reports show them in English.
 
 ### Fault injection
 

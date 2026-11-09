@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using VirtualVision.Application.Scenarios;
+using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision.ViewModels;
 
@@ -105,7 +106,7 @@ public sealed partial class TactViewModel : ObservableObject
         for (var i = Failures.Count; i < _collector.RetainedFailures.Count; i++)
         {
             var f = _collector.RetainedFailures[i];
-            Failures.Add(new FailureRow(f.Index, f.Status.ToString(), f.FailedStep ?? "-", f.Failure ?? string.Empty));
+            Failures.Add(new FailureRow(f.Index, f.Status.ToString(), f.FailedStep ?? "-", Loc.TranslateText(f.Failure)));
         }
     }
 
