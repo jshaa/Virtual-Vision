@@ -266,8 +266,7 @@ public sealed class HelpViewModel
 
     private void SetLanguage(string? language)
     {
-        var value = language is Loc.Korean or Loc.English ? language : Loc.Automatic;
-        _saveLanguage(value);
-        _actions.Inform(Loc.T("언어"), Loc.T("VirtualVision을 다시 시작하면 바뀐 언어로 표시됩니다.") + "\n" + "Restart VirtualVision to apply the new language.");
+        _saveLanguage(LanguageChange.Normalize(language));
+        LanguageChange.AnnounceRestart(_actions);
     }
 }

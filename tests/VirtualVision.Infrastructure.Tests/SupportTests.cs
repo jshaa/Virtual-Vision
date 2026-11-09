@@ -109,4 +109,21 @@ public sealed class SupportTests
         Assert.Contains("settings.json.missing.txt", names);
         Assert.DoesNotContain(names, n => n.StartsWith("project/", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void Diagnostics_ThatFail_LeaveNoHalfWrittenFile()
+    {
+        var root = Directory.CreateTempSubdirectory("vv-diag").FullName;
+        var paths = new AppPaths(Path.Combine(root, "machine"), Path.Combine(root, "user"));
+
+        // A folder already stands where the zip should go, so putting the finished file in place fails.
+        var zip = Path.Combine(root, "diag.zip");
+        Directory.CreateDirectory(zip);
+
+        var error = Record.Exception(() => DiagnosticsBundle.Create(zip, paths, ProductInfo.Current, new DiagnosticsContext("평가판", "m", [], []), null, DateTime.Now));
+
+        // The failure still reaches the caller, which reports it; Windows says access denied for a folder in the way.
+        Assert.True(error is IOException or UnauthorizedAccessException, error?.GetType().Name);
+        Assert.False(File.Exists(zip + ".tmp"));
+    }
 }

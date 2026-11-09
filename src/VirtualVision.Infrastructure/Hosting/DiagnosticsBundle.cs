@@ -48,6 +48,29 @@ public static class DiagnosticsBundle
         ArgumentNullException.ThrowIfNull(context);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(zipPath))!);
         var temporary = zipPath + ".tmp";
+        try
+        {
+            var entries = Write(temporary, paths, product, context, projectFile, now);
+            File.Move(temporary, zipPath, overwrite: true);
+            return entries;
+        }
+        catch
+        {
+            // A half-written zip (a full disk, a file that cannot be read) is useless, so it is not left behind.
+            try
+            {
+                File.Delete(temporary);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+
+            throw;
+        }
+    }
+
+    private static List<string> Write(string temporary, AppPaths paths, ProductInfo product, DiagnosticsContext context, string? projectFile, DateTime now)
+    {
         var entries = new List<string>();
         using (var zip = ZipFile.Open(temporary, ZipArchiveMode.Create))
         {
@@ -77,7 +100,6 @@ public static class DiagnosticsBundle
             }
         }
 
-        File.Move(temporary, zipPath, overwrite: true);
         return entries;
     }
 

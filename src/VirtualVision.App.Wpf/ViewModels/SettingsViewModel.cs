@@ -82,14 +82,15 @@ public sealed partial class SettingsViewModel : ObservableObject
             return false;
         }
 
-        var languageChanged = !string.Equals(_settings.Language, Language.Value, StringComparison.OrdinalIgnoreCase);
-        _settings.Language = Language.Value;
+        var language = LanguageChange.Normalize(Language.Value);
+        var languageChanged = !string.Equals(_settings.Language, language, StringComparison.OrdinalIgnoreCase);
+        _settings.Language = language;
         _settings.BridgePort = port;
         _save();
         Error = string.Empty;
         if (languageChanged)
         {
-            _actions.Inform(Loc.T("언어"), Loc.T("VirtualVision을 다시 시작하면 바뀐 언어로 표시됩니다.") + "\nRestart VirtualVision to apply the new language.");
+            LanguageChange.AnnounceRestart(_actions);
         }
 
         return true;
