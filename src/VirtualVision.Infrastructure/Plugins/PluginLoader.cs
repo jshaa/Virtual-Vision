@@ -65,8 +65,11 @@ public sealed class PluginLoader
 
     /// <summary>Loads every plugin directly under a folder. A missing folder yields an empty result.</summary>
     /// <param name="pluginsRoot">The folder holding one subfolder per plugin.</param>
+    /// <param name="allowList">
+    /// When given, only plugins approved there load. Used for folders that more people can write than the install folder.
+    /// </param>
     /// <returns>The loaded plugins and the failures.</returns>
-    public PluginLoadResult LoadAll(string pluginsRoot)
+    public PluginLoadResult LoadAll(string pluginsRoot, PluginAllowList? allowList = null)
     {
         var plugins = new List<LoadedPlugin>();
         var failures = new List<PluginLoadFailure>();
@@ -85,7 +88,7 @@ public sealed class PluginLoader
 
             try
             {
-                plugins.Add(LoadOne(directory));
+                plugins.Add(LoadOne(directory, allowList));
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -99,7 +102,7 @@ public sealed class PluginLoader
     private static string Describe(Exception ex) =>
         ex is TargetInvocationException { InnerException: { } inner } ? inner.Message : ex.Message;
 
-    private LoadedPlugin LoadOne(string directory)
+    private LoadedPlugin LoadOne(string directory, PluginAllowList? allowList)
     {
         var manifest = JsonSerializer.Deserialize<PluginManifest>(File.ReadAllText(Path.Combine(directory, "plugin.json")), ManifestOptions)
             ?? throw new InvalidDataException("plugin.json is empty.");
@@ -112,6 +115,13 @@ public sealed class PluginLoader
         if (manifest.AbstractionsMajor != hostMajor)
         {
             throw new InvalidDataException($"Built for Abstractions {manifest.AbstractionsMajor}.x, but this host provides {hostMajor}.x.");
+        }
+
+        // Checked before any of the plugin's code is loaded.
+        if (allowList is not null && !allowList.IsAllowed(directory, manifest.Id))
+        {
+            throw new UnauthorizedAccessException(
+                $"Plugin '{manifest.Id}' is not approved on this PC, or its files changed since it was approved. An administrator can approve it with: vv plugins trust \"{directory}\"");
         }
 
         if (manifest.RequiredLicenseFeature is not null && !_isLicensed(manifest))

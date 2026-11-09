@@ -22,6 +22,7 @@ public static class Program
           vv serve <프로젝트.vvproj> [--scenario 시나리오.json] [--port 50051] [--mode realtime|lockstep] [--rate 1]
                                      [--cycles N] [--seed N] [--report 출력경로]
           vv plugins
+          vv plugins trust <플러그인 폴더>
           vv import <config.json> <출력폴더>
           vv cad setup
           vv cad inspect <파일> [--unit mm|cm|inch|ft|m] [--up plusZ|plusY|plusX|minusZ|minusY|minusX]
@@ -86,8 +87,10 @@ public static class Program
                 return Diagnostics(options);
             case "version" or "--version":
                 return PrintVersion();
-            case "plugins":
+            case "plugins" when options.Positional.Count == 0:
                 return ListPlugins();
+            case "plugins" when options.Positional.Count == 2 && options.Positional[0] == "trust":
+                return TrustPlugin(options.Positional[1]);
             case "import" when options.Positional.Count == 2:
                 return Import(options);
             case "cad" when options.Positional.Count >= 1:
@@ -155,7 +158,10 @@ public static class Program
     {
         var paths = VirtualVision.Infrastructure.Hosting.AppPaths.Default();
         var license = new SignedLicenseService(paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow);
-        var result = new PluginLoader(SignedLicenseService.PluginPolicy(license)).LoadAll(Path.Combine(AppContext.BaseDirectory, "plugins"));
+        var loader = new PluginLoader(SignedLicenseService.PluginPolicy(license));
+        var bundled = loader.LoadAll(Path.Combine(AppContext.BaseDirectory, "plugins"));
+        var machineWide = loader.LoadAll(paths.MachinePluginDirectory, new PluginAllowList(paths.PluginAllowListFile));
+        var result = new PluginLoadResult([.. bundled.Plugins, .. machineWide.Plugins], [.. bundled.Failures, .. machineWide.Failures]);
         foreach (var failure in result.Failures)
         {
             Console.Error.WriteLine($"경고: 플러그인을 불러오지 못했습니다 ({failure.Directory}): {failure.Reason}");
@@ -306,6 +312,35 @@ public static class Program
 
                 return result.Statistics.FailureRate > 0 || stopped is not null ? 1 : 0;
             }
+        }
+    }
+
+    /// <summary>Approves a plugin in the machine-wide folder, exactly as its files are now.</summary>
+    private static int TrustPlugin(string directory)
+    {
+        var manifestFile = Path.Combine(directory, "plugin.json");
+        if (!File.Exists(manifestFile))
+        {
+            return Fail($"플러그인 폴더가 아닙니다 (plugin.json 없음): {directory}");
+        }
+
+        var manifest = System.Text.Json.JsonSerializer.Deserialize<PluginManifest>(File.ReadAllText(manifestFile), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        if (manifest is null || string.IsNullOrWhiteSpace(manifest.Id))
+        {
+            return Fail("plugin.json에 id가 없습니다.");
+        }
+
+        var paths = VirtualVision.Infrastructure.Hosting.AppPaths.Default();
+        try
+        {
+            var approved = new PluginAllowList(paths.PluginAllowListFile).Allow(directory, manifest.Id, DateTime.UtcNow);
+            Console.WriteLine($"허용했습니다: {approved.Id} (지문 {approved.Digest[..16]}...)");
+            Console.WriteLine("폴더의 파일이 하나라도 바뀌면 다시 허용해야 합니다.");
+            return 0;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Fail($"허용 목록에 쓸 권한이 없습니다: {paths.PluginAllowListFile}\n관리자 권한 명령창에서 다시 실행하세요.");
         }
     }
 

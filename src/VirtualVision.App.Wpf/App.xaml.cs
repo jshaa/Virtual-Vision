@@ -64,7 +64,7 @@ public partial class App : System.Windows.Application
 
         var loader = new PluginLoader(SignedLicenseService.PluginPolicy(license));
         var bundled = loader.LoadAll(Path.Combine(AppContext.BaseDirectory, "plugins"));
-        var machineWide = loader.LoadAll(_paths.MachinePluginDirectory);
+        var machineWide = loader.LoadAll(_paths.MachinePluginDirectory, new PluginAllowList(_paths.PluginAllowListFile));
         var plugins = bundled.Plugins.Concat(machineWide.Plugins).ToList();
         var failures = bundled.Failures.Concat(machineWide.Failures).ToList();
         foreach (var failure in failures)

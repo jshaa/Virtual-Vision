@@ -169,7 +169,7 @@ vv soak samples/line-a/line-a.vvproj samples/line-a/pick-and-place.scenario.json
 | `vv run` | Runs a scenario as fast as possible. HTML/JSON report |
 | `vv soak` | Stability test. Passes or fails on failure rate, managed heap growth and handle growth |
 | `vv serve` | Waits in real time (or `--mode lockstep`) for external programs |
-| `vv plugins` | Lists the loaded plugins |
+| `vv plugins` | Lists the loaded plugins. `vv plugins trust <folder>` approves an additional plugin (administrator) |
 | `vv import` | Converts a `config.json` from the previous version into a project and scenario |
 | `vv cad` | Installs the CAD converter, checks a file's dimensions |
 | `vv mx` | Connects MX Component programs to the virtual PLC, disconnects them, shows the status |
@@ -343,7 +343,7 @@ On the screen, use **Import** in the toolbar. Equipment becomes text TCP devices
 | CAD conversion cache | `%AppData%\VirtualVision\cad-cache` |
 | Settings | `%AppData%\VirtualVision\settings.json` (`bridgePort`, `language` and more) |
 | License | `%ProgramData%\VirtualVision\license.vvlic` |
-| Additional plugins | `%ProgramData%\VirtualVision\plugins` |
+| Additional plugins | `%ProgramData%\VirtualVision\plugins`. Loaded only while exactly as an administrator approved them with `vv plugins trust` (changed files need a new approval). The approvals are in `plugins-allowed.json` |
 
 Setting the `VIRTUALVISION_DATA` environment variable moves all of these into one folder.
 

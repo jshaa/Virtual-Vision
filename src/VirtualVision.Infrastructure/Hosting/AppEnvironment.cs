@@ -52,6 +52,9 @@ public sealed class AppPaths
     /// <summary>Plugins installed for the machine, in addition to those next to the executable.</summary>
     public string MachinePluginDirectory => Path.Combine(MachineRoot, "plugins");
 
+    /// <summary>The plugins approved to load from <see cref="MachinePluginDirectory"/>.</summary>
+    public string PluginAllowListFile => Path.Combine(MachineRoot, "plugins-allowed.json");
+
     /// <summary>Finds the standard locations, honoring the redirect variable.</summary>
     /// <returns>The paths.</returns>
     public static AppPaths Default()

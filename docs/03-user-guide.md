@@ -168,7 +168,7 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 | `vv run` | 최대 속도로 시나리오 실행. HTML/JSON 리포트 |
 | `vv soak` | 안정화 시험. 실패율, 관리 힙 증가, 핸들 증가로 합격 판정 |
 | `vv serve` | 실시간(또는 `--mode lockstep`)으로 대기. 외부 프로그램 연동 |
-| `vv plugins` | 불러온 플러그인 목록 |
+| `vv plugins` | 불러온 플러그인 목록. `vv plugins trust <폴더>`는 추가 플러그인을 허용(관리자) |
 | `vv import` | 이전 버전 `config.json`을 프로젝트와 시나리오로 변환 |
 | `vv cad` | CAD 변환기 설치, 파일 치수 확인 |
 | `vv mx` | MX Component 프로그램을 가상 PLC로 연결, 해제, 상태 확인 |
@@ -338,7 +338,7 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe import path/to/config.json import
 | CAD 변환 캐시 | `%AppData%\VirtualVision\cad-cache` |
 | 설정 | `%AppData%\VirtualVision\settings.json` (`bridgePort`, `language` 등) |
 | 라이선스 | `%ProgramData%\VirtualVision\license.vvlic` |
-| 추가 플러그인 | `%ProgramData%\VirtualVision\plugins` |
+| 추가 플러그인 | `%ProgramData%\VirtualVision\plugins`. 관리자가 `vv plugins trust`로 허용한 그대로일 때만 불러옵니다(파일이 바뀌면 다시 허용). 허용 목록은 `plugins-allowed.json` |
 
 `VIRTUALVISION_DATA` 환경 변수를 설정하면 모든 위치를 한 폴더로 옮길 수 있습니다.
 
