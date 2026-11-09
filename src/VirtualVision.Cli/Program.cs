@@ -170,7 +170,8 @@ public static class Program
             ? options.Positional[0]
             : Path.Combine(Environment.CurrentDirectory, VirtualVision.Infrastructure.Hosting.DiagnosticsBundle.DefaultFileName(DateTime.Now));
         var license = new SignedLicenseService(paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow);
-        var plugins = new PluginLoader(SignedLicenseService.PluginPolicy(license)).LoadAll(Path.Combine(AppContext.BaseDirectory, "plugins"));
+        // The same plugins the application loads, so refusals of machine-wide plugins show up in the report.
+        var plugins = ProductPlugins.Load(paths, SignedLicenseService.PluginPolicy(license));
         var context = new VirtualVision.Infrastructure.Hosting.DiagnosticsContext(
             license.Current.Message,
             MachineIdentity.Current(),
@@ -187,10 +188,7 @@ public static class Program
     {
         var paths = VirtualVision.Infrastructure.Hosting.AppPaths.Default();
         var license = new SignedLicenseService(paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow);
-        var loader = new PluginLoader(SignedLicenseService.PluginPolicy(license));
-        var bundled = loader.LoadAll(Path.Combine(AppContext.BaseDirectory, "plugins"));
-        var machineWide = loader.LoadAll(paths.MachinePluginDirectory, new PluginAllowList(paths.PluginAllowListFile));
-        var result = new PluginLoadResult([.. bundled.Plugins, .. machineWide.Plugins], [.. bundled.Failures, .. machineWide.Failures]);
+        var result = ProductPlugins.Load(paths, SignedLicenseService.PluginPolicy(license));
         foreach (var failure in result.Failures)
         {
             Console.Error.WriteLine(Loc.F("경고: 플러그인을 불러오지 못했습니다 ({0}): {1}", failure.Directory, failure.Reason));

@@ -94,6 +94,20 @@ public sealed class PluginTrustTests
         Assert.False(new PluginAllowList(file).IsAllowed(plugin, "equipment.static"));
     }
 
+    // The application, vv and vv diag all load through here, so a refused machine-wide plugin shows up in each of them.
+    [Fact]
+    public void ProductPlugins_LoadsBundledOnes_AndReportsUnapprovedMachineWideOnes()
+    {
+        var (root, _, _) = MachineFolder();
+        var paths = new VirtualVision.Infrastructure.Hosting.AppPaths(root, root);
+        var install = Path.GetDirectoryName(Path.GetDirectoryName(BuiltPlugin("x"))!)!;
+
+        var result = ProductPlugins.Load(paths, _ => true, install);
+
+        Assert.Equal(7, result.Plugins.Count);
+        Assert.Contains("vv plugins trust", Assert.Single(result.Failures).Reason, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void BundledPlugins_NeedNoApproval()
     {

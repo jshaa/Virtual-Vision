@@ -63,11 +63,9 @@ public partial class App : System.Windows.Application
         var product = ProductInfo.Current;
         _log.Information("Started {Version} ({Channel}). License: {License}", product.DisplayVersion, product.Channel, license.Current.Message);
 
-        var loader = new PluginLoader(SignedLicenseService.PluginPolicy(license));
-        var bundled = loader.LoadAll(Path.Combine(AppContext.BaseDirectory, "plugins"));
-        var machineWide = loader.LoadAll(_paths.MachinePluginDirectory, new PluginAllowList(_paths.PluginAllowListFile));
-        var plugins = bundled.Plugins.Concat(machineWide.Plugins).ToList();
-        var failures = bundled.Failures.Concat(machineWide.Failures).ToList();
+        var loaded = ProductPlugins.Load(_paths, SignedLicenseService.PluginPolicy(license));
+        var plugins = loaded.Plugins.ToList();
+        var failures = loaded.Failures.ToList();
         foreach (var failure in failures)
         {
             _log.Warning("Plugin not loaded: {Directory}: {Reason}", failure.Directory, failure.Reason);
