@@ -9,6 +9,7 @@ using VirtualVision.Infrastructure.Licensing;
 using VirtualVision.Infrastructure.Plugins;
 using VirtualVision.Services;
 using VirtualVision.ViewModels;
+using VirtualVision.Views;
 using VirtualVision.Infrastructure.Localization;
 
 namespace VirtualVision;
@@ -39,6 +40,13 @@ public partial class App : System.Windows.Application
 
         // Before any window or view model exists: text is resolved once, when it is created.
         Loc.Use(Loc.Resolve(settings.Language, System.Globalization.CultureInfo.CurrentUICulture));
+
+        if (!AcceptTerms(settings))
+        {
+            _log.Information("Terms of use declined. Exiting.");
+            Shutdown(0);
+            return;
+        }
 
         var license = new SignedLicenseService(_paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow);
         var product = ProductInfo.Current;
@@ -125,6 +133,46 @@ public partial class App : System.Windows.Application
         _log?.Information("Exited.");
         _log?.Dispose();
         base.OnExit(e);
+    }
+
+    /// <summary>Shows the terms of use when this build asks for them and they were not accepted yet.</summary>
+    /// <returns>False when the user declined.</returns>
+    private bool AcceptTerms(AppSettings settings)
+    {
+        var product = ProductInfo.Current;
+        var path = ProductFiles.ForThisApplication().TestTerms(Loc.Language);
+        string? terms = null;
+        try
+        {
+            terms = path is null ? null : File.ReadAllText(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Warning("Could not read the terms of use: {Problem}", ex.Message);
+        }
+
+        if (product.Channel != ProductInfo.DevChannel && terms is null)
+        {
+            _log.Warning("This {Channel} build ships no terms of use.", product.Channel);
+        }
+
+        if (!TermsGate.MustAsk(product, terms, settings.TermsAccepted))
+        {
+            return true;
+        }
+
+        // The terms window is the only window so far; closing it must not end the application by itself.
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        var accepted = new TermsWindow(terms!).ShowDialog() == true;
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
+        if (accepted)
+        {
+            settings.TermsAccepted = TermsGate.Fingerprint(terms!);
+            SaveSettings(settings);
+            _log.Information("Terms of use accepted ({Terms}).", settings.TermsAccepted);
+        }
+
+        return accepted;
     }
 
     private void SaveSettings(AppSettings settings)

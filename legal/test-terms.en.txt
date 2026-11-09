@@ -1,0 +1,35 @@
+[DRAFT, not yet reviewed by legal counsel. Replace this text with reviewed terms and fill in the bracketed items before any outside distribution. Delete this line too.]
+
+VirtualVision Test Version Terms of Use
+
+These terms govern your use of the VirtualVision test version (the "Software") provided by [Company name] (the "Company"). By selecting Accept, you agree to these terms.
+
+1. Purpose
+The Software is a pre-release test version for checking features and quality before release. You may use it only to evaluate it and give feedback.
+
+2. Term
+You may use the Software until the date shown in its About window. After that date, simulations no longer run; you can still open and save your projects.
+
+3. No warranty
+The Software is provided as is, while still in development. The Company does not warrant that it is accurate, fit for any particular purpose, or free of errors. Do not base decisions on the design, operation or safety of real equipment on the Software's results alone.
+
+4. Data
+The Software keeps your projects, logs and error reports on this PC only and sends nothing automatically. If you send diagnostics yourself, the Company uses them only to analyze problems and improve the product. [Retention period and deletion]
+
+5. Feedback
+The Company may use any feedback and suggestions you give to improve the product, without restriction.
+
+6. Confidentiality
+[Whether, and to what extent, participation in the test and the Software's contents are confidential]
+
+7. Restrictions
+Do not reverse engineer, redistribute or rent the Software, or work around its time limit.
+
+8. Limitation of liability
+To the extent permitted by law, the Company is not liable for indirect damages or data loss arising from use of the Software. [Liability cap]
+
+9. Open source
+The Software includes open source components. Their licenses are listed under Help > Open source notices.
+
+10. Contact
+[Contact]

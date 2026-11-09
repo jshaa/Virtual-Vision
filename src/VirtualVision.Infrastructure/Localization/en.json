@@ -346,5 +346,11 @@
   "테스트 버전": "Test version",
   "테스트 버전을 전달한 담당자": "the person who gave you this test version",
   "현재 프로젝트 파일도 넣을까요? 문제를 재현하는 데 도움이 됩니다.\n{0}": "Include the current project file too? It helps reproduce the problem.\n{0}",
-  "문제를 알려 주셔서 감사합니다.\n\n1. 진단 정보 파일을 만듭니다. 버전, 설정, 최근 로그가 들어 있어 원인을 찾는 데 필요합니다.\n2. 무엇을 하다가 어떤 일이 생겼는지 적고, 진단 정보 파일과 함께 다음으로 보내 주세요: {0}\n\n지금 진단 정보 파일을 만들까요?": "Thank you for reporting a problem.\n\n1. Create a diagnostics file. It holds the version, settings and recent logs needed to find the cause.\n2. Write down what you were doing and what happened, and send it with the diagnostics file to: {0}\n\nCreate the diagnostics file now?"
+  "문제를 알려 주셔서 감사합니다.\n\n1. 진단 정보 파일을 만듭니다. 버전, 설정, 최근 로그가 들어 있어 원인을 찾는 데 필요합니다.\n2. 무엇을 하다가 어떤 일이 생겼는지 적고, 진단 정보 파일과 함께 다음으로 보내 주세요: {0}\n\n지금 진단 정보 파일을 만들까요?": "Thank you for reporting a problem.\n\n1. Create a diagnostics file. It holds the version, settings and recent logs needed to find the cause.\n2. Write down what you were doing and what happened, and send it with the diagnostics file to: {0}\n\nCreate the diagnostics file now?",
+  "VirtualVision 이용 약관": "VirtualVision Terms of Use",
+  "시작하기 전에 테스트 버전 이용 약관을 읽고 동의해 주세요.": "Before you start, please read and accept the test version terms of use.",
+  "동의하고 시작": "Accept and start",
+  "동의하지 않음 (종료)": "Decline (exit)",
+  "약관을 읽었으며 동의합니다.": "I have read and accept the terms.",
+  "약관": "Terms"
 }

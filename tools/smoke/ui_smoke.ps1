@@ -44,7 +44,7 @@ $Names = @{
 }[$Language]
 $data = Join-Path ([System.IO.Path]::GetTempPath()) ("vv-smoke-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $data | Out-Null
-[System.IO.File]::WriteAllText((Join-Path $data 'settings.json'), "{ `"language`": `"$Language`", `"termsAccepted`": `"*`" }")
+[System.IO.File]::WriteAllText((Join-Path $data 'settings.json'), "{ `"language`": `"$Language`" }")
 $env:VIRTUALVISION_DATA = $data
 
 function By($prop, $value) { New-Object System.Windows.Automation.PropertyCondition($prop, $value) }
