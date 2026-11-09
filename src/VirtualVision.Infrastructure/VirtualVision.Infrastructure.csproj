@@ -21,6 +21,8 @@
   <ItemGroup>
     <!-- English text keyed by the Korean source text. Read by Loc. -->
     <EmbeddedResource Include="Localization\en.json" LogicalName="VirtualVision.Localization.en.json" />
+    <!-- Messages recorded in the trace (scenario failures, device messages) and their patterns, translated only for display. -->
+    <EmbeddedResource Include="Localization\en.messages.json" LogicalName="VirtualVision.Localization.en.messages.json" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Serilog" />

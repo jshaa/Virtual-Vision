@@ -85,8 +85,22 @@ public sealed partial class LocalizationCoverageTests
             .Where(e => Hangul().IsMatch(e.Value) || !Holes(e.Key).SequenceEqual(Holes(e.Value)))
             .Select(e => e.Key)
             .ToList();
+        var wrongMessages = Loc.MessageEntries
+            .Where(e => Hangul().IsMatch(e.Value) || !Holes(e.Key).SequenceEqual(Holes(e.Value)))
+            .Select(e => e.Key)
+            .ToList();
 
         Assert.True(wrong.Count == 0, Report("Fix in Localization/en.json:", wrong));
+        Assert.True(wrongMessages.Count == 0, Report("Fix in Localization/en.messages.json:", wrongMessages));
+    }
+
+    // A message pattern numbered {0} and {2} without {1} cannot fill its arguments, so it would never be used.
+    [Fact]
+    public void MessagePatterns_AreNumberedFromZeroWithoutGaps()
+    {
+        var gapped = Loc.MessageEntries.Keys.Where(k => !Loc.HasContiguousPlaceholders(k)).ToList();
+
+        Assert.True(gapped.Count == 0, Report("Renumber in Localization/en.messages.json:", gapped));
     }
 
     // The screen must not show Korean in English mode, so every Korean text in the app goes through Loc. Text that goes

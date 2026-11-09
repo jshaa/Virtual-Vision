@@ -23,7 +23,10 @@ public static class Loc
     /// <summary>The setting value that follows the Windows display language.</summary>
     public const string Automatic = "auto";
 
-    private static readonly Lazy<IReadOnlyDictionary<string, string>> EnglishTable = new(LoadEnglish);
+    private const int MaxRememberedTexts = 4096;
+    private static readonly Lazy<IReadOnlyDictionary<string, string>> EnglishTable = new(() => LoadTable("VirtualVision.Localization.en.json"));
+    private static readonly Lazy<IReadOnlyDictionary<string, string>> MessageTable = new(() => LoadTable("VirtualVision.Localization.en.messages.json"));
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Translated = new(StringComparer.Ordinal);
     private static readonly AsyncLocal<string?> Scoped = new();
     private static string _language = Korean;
 
@@ -32,6 +35,9 @@ public static class Loc
 
     /// <summary>All English text by its Korean key. For tests that check every key is translated.</summary>
     public static IReadOnlyDictionary<string, string> EnglishEntries => EnglishTable.Value;
+
+    /// <summary>The English for messages recorded in the trace, by Korean text or pattern. See <see cref="TranslateText"/>.</summary>
+    public static IReadOnlyDictionary<string, string> MessageEntries => MessageTable.Value;
 
     /// <summary>Sets the language for the whole process. Call once at startup, before any window is created.</summary>
     /// <param name="language"><see cref="Korean"/> or <see cref="English"/>. Anything else means Korean.</param>
@@ -83,8 +89,9 @@ public static class Loc
     /// <summary>
     /// Translates finished Korean text for display, such as a scenario failure reason or a device's message. Such text is
     /// recorded in the simulation trace and must stay Korean there, so it is translated only where it is shown: the text is
-    /// matched against the Korean patterns in the English table (<c>"{0}: 제한 시간 {1}ms 초과"</c>), and the parts it
-    /// fills in are translated the same way. Text that matches nothing is shown as it is.
+    /// matched against the message patterns in <c>Localization/en.messages.json</c> (<c>"{0}: 제한 시간 {1}ms 초과"</c>),
+    /// and the parts it fills in are translated the same way. Only that table supplies patterns, so screen text with short
+    /// formats such as <c>"{0:0.0}초"</c> never rewrites an unrelated message. Text that matches nothing is shown as it is.
     /// </summary>
     /// <param name="text">The finished Korean text.</param>
     /// <returns>The text in the current language.</returns>
@@ -93,6 +100,31 @@ public static class Loc
         if (string.IsNullOrEmpty(text) || Language != English || !ContainsHangul(text))
         {
             return text ?? string.Empty;
+        }
+
+        // The same few device messages repeat endlessly in the log, so finished translations are remembered.
+        if (Translated.TryGetValue(text, out var remembered))
+        {
+            return remembered;
+        }
+
+        var result = Translate(text);
+        if (Translated.Count >= MaxRememberedTexts)
+        {
+            Translated.Clear();
+        }
+
+        Translated[text] = result;
+        return result;
+    }
+
+    private static readonly Lazy<IReadOnlyList<(System.Text.RegularExpressions.Regex Pattern, string Format)>> Patterns = new(BuildPatterns);
+
+    private static string Translate(string text)
+    {
+        if (MessageTable.Value.TryGetValue(text, out var message))
+        {
+            return message;
         }
 
         if (EnglishTable.Value.TryGetValue(text, out var english))
@@ -105,6 +137,7 @@ public static class Loc
             var match = pattern.Match(text);
             if (match.Success)
             {
+                // BuildPatterns keeps only patterns numbered 0..n-1, so every group has its own slot.
                 var args = new object?[match.Groups.Count - 1];
                 for (var i = 1; i < match.Groups.Count; i++)
                 {
@@ -120,7 +153,17 @@ public static class Loc
         return text;
     }
 
-    private static readonly Lazy<IReadOnlyList<(System.Text.RegularExpressions.Regex Pattern, string Format)>> Patterns = new(BuildPatterns);
+    /// <summary>True when a format's placeholders are exactly {0} to {n-1}, each once.</summary>
+    /// <param name="format">A composite format string.</param>
+    /// <returns>True when it can be used as a message pattern.</returns>
+    public static bool HasContiguousPlaceholders(string format)
+    {
+        ArgumentNullException.ThrowIfNull(format);
+        var indices = PlaceholderPattern.Matches(format).Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToList();
+        return indices.Order().SequenceEqual(Enumerable.Range(0, indices.Count));
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex PlaceholderPattern = new(@"\{(\d+)(?:[,:][^}]*)?\}");
 
     private static bool ContainsHangul(string text)
     {
@@ -137,12 +180,11 @@ public static class Loc
 
     private static List<(System.Text.RegularExpressions.Regex, string)> BuildPatterns()
     {
-        var placeholder = new System.Text.RegularExpressions.Regex(@"\{(\d+)(?:[,:][^}]*)?\}");
         var patterns = new List<(System.Text.RegularExpressions.Regex Pattern, string Format, int Literal)>();
-        foreach (var (korean, english) in EnglishTable.Value)
+        foreach (var (korean, english) in MessageTable.Value)
         {
-            var holes = placeholder.Matches(korean);
-            if (holes.Count == 0 || holes.Select(h => h.Groups[1].Value).Distinct().Count() != holes.Count)
+            var holes = PlaceholderPattern.Matches(korean);
+            if (holes.Count == 0 || !HasContiguousPlaceholders(korean))
             {
                 continue;
             }
@@ -168,10 +210,10 @@ public static class Loc
     private static string Normalize(string language) =>
         string.Equals(language, English, StringComparison.OrdinalIgnoreCase) ? English : Korean;
 
-    private static IReadOnlyDictionary<string, string> LoadEnglish()
+    private static IReadOnlyDictionary<string, string> LoadTable(string resource)
     {
-        using var stream = typeof(Loc).Assembly.GetManifestResourceStream("VirtualVision.Localization.en.json")
-            ?? throw new InvalidOperationException("The English text resource is missing from the build.");
+        using var stream = typeof(Loc).Assembly.GetManifestResourceStream(resource)
+            ?? throw new InvalidOperationException("An English text resource is missing from the build: " + resource);
         return JsonSerializer.Deserialize<Dictionary<string, string>>(stream) ?? [];
     }
 

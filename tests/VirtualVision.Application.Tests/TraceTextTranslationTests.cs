@@ -29,6 +29,11 @@ public sealed class TraceTextTranslationTests
     [InlineData("완전히 새로운 문장입니다")]
     [InlineData("tcp.rx #1 HELLO")]
     [InlineData("")]
+
+    // Screen formats such as "{0:0.0}초" and "{0} 안정화 시험" are not message patterns, so look-alikes stay untouched.
+    [InlineData("대기 시간 3초")]
+    [InlineData("라인 B 안정화 시험")]
+    [InlineData("사이클 7: 확인 필요")]
     public void UnknownOrNonKoreanText_IsShownAsItIs(string text)
     {
         using var scope = Loc.Scope(Loc.English);
