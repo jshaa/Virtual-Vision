@@ -154,8 +154,19 @@ public partial class App : System.Windows.Application
             shell.SetStartItems(settings.RecentProjects, samples);
         };
 
-        var recovery = new RecoveryStore(_paths.RecoveryDirectory, Path.GetFileName(_sessionMarker) ?? "session");
-        shell.Recovery = recovery;
+        // Recovery copies are told apart by the run that owns them, through its session marker. Without a marker this run
+        // could not tell another open window's live copy from a crashed one, and might offer or delete it, so recovery
+        // stays off for this run instead.
+        RecoveryStore? recovery = null;
+        if (_sessionMarker is not null)
+        {
+            recovery = new RecoveryStore(_paths.RecoveryDirectory, Path.GetFileName(_sessionMarker));
+            shell.Recovery = recovery;
+        }
+        else
+        {
+            _log.Warning("Could not write a session marker in {Directory}; autosave and recovery are off for this run.", _paths.SessionDirectory);
+        }
 
         if (e.Args.Length > 0)
         {
@@ -168,7 +179,7 @@ public partial class App : System.Windows.Application
         }
 
         new MainWindow(shell).Show();
-        if (e.Args.Length == 0)
+        if (e.Args.Length == 0 && recovery is not null)
         {
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => OfferRecovery(shell, recovery));
         }
