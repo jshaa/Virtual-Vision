@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>vvlic</AssemblyName>
+    <RootNamespace>VirtualVision.LicenseTool</RootNamespace>
+    <Description>Vendor-only tool that creates the license key pair and issues license files. Never shipped to customers.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\VirtualVision.Infrastructure\VirtualVision.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

@@ -93,14 +93,17 @@ public static class MachineIdentity
 public sealed class SignedLicenseService : ILicenseService
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
+    private readonly ILicensePolicy _policy;
 
     /// <summary>Checks a license file.</summary>
     /// <param name="licensePath">The file. It may be absent.</param>
     /// <param name="publicKeyPem">The vendor's public key. Null means no key has been configured in this build.</param>
     /// <param name="machineId">This PC's id.</param>
     /// <param name="utcNow">The current time.</param>
-    public SignedLicenseService(string licensePath, string? publicKeyPem, string machineId, DateTimeOffset utcNow)
+    /// <param name="policy">What each license state allows. Defaults to <see cref="EvaluationFirstPolicy"/>.</param>
+    public SignedLicenseService(string licensePath, string? publicKeyPem, string machineId, DateTimeOffset utcNow, ILicensePolicy? policy = null)
     {
+        _policy = policy ?? EvaluationFirstPolicy.Instance;
         Current = Evaluate(licensePath, publicKeyPem, machineId, utcNow);
     }
 
@@ -120,14 +123,9 @@ public sealed class SignedLicenseService : ILicenseService
     }
 
     /// <inheritdoc />
-    public bool HasFeature(string feature) => Current.Status switch
-    {
-        LicenseStatus.Evaluation => true,
-        LicenseStatus.Licensed => Current.Payload!.Features.Contains(feature, StringComparer.OrdinalIgnoreCase),
-        _ => false,
-    };
+    public bool HasFeature(string feature) => _policy.Allows(Current, feature);
 
-    /// <summary>Creates a key pair. Vendor tooling only.</summary>
+    /// <summary>Creates a key pair. Vendor tooling only (<c>vvlic</c>); not offered by the customer's <c>vv</c>.</summary>
     /// <returns>The private and public keys as PEM text.</returns>
     public static (string PrivateKeyPem, string PublicKeyPem) GenerateKeyPair()
     {
@@ -135,7 +133,7 @@ public sealed class SignedLicenseService : ILicenseService
         return (rsa.ExportPkcs8PrivateKeyPem(), rsa.ExportSubjectPublicKeyInfoPem());
     }
 
-    /// <summary>Creates license file content. Vendor tooling only.</summary>
+    /// <summary>Creates license file content. Vendor tooling only (<c>vvlic</c>); needs the private key, which never ships.</summary>
     /// <param name="payload">What the license grants.</param>
     /// <param name="privateKeyPem">The vendor's private key.</param>
     /// <returns>The license file's text.</returns>

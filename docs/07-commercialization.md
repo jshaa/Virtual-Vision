@@ -71,7 +71,7 @@
 | C11 라이선스 설치 | 파일을 `%ProgramData%\VirtualVision\license.vvlic`에 직접 복사해야 함. `vv license`에는 `id`, `keygen`, `sign`만 있음 (`Program.cs` `LicenseCommand`) | 고객이 설치 방법을 모름 | `vv license install <파일>`과 앱의 라이선스 창(상태, PC ID 복사, 파일 설치) | P1 | S | 없음 | 미착수 |
 | C12 발급 도구 분리 | 키 생성과 서명 명령이 고객용 `vv.exe`에 들어 있음 | 개인키 없이는 쓸모없지만 고객에게 보일 이유가 없음 | 별도 발급 도구로 분리 | P1 | S | 없음 | 미착수 |
 | C13 정책 분리 | 평가판 정책이 `SignedLicenseService.HasFeature` 안에 고정. 기능 이름 체계가 없음 (`RequiredLicenseFeature`를 쓰는 플러그인 0개) | 판매 방식이 정해지면 서비스 내부를 고쳐야 함 | 기능 이름 목록과 평가판/테스트/정식 정책을 별도 객체로 분리 | P1 | S | 판매 방식 결정 | 미착수 |
-| C14 공개키 | `ProductLicenseKey.PublicKeyPem = null`이라 항상 평가판 | 정식 라이선스 검증 불가 | `vv license keygen`으로 키 생성, 개인키 보관 절차 수립 ([05-status](05-status.md) 상용화 조치 1) | P1 | S | 키 보관 담당 | 미착수 |
+| C14 공개키 | `ProductLicenseKey.PublicKeyPem = null`이라 항상 평가판 | 정식 라이선스 검증 불가 | `vvlic keygen`으로 키 생성, 개인키 보관 절차 수립 ([05-status](05-status.md) 상용화 조치 1) | P1 | S | 키 보관 담당 | 미착수 |
 | C15 PC 식별 | PC 이름 + `MachineGuid`의 해시 (`MachineIdentity.Current`) | PC 이름만 바꿔도 PC 고정 라이선스가 무효 | PC 고정 정책을 정할 때 이름을 빼는 방안 검토. 바꾸면 기존 발급분과 호환 처리 필요 | P2 | S | 정책 결정 | 미착수 |
 
 ### 4. 업데이트와 파일 호환

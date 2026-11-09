@@ -117,6 +117,12 @@ public partial class App : System.Windows.Application
             {
                 settings.Language = language;
                 SaveSettings(settings);
+            },
+            file =>
+            {
+                var result = LicenseInstaller.Install(file, _paths.LicenseFile, ProductLicenseKey.PublicKeyPem, machineId, DateTimeOffset.UtcNow);
+                _log.Information("License install from {File}: {Result}", file, result.Message);
+                return result;
             });
         var samples = files.SampleProjects();
         shell.SetStartItems(settings.RecentProjects, samples);

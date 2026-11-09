@@ -124,7 +124,7 @@ D555의 위쪽 방향은 파일 기록(SolidWorks)을 근거로 +Y를 제안합�
 
 전체 목록과 진행 상황은 [상용화 점검 목록](07-commercialization.md)에 있습니다. 테스트 버전을 외부에 전달하기 전에는 [배포 점검표](release-checklist.md)의 1장(약관, 오픈소스 고지 법무 확인, Mitsubishi 약관, 문제 보고 창구, 사용 기한)을 먼저 정해야 합니다.
 
-1. `vv license keygen`으로 키를 만들고 공개키를 `ProductLicenseKey.PublicKeyPem`에 넣습니다. 개인키는 저장소 밖에 보관합니다.
+1. 판매자용 도구 `vvlic`(`tools/license`, 패키지에 넣지 않음)의 `vvlic keygen`으로 키를 만들고 공개키를 `ProductLicenseKey.PublicKeyPem`에 넣습니다. 개인키는 저장소 밖에 보관합니다. 라이선스는 `vvlic sign`으로 발급하고, 고객은 `vv license install` 또는 도움말 > 라이선스 설치로 설치합니다.
 2. 라이선스 정책을 정합니다. 지금은 라이선스가 없으면 **모든 기능이 평가판으로 열립니다** (Q8).
 3. 오픈소스 고지는 `build/third-party-notices.ps1`이 패키지 메타데이터로 만듭니다(`THIRD-PARTY-NOTICES.txt`, 패키지에는 `licenses/`도 포함). CAD 변환기를 포함하면 OpenCascade(LGPL-2.1, 예외 조항)와 VTK 등 Python 패키지도 들어갑니다. 배포 전 법무 확인이 필요합니다.
 4. OPC-UA, API Shim DLL 등은 라이선스와 법무 검토 후 진행합니다. MX Component 대체 DLL은 제품의 인터페이스 ID와 함수 이름을 그대로 씁니다(제품 코드는 포함하지 않음). 배포 전 Mitsubishi 이용 약관 검토가 필요합니다.

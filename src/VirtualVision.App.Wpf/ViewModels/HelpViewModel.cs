@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using CommunityToolkit.Mvvm.Input;
 using VirtualVision.Infrastructure.Hosting;
+using VirtualVision.Infrastructure.Licensing;
 using VirtualVision.Infrastructure.Localization;
 using VirtualVision.Services;
 
@@ -26,6 +27,7 @@ public sealed class HelpViewModel
     private readonly Func<DiagnosticsContext> _context;
     private readonly Func<string?> _currentProject;
     private readonly Action<string> _saveLanguage;
+    private readonly Func<string, LicenseInstallResult>? _installLicense;
     private readonly string _license;
     private readonly string _machineId;
     private readonly string _testPeriod;
@@ -41,6 +43,7 @@ public sealed class HelpViewModel
     /// <param name="context">Collects the running state for a diagnostics file.</param>
     /// <param name="currentProject">The open project file, or null.</param>
     /// <param name="saveLanguage">Stores the language setting.</param>
+    /// <param name="installLicense">Checks and installs a license file, or null when this build cannot install one.</param>
     public HelpViewModel(
         ProductInfo product,
         string license,
@@ -51,7 +54,8 @@ public sealed class HelpViewModel
         IHelpActions actions,
         Func<DiagnosticsContext> context,
         Func<string?> currentProject,
-        Action<string> saveLanguage)
+        Action<string> saveLanguage,
+        Func<string, LicenseInstallResult>? installLicense = null)
     {
         _product = product;
         _license = license;
@@ -63,6 +67,7 @@ public sealed class HelpViewModel
         _context = context;
         _currentProject = currentProject;
         _saveLanguage = saveLanguage;
+        _installLicense = installLicense;
 
         AboutCommand = new RelayCommand(() => _actions.ShowAbout(this));
         UserGuideCommand = new RelayCommand(() => OpenDocument(UserGuide));
@@ -73,6 +78,34 @@ public sealed class HelpViewModel
         DataFolderCommand = new RelayCommand(() => _actions.Open(_paths.UserRoot));
         CopyAboutCommand = new RelayCommand(() => _actions.Copy(AboutText));
         LanguageCommand = new RelayCommand<string>(SetLanguage);
+        CopyMachineIdCommand = new RelayCommand(() => _actions.Copy(_machineId));
+        InstallLicenseCommand = new RelayCommand(() => InstallLicense());
+    }
+
+    /// <summary>Copies this PC's id, which the vendor needs to issue a license locked to it.</summary>
+    public IRelayCommand CopyMachineIdCommand { get; }
+
+    /// <summary>Asks for a license file, checks it and installs it.</summary>
+    public IRelayCommand InstallLicenseCommand { get; }
+
+    /// <summary>Asks for a license file and installs it when it is valid for this PC.</summary>
+    /// <returns>The result, or null when cancelled.</returns>
+    public LicenseInstallResult? InstallLicense()
+    {
+        if (_installLicense is null)
+        {
+            return null;
+        }
+
+        var file = _actions.PickFileToOpen(Loc.T("라이선스 파일 설치"), Loc.T("VirtualVision 라이선스 (*.vvlic)|*.vvlic|모든 파일 (*.*)|*.*"));
+        if (file is null)
+        {
+            return null;
+        }
+
+        var result = _installLicense(file);
+        _actions.Inform(Loc.T("라이선스"), result.Message);
+        return result;
     }
 
     /// <summary>Shows the about window.</summary>

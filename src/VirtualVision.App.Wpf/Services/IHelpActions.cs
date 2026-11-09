@@ -33,6 +33,12 @@ public interface IHelpActions
     /// <returns>True for yes.</returns>
     bool Confirm(string title, string message);
 
+    /// <summary>Asks for a file to open.</summary>
+    /// <param name="title">Dialog title.</param>
+    /// <param name="filter">File type filter.</param>
+    /// <returns>The chosen path, or null if cancelled.</returns>
+    string? PickFileToOpen(string title, string filter);
+
     /// <summary>Asks where to save a file.</summary>
     /// <param name="title">Dialog title.</param>
     /// <param name="filter">File type filter.</param>
@@ -67,6 +73,13 @@ public sealed class WpfHelpActions : IHelpActions
     /// <inheritdoc />
     public bool Confirm(string title, string message) =>
         MessageBox.Show(Owner(), message, title, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+
+    /// <inheritdoc />
+    public string? PickFileToOpen(string title, string filter)
+    {
+        var dialog = new OpenFileDialog { Title = title, Filter = filter };
+        return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
 
     /// <inheritdoc />
     public string? PickFileToSave(string title, string filter, string suggestedName)

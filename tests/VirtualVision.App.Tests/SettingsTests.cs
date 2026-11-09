@@ -29,6 +29,8 @@ public sealed class SettingsTests
 
         public bool Confirm(string title, string message) => false;
 
+        public string? PickFileToOpen(string title, string filter) => null;
+
         public string? PickFileToSave(string title, string filter, string suggestedName) => null;
 
         public void ShowAbout(HelpViewModel help)

@@ -31,8 +31,8 @@ public static class Program
           vv version
           vv diag [출력.zip] [--project 프로젝트.vvproj]
           vv license id
-          vv license keygen <개인키.pem> <공개키.pem>
-          vv license sign <개인키.pem> <출력.vvlic> <사용자> <에디션> [--machine ID] [--expires yyyy-MM-dd] [--feature 이름]...
+          vv license status
+          vv license install <라이선스.vvlic>
         """;
 
     /// <summary>Runs the command line.</summary>
@@ -491,7 +491,7 @@ public static class Program
         return null;
     }
 
-    /// <summary>Vendor tooling. The private key must stay outside the repository and off customer machines.</summary>
+    /// <summary>The customer's license commands. Issuing licenses is in the separate vendor tool, vvlic.</summary>
     private static int LicenseCommand(Options options)
     {
         switch (options.Positional[0])
@@ -499,30 +499,33 @@ public static class Program
             case "id":
                 Console.WriteLine(MachineIdentity.Current());
                 return 0;
-            case "keygen" when options.Positional.Count == 3:
-                if (File.Exists(options.Positional[1]))
+            case "status":
+                var paths = VirtualVision.Infrastructure.Hosting.AppPaths.Default();
+                var license = new SignedLicenseService(paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow).Current;
+                Console.WriteLine($"상태    : {license.DisplayText}");
+                Console.WriteLine($"내용    : {license.Message}");
+                if (license.Payload is { } granted)
                 {
-                    return Fail("개인키 파일이 이미 있습니다. 덮어쓰면 발급된 라이선스가 모두 무효가 되므로 중단합니다.");
+                    Console.WriteLine($"기능    : {string.Join(", ", granted.Features)}");
+                    Console.WriteLine($"만료    : {(granted.ExpiresUtc is { } until ? until.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "없음")}");
                 }
 
-                var (privateKey, publicKey) = SignedLicenseService.GenerateKeyPair();
-                File.WriteAllText(options.Positional[1], privateKey);
-                File.WriteAllText(options.Positional[2], publicKey);
-                Console.WriteLine("키를 생성했습니다. 공개키를 ProductLicenseKey.PublicKeyPem에 넣고, 개인키는 저장소 밖에 안전하게 보관하세요.");
+                Console.WriteLine($"PC ID   : {MachineIdentity.Current()}");
+                Console.WriteLine($"파일    : {paths.LicenseFile}");
                 return 0;
-            case "sign" when options.Positional.Count == 5:
-                var payload = new LicensePayload
+            case "install" when options.Positional.Count == 2:
+                var result = LicenseInstaller.Install(
+                    options.Positional[1],
+                    VirtualVision.Infrastructure.Hosting.AppPaths.Default().LicenseFile,
+                    ProductLicenseKey.PublicKeyPem,
+                    MachineIdentity.Current(),
+                    DateTimeOffset.UtcNow);
+                if (!result.Installed)
                 {
-                    Licensee = options.Positional[3],
-                    Edition = options.Positional[4],
-                    Features = options.Features,
-                    MachineId = options.Machine,
-                    ExpiresUtc = options.Expires is { } expires
-                        ? DateTimeOffset.ParseExact(expires, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal)
-                        : null,
-                };
-                File.WriteAllText(options.Positional[2], SignedLicenseService.Issue(payload, File.ReadAllText(options.Positional[1])));
-                Console.WriteLine($"발급: {options.Positional[2]}");
+                    return Fail(result.Message);
+                }
+
+                Console.WriteLine(result.Message);
                 return 0;
             default:
                 return Fail(Usage);
@@ -561,15 +564,9 @@ public static class Program
 
         public double? Rate { get; private set; }
 
-        public string? Machine { get; private set; }
-
         public string? Unit { get; private set; }
 
         public string? Up { get; private set; }
-
-        public string? Expires { get; private set; }
-
-        public List<string> Features { get; } = [];
 
         public bool AllUsers { get; private set; }
 
@@ -619,15 +616,6 @@ public static class Program
                         break;
                     case "--up":
                         options.Up = Value();
-                        break;
-                    case "--machine":
-                        options.Machine = Value();
-                        break;
-                    case "--expires":
-                        options.Expires = Value();
-                        break;
-                    case "--feature":
-                        options.Features.Add(Value());
                         break;
                     case "--all-users":
                         options.AllUsers = true;

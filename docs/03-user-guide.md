@@ -172,7 +172,7 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 | `vv import` | 이전 버전 `config.json`을 프로젝트와 시나리오로 변환 |
 | `vv cad` | CAD 변환기 설치, 파일 치수 확인 |
 | `vv mx` | MX Component 프로그램을 가상 PLC로 연결, 해제, 상태 확인 |
-| `vv license` | 장비 ID 확인, 키 생성, 라이선스 발급 |
+| `vv license` | PC ID 확인(`id`), 라이선스 상태(`status`), 받은 라이선스 파일 설치(`install`). 화면에서는 도움말 > 라이선스 설치 |
 | `vv version` | 버전, 채널, 빌드 날짜, 사용 기한 |
 | `vv diag` | 진단 정보 zip 만들기 (`--project`로 프로젝트 포함) |
 

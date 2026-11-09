@@ -173,7 +173,7 @@ vv soak samples/line-a/line-a.vvproj samples/line-a/pick-and-place.scenario.json
 | `vv import` | Converts a `config.json` from the previous version into a project and scenario |
 | `vv cad` | Installs the CAD converter, checks a file's dimensions |
 | `vv mx` | Connects MX Component programs to the virtual PLC, disconnects them, shows the status |
-| `vv license` | Shows the PC ID, creates keys, issues licenses |
+| `vv license` | Shows the PC ID (`id`), the license state (`status`), installs a received license file (`install`). On the screen: Help > Install license |
 | `vv version` | Version, channel, build date, end date |
 | `vv diag` | Creates the diagnostics zip (`--project` to include a project) |
 

@@ -44,6 +44,10 @@ public sealed class HelpAndStartTests
             return Answers.Count > 0 && Answers.Dequeue();
         }
 
+        public string? NextOpen { get; set; }
+
+        public string? PickFileToOpen(string title, string filter) => NextOpen;
+
         public string? PickFileToSave(string title, string filter, string suggestedName) => NextSave;
 
         public void ShowAbout(HelpViewModel help) => AboutShown++;

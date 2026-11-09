@@ -54,6 +54,7 @@
                             <MenuItem Header="English" Command="{Binding LanguageCommand}" CommandParameter="en" />
                             <MenuItem Header="{l:T 'Windows 설정 따르기'}" Command="{Binding LanguageCommand}" CommandParameter="auto" />
                         </MenuItem>
+                        <MenuItem Header="{l:T '라이선스 설치...'}" Command="{Binding InstallLicenseCommand}" />
                         <MenuItem Header="{l:T '오픈소스 고지'}" Command="{Binding NoticesCommand}" />
                         <MenuItem Header="{l:T 'VirtualVision 정보'}" Command="{Binding AboutCommand}" />
                     </MenuItem>

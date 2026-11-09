@@ -366,5 +366,15 @@
   "로그, 오류 보고서, 설정, 자동 저장 복구본이 있습니다.": "Holds logs, error reports, settings and autosave recovery copies.",
   "설정": "Settings",
   "외부 프로그램용 gRPC 포트": "gRPC port for external programs",
-  "화면 언어": "Screen language"
+  "화면 언어": "Screen language",
+  ", {0:yyyy-MM-dd}까지": ", until {0:yyyy-MM-dd}",
+  "PC ID 복사": "Copy PC ID",
+  "PC에 고정된 라이선스를 발급받을 때 필요합니다": "Needed to get a license locked to this PC",
+  "VirtualVision 라이선스 (*.vvlic)|*.vvlic|모든 파일 (*.*)|*.*": "VirtualVision license (*.vvlic)|*.vvlic|All files (*.*)|*.*",
+  "라이선스 설치...": "Install license...",
+  "라이선스 파일 설치": "Install license file",
+  "라이선스 폴더에 쓸 권한이 없습니다: {0}\n관리자 권한으로 다시 시도하세요.": "No permission to write to the license folder: {0}\nTry again as administrator.",
+  "설치하지 않았습니다: ": "Not installed: ",
+  "설치했습니다: {0}, {1}{2}. 다시 시작하면 적용됩니다.": "Installed: {0}, {1}{2}. Applies after a restart.",
+  "이 빌드에는 라이선스 검증 키가 없어 라이선스를 설치할 수 없습니다. 정식 버전에서 설치하세요.": "This build has no license verification key, so licenses cannot be installed. Install it in the released version."
 }
