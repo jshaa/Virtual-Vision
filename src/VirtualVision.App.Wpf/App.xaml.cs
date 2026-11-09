@@ -87,11 +87,26 @@ public partial class App : System.Windows.Application
 
         var testPeriod = TestBuildPolicy.Evaluate(product, DateTimeOffset.UtcNow);
         var crashNotice = endedAbnormally ? Loc.T("지난번 VirtualVision이 정상적으로 종료되지 않았습니다. 문제가 있었다면 도움말 > 문제 보고로 알려 주세요.") : string.Empty;
-        shell.NoticeText = string.Join("  ", new[] { testPeriod.Message, crashNotice }.Where(m => m.Length > 0));
+        void ShowNotice(TestBuildStatus period) => shell.NoticeText = string.Join("  ", new[] { period.Message, crashNotice }.Where(m => m.Length > 0));
+        ShowNotice(testPeriod);
         if (!testPeriod.CanRun)
         {
-            shell.RunBlockedReason = testPeriod.Message;
             _log.Warning("Test period ended on {LastDay}. Simulations are disabled.", testPeriod.LastDay);
+        }
+
+        // Checked again whenever a run starts and every half hour, so an application left open across the last day
+        // stops starting simulations and its notice counts down.
+        shell.RunCheck = () =>
+        {
+            var period = TestBuildPolicy.Evaluate(product, DateTimeOffset.UtcNow);
+            ShowNotice(period);
+            return period.CanRun ? null : period.Message;
+        };
+        if (testPeriod.State != TestBuildState.Unlimited)
+        {
+            var refresh = new DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
+            refresh.Tick += (_, _) => ShowNotice(TestBuildPolicy.Evaluate(product, DateTimeOffset.UtcNow));
+            refresh.Start();
         }
 
         var files = ProductFiles.ForThisApplication();

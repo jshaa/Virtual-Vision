@@ -163,6 +163,38 @@ public static class Program
         return status.CanRun ? null : 2;
     }
 
+    /// <summary>
+    /// Stops a long <c>vv serve</c> once a test build's last day has passed, the same way Ctrl+C does. Checked every
+    /// minute; does nothing for builds without an end date.
+    /// </summary>
+    private static async Task StopWhenTestPeriodEndsAsync(CancellationTokenSource stop)
+    {
+        var product = VirtualVision.Infrastructure.Hosting.ProductInfo.Current;
+        if (!product.IsTestBuild || product.TestExpires is null)
+        {
+            return;
+        }
+
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromMinutes(1), stop.Token).ConfigureAwait(false);
+                var status = TestBuildPolicy.Evaluate(product, DateTimeOffset.UtcNow);
+                if (!status.CanRun)
+                {
+                    Console.Error.WriteLine(Loc.T("오류: ") + status.Message);
+                    await stop.CancelAsync().ConfigureAwait(false);
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopped for another reason.
+        }
+    }
+
     private static int Diagnostics(Options options)
     {
         var paths = VirtualVision.Infrastructure.Hosting.AppPaths.Default();
@@ -298,6 +330,7 @@ public static class Program
                 e.Cancel = true;
                 cancel.Cancel();
             };
+            _ = StopWhenTestPeriodEndsAsync(cancel);
 
             if (scenario is null)
             {

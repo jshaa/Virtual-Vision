@@ -99,6 +99,34 @@ public sealed class ShellViewModelTests
         Assert.True(shell.CanEditLayout);
     }
 
+    // The period is checked when a run starts, not only when the application started: one left open overnight past
+    // the last day must stop starting simulations.
+    [Fact]
+    public async Task RunCheck_IsAskedAtEachStart()
+    {
+        var (shell, dialogs) = Create();
+        string? reason = null;
+        var asked = 0;
+        shell.RunCheck = () =>
+        {
+            asked++;
+            return reason;
+        };
+        shell.AddDeviceCommand.Execute(Item(shell, "camera.virtual"));
+
+        await shell.StartCommand.ExecuteAsync(null);
+        Assert.True(shell.IsRunning);
+        await shell.StopCommand.ExecuteAsync(null);
+
+        reason = "테스트 버전의 사용 기간이 끝났습니다.";
+        await shell.StartCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, asked);
+        Assert.False(shell.IsRunning);
+        Assert.Contains(dialogs.Errors, e => e.Contains("사용 기간이 끝났습니다", StringComparison.Ordinal));
+        await shell.DisposeAsync();
+    }
+
     [Fact]
     public void Notice_IsShownOnlyWhenThereIsText()
     {

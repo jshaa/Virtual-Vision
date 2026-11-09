@@ -410,6 +410,12 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     /// </summary>
     public string? RunBlockedReason { get; set; }
 
+    /// <summary>
+    /// Asked each time a run is about to start, and returns why it may not, or null. Checked at that moment rather than at
+    /// startup, so an application left open past a test build's last day stops running new simulations.
+    /// </summary>
+    public Func<string?>? RunCheck { get; set; }
+
     /// <summary>The window title.</summary>
     public string WindowTitle
     {
@@ -1064,7 +1070,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     private async Task<bool> StartRunAsync()
     {
-        if (RunBlockedReason is { } blocked)
+        if ((RunBlockedReason ?? RunCheck?.Invoke()) is { } blocked)
         {
             _dialogs.ShowError(Loc.T("시뮬레이션을 실행할 수 없습니다"), blocked);
             return false;
