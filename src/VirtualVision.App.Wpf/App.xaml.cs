@@ -197,7 +197,7 @@ public partial class App : System.Windows.Application
     private bool AcceptTerms(AppSettings settings)
     {
         var product = ProductInfo.Current;
-        var path = ProductFiles.ForThisApplication().TestTerms(Loc.Language);
+        var path = ProductFiles.ForThisApplication().Terms(product.Channel, Loc.Language);
         string? terms = null;
         try
         {

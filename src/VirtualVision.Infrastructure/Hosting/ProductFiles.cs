@@ -39,14 +39,25 @@ public sealed class ProductFiles
     /// <returns>The file, or null when missing.</returns>
     public string? ThirdPartyNotices() => FirstExisting(Rooted("THIRD-PARTY-NOTICES.txt"));
 
-    /// <summary>The terms of use for test builds in a language, falling back to the other language.</summary>
+    /// <summary>
+    /// The terms of use for a build's channel in a language, falling back to the other language: test builds use
+    /// legal/test-terms.*.txt, release builds legal/terms.*.txt. A build never shows another channel's terms.
+    /// </summary>
+    /// <param name="channel">The build's channel, see <see cref="ProductInfo.Channel"/>.</param>
     /// <param name="language">ko or en.</param>
-    /// <returns>The file, or null when missing.</returns>
-    public string? TestTerms(string language)
+    /// <returns>The file, or null when that channel has none.</returns>
+    public string? Terms(string channel, string language)
     {
+        var name = TermsName(channel);
         var other = language == "en" ? "ko" : "en";
-        return FirstExisting(Rooted(Path.Combine("legal", $"test-terms.{language}.txt")).Concat(Rooted(Path.Combine("legal", $"test-terms.{other}.txt"))));
+        return FirstExisting(Rooted(Path.Combine("legal", $"{name}.{language}.txt")).Concat(Rooted(Path.Combine("legal", $"{name}.{other}.txt"))));
     }
+
+    /// <summary>The file name stem of a channel's terms of use.</summary>
+    /// <param name="channel">The build's channel.</param>
+    /// <returns>test-terms for test builds, terms for every other channel.</returns>
+    public static string TermsName(string channel) =>
+        string.Equals(channel, ProductInfo.TestChannel, StringComparison.OrdinalIgnoreCase) ? "test-terms" : "terms";
 
     /// <summary>The sample projects shipped with the product.</summary>
     /// <returns>Project files, sorted by path.</returns>

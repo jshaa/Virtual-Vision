@@ -20,7 +20,7 @@ param(
     [switch]$SkipCad,
     # Build without the MX Component replacement, for example until the Mitsubishi terms review is done.
     [switch]$SkipMx,
-    # Package even though legal/test-terms.*.txt are still marked as drafts. Never hand such a package to anyone.
+    # Package even though the terms (legal/test-terms or, for release, legal/terms) are drafts. Never hand such a package to anyone.
     [switch]$AllowDraftTerms,
     # Also build an MSI installer (installer/VirtualVision.Installer.wixproj): Program Files, Start menu, .vvproj files,
     # %ProgramData%\VirtualVision writable by administrators only, and MX registrations removed on uninstall.
@@ -69,8 +69,10 @@ function Remove-Tree([string]$path) {
 Step 'Checking inputs'
 if ((git status --porcelain) -ne $null) { Write-Warning 'The working tree has uncommitted changes. The package will not match its commit.' }
 if ($BuildNumber -lt 0) { $BuildNumber = [int](git rev-list --count HEAD) }
-foreach ($terms in 'legal\test-terms.ko.txt', 'legal\test-terms.en.txt') {
-    if (-not (Test-Path $terms)) { throw "$terms is missing." }
+# Each channel ships its own terms: test builds legal/test-terms, release builds legal/terms (the sales terms).
+$termsName = if ($Channel -eq 'test') { 'test-terms' } else { 'terms' }
+foreach ($terms in "legal\$termsName.ko.txt", "legal\$termsName.en.txt") {
+    if (-not (Test-Path $terms)) { throw "$terms is missing. A $Channel build needs its own terms of use." }
     $first = Get-Content $terms -TotalCount 1 -Encoding UTF8
     if ($first -match '초안|DRAFT') {
         if ($AllowDraftTerms) { Write-Warning "$terms is still a draft. Do not hand this package to anyone." }
@@ -180,7 +182,7 @@ foreach ($language in $documents.Keys) {
     }
 }
 New-Item -ItemType Directory -Force (Join-Path $package 'legal') | Out-Null
-Copy-Item (Join-Path $root 'legal\test-terms.*.txt') (Join-Path $package 'legal') -Force
+Copy-Item (Join-Path $root "legal\$termsName.*.txt") (Join-Path $package 'legal') -Force
 
 Step 'Open source notices'
 $notices = @{ Output = (Join-Path $package 'THIRD-PARTY-NOTICES.txt'); LicenseDir = (Join-Path $package 'licenses') }

@@ -7,6 +7,7 @@
 | 항목 | 상태 | 관련 |
 |---|---|---|
 | `legal/test-terms.ko.txt`, `legal/test-terms.en.txt`를 법무 검토를 거친 약관으로 교체하고 첫 줄의 초안 표시 삭제 | | C35 |
+| 정식 판매(`-Channel release`) 전: 판매용 약관 `legal/terms.ko.txt`, `legal/terms.en.txt` 작성. 정식 빌드는 테스트 약관을 쓰지 않으며, 이 파일이 없으면 패키지를 만들지 않습니다 | | C35 |
 | 오픈소스 고지(`THIRD-PARTY-NOTICES.txt`)와 `licenses/` 법무 확인. 특히 OpenCascade(LGPL-2.1, 예외 조항)를 포함하는 CAD 변환기 | | C34 |
 | Mitsubishi 이용 약관 검토. 결과가 나오기 전이면 `-SkipMx`로 MX 대체 DLL을 빼고 배포 | | C36 |
 | 문제 보고 접수 창구(메일 주소 또는 양식 주소) | | C09 |

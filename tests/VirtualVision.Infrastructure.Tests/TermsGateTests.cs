@@ -44,12 +44,28 @@ public sealed class TermsGateTests
     {
         var files = new ProductFiles(AppContext.BaseDirectory);
 
-        var korean = files.TestTerms("ko");
-        var english = files.TestTerms("en");
+        var korean = files.Terms(ProductInfo.TestChannel, "ko");
+        var english = files.Terms(ProductInfo.TestChannel, "en");
 
         Assert.NotNull(korean);
         Assert.EndsWith("test-terms.ko.txt", korean, StringComparison.Ordinal);
         Assert.EndsWith("test-terms.en.txt", english, StringComparison.Ordinal);
+    }
+
+    // A release build must never show the test version's terms: until sales terms exist it has none to show.
+    [Fact]
+    public void ReleaseBuilds_UseTheirOwnTerms_NotTheTestOnes()
+    {
+        var install = Directory.CreateTempSubdirectory("vv-terms").FullName;
+        Directory.CreateDirectory(Path.Combine(install, "legal"));
+        File.WriteAllText(Path.Combine(install, "legal", "test-terms.ko.txt"), "test");
+        var files = new ProductFiles(install);
+
+        Assert.Null(files.Terms("release", "ko"));
+
+        File.WriteAllText(Path.Combine(install, "legal", "terms.en.txt"), "sale");
+        Assert.EndsWith("terms.en.txt", files.Terms("release", "ko"), StringComparison.Ordinal);
+        Assert.EndsWith("test-terms.ko.txt", files.Terms(ProductInfo.TestChannel, "ko"), StringComparison.Ordinal);
     }
 
     [Fact]
