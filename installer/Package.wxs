@@ -1,0 +1,80 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!--
+    Per-machine install of a package folder made by build/publish.ps1:
+    - every file of the package under Program Files\VirtualVision
+    - a Start menu shortcut and the .vvproj file association
+    - %ProgramData%\VirtualVision (license, machine-wide plugins, their approval list) writable by administrators only,
+      so other users cannot add code that the application would load
+    - on uninstall, the MX Component replacement is unregistered, so MX Component programs reach the real product again
+    A newer version replaces an older one in place (major upgrade). The MSI version is 0.<minor>.<build number>, because
+    Windows Installer compares only the first three parts.
+  -->
+  <Package Name="VirtualVision" Manufacturer="VirtualVision" Version="$(ProductVersion)"
+           UpgradeCode="cf7b1cbc-49fd-4e08-a9e0-51426448c9a5" Scope="perMachine" Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of VirtualVision is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" MaximumUncompressedMediaSize="200" />
+
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="VirtualVision" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="MachineDataFolder" Name="VirtualVision">
+        <Directory Id="MachinePluginsFolder" Name="plugins" />
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="PackageFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(PackageDir)\**">
+        <Exclude Files="$(PackageDir)\VirtualVision.exe" />
+      </Files>
+    </ComponentGroup>
+
+    <ComponentGroup Id="Application" Directory="INSTALLFOLDER">
+      <Component Id="MainExecutable" Guid="85e2d82c-0bad-470e-adda-240f125f90b5">
+        <File Id="VirtualVisionExe" Source="$(PackageDir)\VirtualVision.exe" KeyPath="yes">
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="VirtualVision" WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
+        </File>
+        <ProgId Id="VirtualVision.Project" Description="VirtualVision project">
+          <Extension Id="vvproj" ContentType="application/x-virtualvision-project">
+            <Verb Id="open" Command="Open" TargetFile="VirtualVisionExe" Argument="&quot;%1&quot;" />
+          </Extension>
+        </ProgId>
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="MachineData">
+      <!-- SYSTEM and Administrators: full control. Users: read and run only. -->
+      <Component Id="MachineDataAcl" Directory="MachineDataFolder" Guid="2502ea5c-9009-4116-ae1f-1afd3dcc02f8" Permanent="yes">
+        <CreateFolder>
+          <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)" />
+        </CreateFolder>
+      </Component>
+      <Component Id="MachinePlugins" Directory="MachinePluginsFolder" Guid="a68712b4-fc83-4dc6-992d-a99203de5ab3" Permanent="yes">
+        <CreateFolder />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="VirtualVision" Level="1">
+      <ComponentGroupRef Id="PackageFiles" />
+      <ComponentGroupRef Id="Application" />
+      <ComponentGroupRef Id="MachineData" />
+    </Feature>
+
+    <!--
+      Undo `vv mx install` before the files go: the current user's registration (as that user) and the all-users one
+      (elevated). Failures are ignored; uninstalling must never get stuck on this.
+    -->
+    <CustomAction Id="MxUninstallUser" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]vv.exe&quot; mx uninstall"
+                  Execute="immediate" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="MxUninstallAllUsers" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]vv.exe&quot; mx uninstall --all-users"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="MxUninstallUser" Before="InstallInitialize" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="MxUninstallAllUsers" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

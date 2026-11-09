@@ -30,6 +30,7 @@ powershell -ExecutionPolicy Bypass -File build/publish.ps1 -CadPython "%AppData%
 | `-TestDays 90` / `-TestExpires 2027-02-28` | 사용 기한 |
 | `-BuildNumber N` | 빌드 번호. 기본은 커밋 수 |
 | `-UpdateUrl https://...` | 새 버전 확인 주소. JSON `{ "latest": "0.1.0-test.42", "download": "https://...", "notes": "..." }`을 이 주소에 올립니다 |
+| `-Installer` | MSI 설치 프로그램도 만듭니다 (Program Files, 시작 메뉴, `.vvproj` 연결, `%ProgramData%\VirtualVision`을 관리자만 쓸 수 있게, 제거 시 MX 등록 해제). WiX SDK를 nuget.org에서 받습니다 |
 | `-SkipMx` | MX 대체 DLL 제외 |
 | `-SkipCad` | CAD 변환기 제외. 테스트 사용자가 STEP을 열려면 Python과 `vv cad setup`이 필요해짐 |
 | `-AllowDraftTerms` | 약관이 초안이어도 진행. **내부 확인용 패키지에만** 사용 |
@@ -59,6 +60,7 @@ powershell -ExecutionPolicy Bypass -File build/publish.ps1 -CadPython "%AppData%
 | 도움말 > VirtualVision 정보에 버전, 사용 기한, 문제 보고 주소가 맞게 표시 | |
 | 도움말 > 문제 보고 → 진단 정보 zip이 만들어지고 탐색기에서 선택됨 | |
 | `vv mx install` → MX Component 샘플 연결 → `vv mx uninstall` 후 레지스트리가 원래대로 (MX 포함 시) | |
+| MSI로 설치 → 시작 메뉴로 실행 → `.vvproj` 더블클릭으로 열림 → 일반 사용자 계정으로 `%ProgramData%\VirtualVision`에 쓸 수 없음 → 제거 후 Program Files 폴더와 MX 등록이 남지 않음 (`-Installer`로 만든 경우) | |
 | PC 날짜를 사용 기한 다음 날로 바꾸면 경고 후 시뮬레이션이 실행되지 않음 (확인 후 날짜 원복) | |
 
 ## 5. 전달

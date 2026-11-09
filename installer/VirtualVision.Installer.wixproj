@@ -1,0 +1,22 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <!--
+    Builds VirtualVision.msi from a package folder made by build/publish.ps1 (pass -Installer there; it sets PackageDir
+    and ProductVersion). Not part of VirtualVision.sln, because it needs that folder.
+  -->
+  <PropertyGroup>
+    <OutputName>VirtualVision</OutputName>
+    <OutputType>Package</OutputType>
+    <Platform>x64</Platform>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <!-- Repository-wide C# settings do not apply to an installer. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- ICE60: versioned files without a language column, harmless for a product that is not localized by MSI. -->
+    <SuppressIces>ICE60</SuppressIces>
+    <DefineConstants>PackageDir=$(PackageDir);ProductVersion=$(ProductVersion)</DefineConstants>
+  </PropertyGroup>
+  <Target Name="CheckInputs" BeforeTargets="Build">
+    <Error Condition="'$(PackageDir)' == '' or !Exists('$(PackageDir)\VirtualVision.exe')" Text="Set PackageDir to a package folder made by build/publish.ps1." />
+    <Error Condition="'$(ProductVersion)' == ''" Text="Set ProductVersion, such as 0.1.38." />
+  </Target>
+</Project>

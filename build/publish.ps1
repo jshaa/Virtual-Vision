@@ -22,6 +22,9 @@ param(
     [switch]$SkipMx,
     # Package even though legal/test-terms.*.txt are still marked as drafts. Never hand such a package to anyone.
     [switch]$AllowDraftTerms,
+    # Also build an MSI installer (installer/VirtualVision.Installer.wixproj): Program Files, Start menu, .vvproj files,
+    # %ProgramData%\VirtualVision writable by administrators only, and MX registrations removed on uninstall.
+    [switch]$Installer,
     # Where the package and zip go. Defaults to artifacts\publish.
     [string]$Output = ''
 )
@@ -210,6 +213,21 @@ if (Test-Path $zip) { Remove-Item $zip }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory($package, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $true)
 $size = [math]::Round((Get-Item $zip).Length / 1MB)
+
+if ($Installer) {
+    Step 'Building the installer'
+    # Windows Installer compares only three version parts, so the build number takes the third: 0.1.0-test.38 -> 0.1.38.
+    $numbers = ($version -split '-')[0].Split('.')
+    $msiVersion = "$($numbers[0]).$($numbers[1]).$BuildNumber"
+    $msiOut = Join-Path $Output 'msi'
+    Run 'dotnet' @('build', (Join-Path $root 'installer\VirtualVision.Installer.wixproj'), '-c', 'Release', '-nologo', '-v', 'q',
+        "-p:PackageDir=$package", "-p:ProductVersion=$msiVersion", '-o', $msiOut)
+    $msi = "$package.msi"
+    Move-Item (Join-Path $msiOut 'VirtualVision.msi') $msi -Force
+    Remove-Tree $msiOut
+}
+
 Write-Host ''
 Write-Host "Package: $zip ($size MB)" -ForegroundColor Green
+if ($Installer) { Write-Host "Installer: $msi ($([math]::Round((Get-Item $msi).Length / 1MB)) MB, version $msiVersion)" -ForegroundColor Green }
 Write-Host $product
