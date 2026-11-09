@@ -2,11 +2,25 @@
 
 ## 1. 설치와 빌드
 
+### 테스트 버전 패키지
+
+받은 `VirtualVision-<버전>.zip`의 압축을 원하는 폴더에 풀고 `VirtualVision.exe`를 실행합니다. .NET이나 Python을 따로 설치할 필요가 없습니다. 필요 환경은 64비트 Windows 10 이상입니다.
+
+1. 처음 실행하면 테스트 버전 이용 약관이 나옵니다. 읽고 동의해야 시작됩니다.
+2. 시작 화면에서 샘플 프로젝트(`line-a`)를 열어 둘러보거나 **새로 만들기**로 빈 화면에서 시작합니다.
+3. 화면 언어는 Windows 표시 언어를 따릅니다(한국어 Windows는 한국어, 그 밖에는 영어). **도움말 > 언어**에서 바꾸고 다시 시작하면 적용됩니다.
+
+테스트 버전에는 사용 기한이 있습니다. 기한 2주 전부터 화면 위쪽에 남은 날짜가 표시되고, 기한이 지나면 프로젝트를 열고 저장할 수는 있지만 시뮬레이션은 실행되지 않습니다. 기한은 **도움말 > VirtualVision 정보**에서 확인합니다.
+
+### 소스에서 빌드
+
 필요 환경: Windows, .NET 10 SDK (또는 VS2026). 빌드하면 플러그인이 `artifacts/plugins/`에 만들어지고 실행 파일 옆 `plugins/`로 복사됩니다.
 
 ```bash
 dotnet build VirtualVision.sln
 ```
+
+테스트 버전 패키지는 `build/publish.ps1`로 만듭니다. 절차는 [배포 점검표](release-checklist.md)를 참고하세요.
 
 ## 2. 화면 사용법
 
@@ -67,7 +81,7 @@ dotnet build VirtualVision.sln
 
 배치 후 크기를 바꾸려면 속성 패널의 **단위·방향**을 누릅니다. 2D 캔버스, 겹침 검사, 3D 뷰가 모두 이 크기를 사용합니다. CAD 파일이 사라져도 프로젝트에 저장된 크기로 배치는 유지되고, 3D에는 같은 크기의 상자가 표시됩니다. 프로젝트와 CAD 파일이 같은 드라이브에 있으면 상대 경로로 저장되어 폴더째 옮겨도 연결이 유지됩니다.
 
-**CAD 변환기 설치 (STEP, IGES용, 최초 1회, Python 3.10 이상 필요):** 설치하지 않으면 STL과 OBJ만 열리고, STEP을 열 때 이 명령을 안내하는 오류가 나옵니다.
+**CAD 변환기:** 테스트 버전 패키지에는 STEP과 IGES용 변환기가 들어 있어 설치가 필요 없습니다. 소스에서 빌드한 경우에만 아래 명령으로 한 번 설치합니다(Python 3.10 이상 필요). 설치하지 않으면 STL과 OBJ만 열리고, STEP을 열 때 이 명령을 안내하는 오류가 나옵니다.
 
 ```bash
 vv cad setup
@@ -110,6 +124,23 @@ vv cad inspect "D:/[virtual]/etc/작업테이블.STL" --up plusY
 
 시나리오 탭에서 파일을 열고 ▶ 시나리오 실행을 누릅니다. 택타임 탭에서 평균, P95, 목표 달성률, 단계별 비중, 병목, 실패 사이클을 볼 수 있습니다.
 
+### 도움말과 문제 보고
+
+오른쪽 위 **도움말** 메뉴에서 다음을 할 수 있습니다.
+
+| 메뉴 | 내용 |
+|---|---|
+| 사용 안내서 (F1) | 이 문서를 엽니다 |
+| 릴리스 노트 | 이번 버전에서 되는 것과 알려진 제한 |
+| 문제 보고... | 보낼 곳과 보낼 내용을 안내하고, 진단 정보 파일을 만듭니다 |
+| 진단 정보 내보내기... | 버전, Windows 정보, 설정, 최근 로그와 오류 보고서를 zip 하나로 만듭니다. 원하면 현재 프로젝트도 넣습니다. 파일은 자동으로 전송되지 않습니다 |
+| 데이터 폴더 열기 | 로그, 오류 보고서, 설정이 있는 폴더 |
+| 언어 | 한국어, English, Windows 설정 따르기. 다시 시작하면 적용 |
+| 오픈소스 고지 | 포함된 오픈소스 구성 요소와 라이선스 |
+| VirtualVision 정보 | 버전, 빌드 날짜, 사용 기한, 라이선스, PC ID. **정보 복사**로 문제 보고에 붙여 넣을 수 있습니다 |
+
+문제가 생기면 **문제 보고...**를 눌러 진단 정보 파일을 만들고, 무엇을 하다가 어떤 일이 생겼는지 적어 함께 보내 주세요.
+
 ### 시간 모드
 
 | 모드 | 동작 | 언제 쓰나 | 결정론 |
@@ -140,8 +171,10 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 | `vv cad` | CAD 변환기 설치, 파일 치수 확인 |
 | `vv mx` | MX Component 프로그램을 가상 PLC로 연결, 해제, 상태 확인 |
 | `vv license` | 장비 ID 확인, 키 생성, 라이선스 발급 |
+| `vv version` | 버전, 채널, 빌드 날짜, 사용 기한 |
+| `vv diag` | 진단 정보 zip 만들기 (`--project`로 프로젝트 포함) |
 
-종료 코드: 0 성공, 1 실행/판정 실패, 2 입력 오류. CI에서 그대로 쓸 수 있습니다.
+종료 코드: 0 성공, 1 실행/판정 실패, 2 입력 오류 또는 테스트 버전 사용 기한 만료. CI에서 그대로 쓸 수 있습니다.
 
 `soak` 합격 기준 옵션: `--max-failure-rate`, `--max-heap-growth-mb`, `--max-handle-growth`. 기본값은 실패율 0, 힙 50MB, 핸들 200개입니다.
 
@@ -299,8 +332,9 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe import path/to/config.json import
 | 프로젝트, 시나리오 | 사용자가 지정 (`.vvproj`, `.json`) |
 | 로그 | `%AppData%\VirtualVision\logs` (14일 보관) |
 | 크래시 리포트 | `%AppData%\VirtualVision\crash` |
-| CAD 변환기, 변환 캐시 | `%AppData%\VirtualVision\cad-python`, `cad-cache` |
-| 설정 | `%AppData%\VirtualVision\settings.json` (`bridgePort` 등) |
+| CAD 변환기 | 패키지: 설치 폴더의 `tools\cad\runtime`. 소스 빌드: `%AppData%\VirtualVision\cad-python` |
+| CAD 변환 캐시 | `%AppData%\VirtualVision\cad-cache` |
+| 설정 | `%AppData%\VirtualVision\settings.json` (`bridgePort`, `language` 등) |
 | 라이선스 | `%ProgramData%\VirtualVision\license.vvlic` |
 | 추가 플러그인 | `%ProgramData%\VirtualVision\plugins` |
 

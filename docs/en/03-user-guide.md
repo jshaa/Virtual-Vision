@@ -1,0 +1,352 @@
+# User Guide
+
+## 1. Installing and building
+
+### Test version package
+
+Unzip `VirtualVision-<version>.zip` into any folder and run `VirtualVision.exe`. Nothing else needs to be installed: .NET and the CAD converter are included. It needs 64-bit Windows 10 or later.
+
+1. The first start shows the test version terms of use. Accept them to continue.
+2. On the start page, open the sample project (`line-a`) to look around, or select **New** to start with an empty layout.
+3. The screen language follows the Windows display language (Korean on Korean Windows, English otherwise). Change it under **Help > Language**; it applies after a restart.
+
+A test version can be used until a set date. From two weeks before that date a notice at the top shows the days left. After the date you can still open and save projects, but simulations no longer run. The date is shown in **Help > About VirtualVision**.
+
+### Building from source
+
+Needs Windows and the .NET 10 SDK (or VS2026). Building puts the plugins in `artifacts/plugins/` and copies them to `plugins/` next to the executable.
+
+```bash
+dotnet build VirtualVision.sln
+```
+
+The test version package is made with `build/publish.ps1`. See the release checklist (`docs/release-checklist.md`, Korean) for the steps.
+
+## 2. Using the screen
+
+```text
+┌ File · Undo · [Design|Manual|Auto] · ▶ Start ■ Stop · Clock/Speed · SimTime ── Help ┐
+│ Palette        │ [2D layout] [3D view] [Scenario]           │ Properties         │
+│ Placed devices │                                            │ Position, status,  │
+│                │                                            │ manual operation   │
+├────────────────┴────────────────────────────────────────────┴────────────────────┤
+│ [Tact time] [Log] [Communication trace] [Alarms] [External programs]              │
+└────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Design mode
+
+The layout can be changed in both the 2D layout and the 3D view. Both show the same data, so moving a device in one moves it in the other; every change can be undone and is saved in the project. Editing is possible only in Design mode and is locked while running.
+
+| Action | 2D layout | 3D view |
+|---|---|---|
+| Add a device | Drag from the palette, or click | (as in 2D) |
+| Select | Click, Ctrl+click (add), drag on empty space (box), the list on the left | Left click, Ctrl+click (add), click empty space (clear) |
+| Move | Drag (50 mm grid, Alt turns it off), arrow keys | Left-drag a selected device (moves along the floor, 50 mm grid, Alt turns it off), arrow keys |
+| Arrow key step | 50 mm, Shift 10 mm, Ctrl 1 mm. Up is +Y | Same steps as 2D. Directions follow the **screen**: up moves away from you, right moves to the screen's right. The device moves along whichever of X or Y is closest to that direction, and the top left shows the axis and distance |
+| Rotate | Drag the ● handle in front (+X) of the selected device (15° steps, Alt for 1°), R (15°), Shift+R (-15°) | R (15°), Shift+R (-15°) |
+| Enter values | X, Y, Z (height of its base) and rotation in the properties panel | (as in 2D) |
+| View | Wheel to zoom, right or middle drag to pan, F to fit all | Wheel to zoom, right drag to orbit, middle or Shift+right drag to pan, F to fit all, Space to show the selection |
+| Viewpoints | | **Fit all, Show selection, Top, Front, Side, Isometric** buttons |
+| Delete | Delete | Delete |
+| Undo | Ctrl+Z / Ctrl+Y | Ctrl+Z / Ctrl+Y |
+
+A mouse drag follows the floor point under the cursor exactly, so when viewed from far away a small movement moves the device a long way. For precise placement use the arrow keys (Shift 10 mm, Ctrl 1 mm) or type values in the properties panel. To use arrow keys in 3D, first click a device so the 3D view has keyboard focus. With nothing selected, arrow keys turn the view.
+
+The top left of the 3D view shows the selected device's name, real size, position and rotation, and the distance moved while dragging. **Show names** turns the name labels on and off. The bottom shows the floor grid's real spacing (thin lines 0.5 m, thick lines 1 m) and the floor size.
+
+In the following cases the device gets a red dashed outline and a warning appears below the canvas. These are warnings only; they do not stop a run.
+
+- **Overlap**: warned only when both the floor area and the height overlap. A robot on a table (Z = table height) or a camera mounted above is not an overlap.
+- **Below the floor**: warned when Z is below 0.
+
+The 2D layout draws lower devices first, so a robot on a table shows on top of the table, and overlapping names move down out of the way.
+
+### Placing equipment from CAD
+
+**Import CAD...** at the top left places a device at its real size. To change the shape of a device already placed, use **Change CAD** in the properties panel.
+
+| Format | Unit | Notes |
+|---|---|---|
+| STEP (`.step`, `.stp`), IGES | The unit declared in the file is converted to mm automatically | Needs the CAD converter (see below). Keeps the positions of parts in an assembly |
+| STL, OBJ | **The file carries no unit.** Set it yourself | |
+| SolidWorks (`.SLDPRT`, `.SLDASM`) | **Cannot be read directly** | Export STEP from SolidWorks, then import that |
+
+The import window asks for:
+
+1. **Unit**: the drawing's unit (mm, cm, inch, ft, m). A 1 m machine is placed at the same size whatever unit its drawing uses.
+2. **Up direction**: which axis of the file points up. SolidWorks uses +Y by default, so leaving the default lays the device on its side. Check in the preview on the right that it stands upright.
+3. **Calibrate from a measurement**: if you do not know the unit, enter one dimension you know. For example, entering a height of 1900 mm scales the whole model to match.
+
+The real size is shown in mm, cm and m at once, along with the real length of one grid cell. A warning appears when the size looks wrong (longest side under 5 mm or over 50 m). **The size is never adjusted automatically.** A model that is far too large or small has the wrong unit.
+
+To change the size after placing, select **Unit & orientation** in the properties panel. The 2D canvas, the overlap check and the 3D view all use this size. If the CAD file goes missing, the layout keeps the size saved in the project and the 3D view shows a box of the same size. When the project and the CAD file are on the same drive, the path is saved relative to the project, so moving the whole folder keeps the link.
+
+**CAD converter:** the test version package includes the converter for STEP and IGES, so nothing needs to be installed. Only when building from source, install it once with the command below (needs Python 3.10 or later). Without it only STL and OBJ open, and opening a STEP file shows an error with this command.
+
+```bash
+vv cad setup
+```
+
+You can also check a file's dimensions without the screen.
+
+```bash
+vv cad inspect "D:/models/work-table.STL" --up plusY
+```
+
+### Manual mode
+
+▶ Start runs the simulation and opens the communication ports and gRPC. Select a device to see its current state, manual commands and fault injection in the properties panel.
+
+If a port is already in use, the application keeps running and shows it in the Alarms tab.
+
+### Device status
+
+While running, every device shows one of three states. Each state has a symbol and text as well as a color, so color is never the only cue.
+
+| Status | Symbol | Color | Meaning |
+|---|---|---|---|
+| Working normally | ✔ | Green | Started and healthy |
+| Working abnormally | ✖ | Red | Alarm (for example a servo alarm or communication error) or model error. The kind is shown in brackets |
+| Not working | ■ | Gray | Not started, or stopped |
+
+| Where | What is shown |
+|---|---|
+| Placed devices list | Counts per status at the top, the symbol before each name and the status text below it |
+| 2D layout | Device fill color (light green, red, gray), a symbol badge on the corner, status text under the name, legend and counts at the top left |
+| 3D view | The whole device in the status color, symbol and status on the name label, legend and counts at the top left |
+| Top of the properties panel | The status and, when abnormal, the **reason** (time and what the device reported). Pinned so it stays in view while scrolling |
+
+Status updates with every screen refresh. The reason shows the last alarm the device reported and clears when it returns to normal. When the device reported no reason, it points you to the Log tab. While not running, the list shows only ■ and the 2D and 3D views return to colors by device type.
+
+If a 3D model file cannot be read, a box of the same size is drawn instead and the reason appears in red under 3D model in the properties panel.
+
+### Auto mode
+
+Open a file in the Scenario tab and select ▶ Run scenario. The Tact time tab shows the mean, P95, target achieved, share per step, bottleneck and failed cycles.
+
+### Help and problem reports
+
+The **Help** menu at the top right offers:
+
+| Menu | What it does |
+|---|---|
+| User guide (F1) | Opens this document |
+| Release notes | What this version does and its known limits |
+| Report a problem... | Says where to send a report and what to include, then creates the diagnostics file |
+| Export diagnostics... | Packs the version, Windows details, settings, recent logs and error reports into one zip, with the current project if you choose. Nothing is sent automatically |
+| Open data folder | The folder with logs, error reports and settings |
+| Language | 한국어, English, or follow Windows. Applies after a restart |
+| Open source notices | The open source components included and their licenses |
+| About VirtualVision | Version, build date, end date, license and PC ID. **Copy information** puts it on the clipboard for a report |
+
+When something goes wrong, select **Report a problem...** to create the diagnostics file, write down what you were doing and what happened, and send both together.
+
+### Clock modes
+
+| Mode | Behavior | When to use | Determinism |
+|---|---|---|---|
+| Real time | Wall clock × speed | Connecting external programs. **Run external programs at speed 1** | Within the model |
+| As fast as possible | Jumps straight to the next event | Many repetitions of a scenario on its own. External programs cannot connect | Full |
+| Lockstep | Time stops until every participant answers | Running SDK programs reproducibly | Full, if the client is deterministic |
+
+Raising the speed shortens scenario time limits in wall-clock terms by the same factor. At speed 10, a 10 second limit is 1 real second.
+
+## 3. Command line `vv`
+
+```bash
+vv run samples/line-a/line-a.vvproj samples/line-a/pick-and-place.scenario.json --report reports/pick
+```
+
+```bash
+vv soak samples/line-a/line-a.vvproj samples/line-a/pick-and-place.scenario.json --cycles 20000 --report reports/soak
+```
+
+| Command | What it does |
+|---|---|
+| `vv run` | Runs a scenario as fast as possible. HTML/JSON report |
+| `vv soak` | Stability test. Passes or fails on failure rate, managed heap growth and handle growth |
+| `vv serve` | Waits in real time (or `--mode lockstep`) for external programs |
+| `vv plugins` | Lists the loaded plugins |
+| `vv import` | Converts a `config.json` from the previous version into a project and scenario |
+| `vv cad` | Installs the CAD converter, checks a file's dimensions |
+| `vv mx` | Connects MX Component programs to the virtual PLC, disconnects them, shows the status |
+| `vv license` | Shows the PC ID, creates keys, issues licenses |
+| `vv version` | Version, channel, build date, end date |
+| `vv diag` | Creates the diagnostics zip (`--project` to include a project) |
+
+Exit codes: 0 success, 1 run or check failed, 2 input error or test period ended. They can be used in CI as they are.
+
+`soak` pass criteria options: `--max-failure-rate`, `--max-heap-growth-mb`, `--max-handle-growth`. The defaults are a failure rate of 0, 50 MB of heap and 200 handles.
+
+Command output is in Korean in this version.
+
+## 4. Writing scenarios
+
+```json
+{
+  "schema": "vv.scenario/1",
+  "name": "Inspect then transfer",
+  "cycle": { "count": 100, "targetMs": 5200, "timeoutMs": 20000, "stepTimeoutMs": 8000 },
+  "setup": [ { "type": "home", "id": "Home X", "device": "gantry", "axis": "X" } ],
+  "steps": [
+    { "type": "setTag", "id": "Part arrives", "device": "plc1", "tag": "Part.Present", "value": 1 },
+    { "type": "trigger", "id": "Inspect", "device": "cam1", "expect": "ok" },
+    { "type": "move", "id": "Transfer", "device": "gantry", "targets": { "X": 1200 }, "velocityMmPerS": 800, "accelerationMmPerS2": 3000 }
+  ]
+}
+```
+
+### Step types
+
+| type | Fields | Behavior |
+|---|---|---|
+| `delay` | `ms` | Waits for a time |
+| `setTag` | `device`, `tag`, `value` | Writes a PLC tag |
+| `waitTag` | `device`, `tag`, `equalsValue` | Waits for a tag value |
+| `trigger` | `device`, `expect` (optional: ok, ng) | Triggers the camera and waits for the frame. A different result is NG |
+| `home` | `device`, `axis` | Homes an axis |
+| `move` | `device`, `targets`, `velocityMmPerS`, `accelerationMmPerS2` | Moves. Several axes move in a straight line |
+| `setIo` | `device`, `channel`, `output`, `level` | Sets an IO output |
+| `waitIo` | `device`, `channel`, `output`, `level` | Waits for an IO level |
+| `send` | `device`, `payload` | Sends text |
+| `waitMessage` | `device`, `equals`, `alsoCompletedBy` (optional) | Waits for text. Messages that arrived earlier are not missed |
+| `inject` | `device`, `payload` | Simulates a message from the other side |
+| `waitSignal` | `name` | Waits for `Report.Signal` from an external program |
+| `fault` | `device`, `kind`, `probability`, `count`, `magnitude`, `text`, `onlyInCycle` | Injects a fault |
+| `parallel` | `branches` | Runs branches together. The first failure cancels the rest |
+
+Common fields: `id` (name in reports), `timeoutMs`, `startsCycle`.
+
+Use `startsCycle: true` for a start trigger such as waiting for a part. It waits without a time limit, and **cycle time is measured from the end of this step**.
+
+`cycle` fields: `count`, `targetMs`, `timeoutMs`, `stepTimeoutMs`, `intervalMs`, `onFailure` (continue, stop). After a failure, devices in alarm are reset automatically before the next cycle.
+
+`abortOn`: aborts the cycle when the given message arrives. Every pending wait is cancelled.
+
+Scenario results, reports and driver messages are in Korean in this version, so that the same seed reproduces the same run in every language.
+
+### Fault injection
+
+| Driver | kind | magnitude / text |
+|---|---|---|
+| PLC | `modbus-delay` | Extra delay (ms) |
+| PLC | `modbus-exception` | Exception code |
+| PLC | `modbus-no-response`, `modbus-disconnect` | |
+| PLC | `stuck-tag` | text: tag name |
+| Mitsubishi PLC | `mc-delay`, `mc-error` | Extra delay (ms), end code |
+| Mitsubishi PLC | `mc-no-response`, `mc-disconnect`, `stuck-tag` | |
+| Camera | `drop-frame`, `wrong-result`, `reject-trigger` | |
+| Camera | `frame-delay` | Extra delay (ms) |
+| Motion | `servo-alarm`, `following-error`, `limit-trip` | Point of the move where it happens (0 to 1) |
+| Motion | `home-failure` | |
+| Motion | `settle-delay` | Extra delay (ms) |
+| IO | `stuck-input` | Channel number |
+| Text TCP | `drop-inbound` | |
+| Text TCP | `inbound-delay` | Extra delay (ms) |
+
+Common fields: `probability` (chance each time), `count` (number of times, unlimited when absent). Probabilities are seeded, so runs reproduce.
+
+## 5. Connecting external programs
+
+First start the simulation and let it wait.
+
+```bash
+vv serve samples/line-a/line-a.vvproj --scenario samples/line-a/external-program.scenario.json
+```
+
+### Option A: the same protocol (no code changes)
+
+A program that talked to a real PLC needs **only its IP address and port changed**. The sample project uses Modbus TCP at `127.0.0.1:1502` and text TCP at `127.0.0.1:30000`. For the Mitsubishi MC protocol (SLMP), use **PLC (Mitsubishi MELSEC)** from the palette; its default port is `5000`.
+
+### Connecting MX Component programs (no code or setting changes)
+
+Programs that use MX Component (`ActUtlType`, `ActProgType`, 64-bit `ActUtlType64`, `ActProgType64`) connect to the virtual PLC without being rebuilt. A replacement DLL with the same interfaces connects to the virtual PLC over the MC protocol.
+
+1. Start the virtual PLC. Example: `vv serve samples/mx/mx-demo.vvproj` (port 5000)
+2. Register the replacement DLL. By default it applies to the current user only and needs no administrator rights.
+
+```bash
+vv mx install --station 1=127.0.0.1:5000
+```
+
+3. Run the customer program as it is. `Open()` connects to the virtual PLC.
+4. Undo it when finished. MX Component's own registration is never touched, so after uninstalling everything works as before. The copied DLL is removed too; only the connection settings `mxshim.ini` remain.
+
+```bash
+vv mx uninstall
+```
+
+| Item | Details |
+|---|---|
+| Connection target | `mxshim.ini`. `ActUtlType` is looked up by logical station number (`[station]`), `ActProgType` by `ActHostAddress` (`[host]`); otherwise `[default] endpoint` is used. When `[station]` is filled in, a station not in the list fails with `0xF0000002`, as on real hardware |
+| Programs running as administrator | They do not see a per-user registration. Install from an administrator command prompt with `--all-users` |
+| Status | `vv mx status`. Calls and unsupported calls are logged to `%LocalAppData%\VirtualVision\logs\mxshim-<date>.log` |
+| Supported | All device read and write functions (Block, Random, Get/Set, the `2` variants), K digit notation, `GetCpuType`, `EntryDeviceStatus`/`OnDeviceStatus`, controls placed on forms |
+| Not supported (returns `0xF0000007`, logged) | Buffer memory (`ReadBuffer`, `U\G`), FX/FY/FD, long timers such as LTN, direct addressing (`J\`), `CheckDeviceString`, `GetCpuListOnEther` |
+| Other differences | `SetCpuStatus` returns a CPU error code because the virtual PLC does not support remote RUN/STOP. The clock follows the PC clock. Octal X/Y of the FX series is not supported |
+
+**Do not install this on a production PC.** While it is registered, every MX Component program on that PC connects to the virtual PLC instead of the real one.
+
+`sdk/cpp/modbus_client.cpp` is a C++ example that uses only Winsock, no libraries. Build it in a Visual Studio developer prompt.
+
+```bash
+cl /EHsc /std:c++17 sdk/cpp/modbus_client.cpp ws2_32.lib
+```
+
+### Option B: gRPC
+
+The default address is `http://127.0.0.1:50051`. The API is in `sdk/proto/virtualvision/v1/virtualvision.proto`.
+
+**C#**
+
+```bash
+dotnet run --project sdk/csharp/samples/PickAndPlaceClient
+```
+
+**Python**
+
+```bash
+cd sdk/python && pip install -r requirements.txt && python generate.py && python pick_and_place.py
+```
+
+**C++** (needs gRPC installed with vcpkg. This sample has not been build-tested yet.)
+
+```bash
+cmake -S sdk/cpp -B build/cpp -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake
+```
+
+### Reproducible runs (Lockstep)
+
+Start with `vv serve --mode lockstep` and join with `Simulation.JoinLockstep`: simulation time stops until your program answers each tick. Commands sent after receiving a tick and before answering it take effect before time moves on.
+
+## 6. Moving from the previous version
+
+```bash
+vv import path/to/config.json imported
+```
+
+On the screen, use **Import legacy settings**. Equipment becomes text TCP devices, and the fixed five-step sequence becomes a scenario file.
+
+**Changed behavior**: Server mode now binds to the configured `Host`. The previous default was `127.0.0.1`, which other PCs cannot reach. If remote access is needed, set `0.0.0.0` or the specific IP address in the settings. These ports have no authentication, so take care when exposing them on a plant network.
+
+## 7. File locations
+
+| Contents | Location |
+|---|---|
+| Projects, scenarios | Wherever you save them (`.vvproj`, `.json`) |
+| Logs | `%AppData%\VirtualVision\logs` (kept 14 days) |
+| Crash reports | `%AppData%\VirtualVision\crash` |
+| CAD converter | Package: `tools\cad\runtime` in the install folder. Source build: `%AppData%\VirtualVision\cad-python` |
+| CAD conversion cache | `%AppData%\VirtualVision\cad-cache` |
+| Settings | `%AppData%\VirtualVision\settings.json` (`bridgePort`, `language` and more) |
+| License | `%ProgramData%\VirtualVision\license.vvlic` |
+| Additional plugins | `%ProgramData%\VirtualVision\plugins` |
+
+Setting the `VIRTUALVISION_DATA` environment variable moves all of these into one folder.
+
+## 8. Limits of the measurements
+
+Windows is not a real-time operating system. Timing jitter in real-time mode is shown in the status bar and in reports; in testing it reached a few tens of milliseconds. Use tact time results to check logic and communication waits, not for hard real-time checks at PLC scan level.
+
+The first cycle can include the time an external program takes to connect, so it helps to begin the scenario with `startsCycle` or a preparation step.
