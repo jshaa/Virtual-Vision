@@ -179,6 +179,52 @@ public sealed class SimulationEngineTests
         await engine.StopAsync();
     }
 
+    // Regression: a protocol face passes one token for its whole lifetime. Each call used to leave its cancellation
+    // registration on that token, keeping the call and its result alive: memory grew with every Modbus request.
+    [Fact]
+    public async Task Gateway_CallsWithALongLivedToken_DoNotStayReachable()
+    {
+        using var engine = new SimulationEngine();
+        using var lifetime = new CancellationTokenSource();
+        engine.Start(ClockMode.AsFastAsPossible);
+
+        var results = await CallManyTimes(engine, lifetime.Token, 1000);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Assert.True(results.Count(r => r.IsAlive) <= 1, $"{results.Count(r => r.IsAlive)} of {results.Count} results are still reachable.");
+        Assert.False(lifetime.IsCancellationRequested);
+        await engine.StopAsync();
+    }
+
+    [Fact]
+    public async Task Gateway_CancellingTheToken_StillCancelsAPendingCall()
+    {
+        using var engine = new SimulationEngine();
+        using var lifetime = new CancellationTokenSource();
+        engine.Start(ClockMode.RealTime);
+
+        var pending = engine.InvokeDeferredAsync<int>(_ => { }, lifetime.Token);
+        await lifetime.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        await engine.StopAsync();
+    }
+
+    // Separate method, so no local of the caller keeps the last result alive.
+    private static async Task<List<WeakReference>> CallManyTimes(SimulationEngine engine, CancellationToken token, int count)
+    {
+        var results = new List<WeakReference>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var value = await engine.InvokeAsync(() => new byte[256], token);
+            results.Add(new WeakReference(value));
+        }
+
+        return results;
+    }
+
     [Fact]
     public async Task Gateway_RequestsQueuedBeforeStart_RunOnceStarted()
     {

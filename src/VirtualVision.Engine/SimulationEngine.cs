@@ -165,7 +165,11 @@ public sealed class SimulationEngine : IEngineGateway, IDisposable
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (cancellationToken.CanBeCanceled)
         {
-            cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken));
+            // Released as soon as the call finishes. Callers such as protocol faces pass one token for their whole
+            // lifetime, and every undisposed registration would keep its call alive until that token's source is gone:
+            // memory grew by about 450 bytes per Modbus request.
+            var registration = cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken));
+            tcs.Task.ContinueWith(static (_, state) => ((CancellationTokenRegistration)state!).Dispose(), registration, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
 
         Enqueue(new QueuedWork(
