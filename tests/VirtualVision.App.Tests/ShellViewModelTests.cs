@@ -85,6 +85,32 @@ public sealed class ShellViewModelTests
     }
 
     [Fact]
+    public async Task EndedTestPeriod_BlocksRuns_ButLeavesEditingAlone()
+    {
+        var (shell, dialogs) = Create();
+        shell.RunBlockedReason = "테스트 버전의 사용 기간이 끝났습니다.";
+        shell.AddDeviceCommand.Execute(Item(shell, "camera.virtual"));
+
+        await shell.StartCommand.ExecuteAsync(null);
+
+        Assert.False(shell.IsRunning);
+        Assert.Contains(dialogs.Errors, e => e.Contains("사용 기간이 끝났습니다", StringComparison.Ordinal));
+        Assert.Single(shell.Devices);
+        Assert.True(shell.CanEditLayout);
+    }
+
+    [Fact]
+    public void Notice_IsShownOnlyWhenThereIsText()
+    {
+        var (shell, _) = Create();
+        Assert.False(shell.HasNotice);
+
+        shell.NoticeText = "테스트 버전의 사용 기간이 3일 남았습니다.";
+
+        Assert.True(shell.HasNotice);
+    }
+
+    [Fact]
     public void Palette_ListsEveryDeviceType_ByCategory()
     {
         var (shell, _) = Create();

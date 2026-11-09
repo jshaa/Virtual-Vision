@@ -64,6 +64,14 @@ public partial class App : System.Windows.Application
             shell.StatusText = license.Current.Message;
         }
 
+        var testPeriod = TestBuildPolicy.Evaluate(product, DateTimeOffset.UtcNow);
+        shell.NoticeText = testPeriod.Message;
+        if (!testPeriod.CanRun)
+        {
+            shell.RunBlockedReason = testPeriod.Message;
+            _log.Warning("Test period ended on {LastDay}. Simulations are disabled.", testPeriod.LastDay);
+        }
+
         shell.ProjectOpened += path =>
         {
             settings.AddRecent(path);

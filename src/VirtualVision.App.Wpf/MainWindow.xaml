@@ -70,7 +70,12 @@
         </Border>
 
         <!-- Main area -->
-        <Grid Grid.Row="1">
+        <DockPanel Grid.Row="1">
+        <Border DockPanel.Dock="Top" Background="#FFF7E0" BorderBrush="#E8D48A" BorderThickness="0,0,0,1" Padding="10,5"
+                Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="알림">
+            <TextBlock Text="{Binding NoticeText}" TextWrapping="Wrap" FontWeight="SemiBold" />
+        </Border>
+        <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="210" MinWidth="150" />
                 <ColumnDefinition Width="5" />
@@ -351,6 +356,7 @@
                 </Grid>
             </Border>
         </Grid>
+        </DockPanel>
 
         <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="{StaticResource Background}" />
 

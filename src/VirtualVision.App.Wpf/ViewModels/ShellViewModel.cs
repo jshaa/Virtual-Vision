@@ -144,6 +144,10 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty]
     private string _selectionSummary = string.Empty;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNotice))]
+    private string _noticeText = string.Empty;
+
     private WorkMode _mode = WorkMode.Design;
 
     /// <summary>Creates the view model.</summary>
@@ -337,6 +341,15 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     /// <summary>True while the layout may be edited.</summary>
     public bool CanEditLayout => !IsRunning;
+
+    /// <summary>True when <see cref="NoticeText"/> should be shown above the workspace.</summary>
+    public bool HasNotice => NoticeText.Length > 0;
+
+    /// <summary>
+    /// Why simulations may not run, such as an ended test period, or null when they may. Projects still open, edit and
+    /// save, so no work is lost.
+    /// </summary>
+    public string? RunBlockedReason { get; set; }
 
     /// <summary>The window title.</summary>
     public string WindowTitle
@@ -894,6 +907,12 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     private async Task<bool> StartRunAsync()
     {
+        if (RunBlockedReason is { } blocked)
+        {
+            _dialogs.ShowError("시뮬레이션을 실행할 수 없습니다", blocked);
+            return false;
+        }
+
         _busy = true;
         NotifyCommands();
         try

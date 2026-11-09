@@ -29,6 +29,7 @@ public static class Program
           vv mx uninstall [--all-users]
           vv mx status [--all-users]
           vv version
+          vv diag [출력.zip] [--project 프로젝트.vvproj]
           vv license id
           vv license keygen <개인키.pem> <공개키.pem>
           vv license sign <개인키.pem> <출력.vvlic> <사용자> <에디션> [--machine ID] [--expires yyyy-MM-dd] [--feature 이름]...
@@ -76,11 +77,13 @@ public static class Program
         switch (args[0])
         {
             case "run" when options.Positional.Count == 2:
-                return Run(options);
+                return CheckTestPeriod() ?? Run(options);
             case "soak" when options.Positional.Count == 2:
-                return Soak(options);
+                return CheckTestPeriod() ?? Soak(options);
             case "serve" when options.Positional.Count == 1:
-                return Serve(options).GetAwaiter().GetResult();
+                return CheckTestPeriod() ?? Serve(options).GetAwaiter().GetResult();
+            case "diag" when options.Positional.Count <= 1:
+                return Diagnostics(options);
             case "version" or "--version":
                 return PrintVersion();
             case "plugins":
@@ -113,6 +116,38 @@ public static class Program
             Console.WriteLine($"사용 기한: {expires:yyyy-MM-dd}");
         }
 
+        return 0;
+    }
+
+    /// <summary>Refuses to run simulations once a test build has ended, and warns as the end approaches.</summary>
+    private static int? CheckTestPeriod()
+    {
+        var status = TestBuildPolicy.Evaluate(VirtualVision.Infrastructure.Hosting.ProductInfo.Current, DateTimeOffset.UtcNow);
+        if (status.Message.Length > 0)
+        {
+            Console.Error.WriteLine((status.CanRun ? "경고: " : "오류: ") + status.Message);
+        }
+
+        return status.CanRun ? null : 2;
+    }
+
+    private static int Diagnostics(Options options)
+    {
+        var paths = VirtualVision.Infrastructure.Hosting.AppPaths.Default();
+        var output = options.Positional.Count == 1
+            ? options.Positional[0]
+            : Path.Combine(Environment.CurrentDirectory, VirtualVision.Infrastructure.Hosting.DiagnosticsBundle.DefaultFileName(DateTime.Now));
+        var license = new SignedLicenseService(paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow);
+        var plugins = new PluginLoader(SignedLicenseService.PluginPolicy(license)).LoadAll(Path.Combine(AppContext.BaseDirectory, "plugins"));
+        var context = new VirtualVision.Infrastructure.Hosting.DiagnosticsContext(
+            license.Current.Message,
+            MachineIdentity.Current(),
+            plugins.Plugins.Select(p => $"{p.Manifest.Id} {p.Manifest.Version}").ToList(),
+            plugins.Failures.Select(f => $"{f.Directory}: {f.Reason}").ToList());
+        VirtualVision.Infrastructure.Hosting.DiagnosticsBundle.Create(
+            output, paths, VirtualVision.Infrastructure.Hosting.ProductInfo.Current, context, options.Project, DateTime.Now);
+        Console.WriteLine(VirtualVision.Infrastructure.Hosting.DiagnosticsBundle.ContentNotice);
+        Console.WriteLine($"진단 정보: {Path.GetFullPath(output)}");
         return 0;
     }
 
@@ -540,6 +575,8 @@ public static class Program
 
         public string? Endpoint { get; private set; }
 
+        public string? Project { get; private set; }
+
         public Dictionary<int, string> Stations { get; } = [];
 
         public double? MaxFailureRate { get; private set; }
@@ -597,6 +634,9 @@ public static class Program
                         break;
                     case "--endpoint":
                         options.Endpoint = Value();
+                        break;
+                    case "--project":
+                        options.Project = Value();
                         break;
                     case "--station":
                         var station = Value().Split('=', 2);
