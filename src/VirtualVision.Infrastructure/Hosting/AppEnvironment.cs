@@ -151,7 +151,7 @@ public static class AppLogging
         Directory.CreateDirectory(logDirectory);
         return new LoggerConfiguration()
             .MinimumLevel.Information()
-            .Enrich.WithProperty("Version", typeof(AppLogging).Assembly.GetName().Version?.ToString() ?? "?")
+            .Enrich.WithProperty("Version", ProductInfo.Current.DisplayVersion)
             .WriteTo.File(
                 Path.Combine(logDirectory, "virtualvision-.log"),
                 rollingInterval: RollingInterval.Day,
@@ -182,7 +182,8 @@ public static class AppLogging
             var report = new StringBuilder()
                 .AppendLine(CultureInfo.InvariantCulture, $"Time: {now:O}")
                 .AppendLine(CultureInfo.InvariantCulture, $"Source: {source}")
-                .AppendLine(CultureInfo.InvariantCulture, $"Version: {typeof(AppLogging).Assembly.GetName().Version}")
+                .AppendLine(CultureInfo.InvariantCulture, $"Version: {ProductInfo.Current.DisplayVersion}")
+                .AppendLine(CultureInfo.InvariantCulture, $"Channel: {ProductInfo.Current.Channel}")
                 .AppendLine(CultureInfo.InvariantCulture, $"OS: {Environment.OSVersion}")
                 .AppendLine(CultureInfo.InvariantCulture, $"Runtime: {Environment.Version}")
                 .AppendLine()

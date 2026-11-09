@@ -28,6 +28,7 @@ public static class Program
           vv mx install [--all-users] [--endpoint 127.0.0.1:5000] [--station 번호=host:port]...
           vv mx uninstall [--all-users]
           vv mx status [--all-users]
+          vv version
           vv license id
           vv license keygen <개인키.pem> <공개키.pem>
           vv license sign <개인키.pem> <출력.vvlic> <사용자> <에디션> [--machine ID] [--expires yyyy-MM-dd] [--feature 이름]...
@@ -80,6 +81,8 @@ public static class Program
                 return Soak(options);
             case "serve" when options.Positional.Count == 1:
                 return Serve(options).GetAwaiter().GetResult();
+            case "version" or "--version":
+                return PrintVersion();
             case "plugins":
                 return ListPlugins();
             case "import" when options.Positional.Count == 2:
@@ -93,6 +96,24 @@ public static class Program
             default:
                 return Fail(Usage);
         }
+    }
+
+    private static int PrintVersion()
+    {
+        var product = VirtualVision.Infrastructure.Hosting.ProductInfo.Current;
+        Console.WriteLine($"VirtualVision {product.DisplayVersion}");
+        Console.WriteLine($"채널: {product.Channel}");
+        if (product.BuildDate is { } built)
+        {
+            Console.WriteLine($"빌드: {built:yyyy-MM-dd}");
+        }
+
+        if (product.TestExpires is { } expires)
+        {
+            Console.WriteLine($"사용 기한: {expires:yyyy-MM-dd}");
+        }
+
+        return 0;
     }
 
     private static PluginLoadResult LoadPlugins()

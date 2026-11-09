@@ -10,7 +10,18 @@
     <Deterministic>true</Deterministic>
     <Company>VirtualVision</Company>
     <Product>VirtualVision</Product>
-    <Version>0.1.0</Version>
+    <!--
+      Release identity. Local builds are the dev channel and carry no date, so they stay reproducible. build/publish.ps1
+      sets VvChannel=test and a build number for builds handed to outside testers; the test channel also gets an end date
+      (VvTestExpires, yyyy-MM-dd, or VvTestDays after the build). AssemblyVersion stays VersionPrefix, so plugins built
+      against an earlier build keep loading.
+    -->
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <VvChannel Condition="'$(VvChannel)' == ''">dev</VvChannel>
+    <VvBuildNumber Condition="'$(VvBuildNumber)' == ''">0</VvBuildNumber>
+    <VvTestDays Condition="'$(VvTestDays)' == ''">90</VvTestDays>
+    <VersionSuffix Condition="'$(VvChannel)' != 'release'">$(VvChannel).$(VvBuildNumber)</VersionSuffix>
+    <FileVersion>$(VersionPrefix).$(VvBuildNumber)</FileVersion>
     <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
     <NuGetAudit>true</NuGetAudit>
   </PropertyGroup>

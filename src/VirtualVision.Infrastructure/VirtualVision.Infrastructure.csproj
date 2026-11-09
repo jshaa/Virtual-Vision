@@ -2,6 +2,18 @@
   <PropertyGroup>
     <Description>Plugin loading, settings, logging and licensing.</Description>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(VvChannel)' != 'dev'">
+    <VvBuildDate>$([System.DateTime]::UtcNow.ToString('yyyy-MM-dd'))</VvBuildDate>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(VvChannel)' == 'test' and '$(VvTestExpires)' == ''">
+    <VvTestExpires>$([System.DateTime]::UtcNow.AddDays($(VvTestDays)).ToString('yyyy-MM-dd'))</VvTestExpires>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Read by ProductInfo. Only this assembly carries the stamp, so a dated build recompiles nothing else. -->
+    <AssemblyMetadata Include="VvChannel" Value="$(VvChannel)" />
+    <AssemblyMetadata Include="VvBuildDate" Value="$(VvBuildDate)" Condition="'$(VvBuildDate)' != ''" />
+    <AssemblyMetadata Include="VvTestExpires" Value="$(VvTestExpires)" Condition="'$(VvChannel)' == 'test'" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Serilog" />
     <PackageReference Include="Serilog.Sinks.File" />

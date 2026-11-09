@@ -37,7 +37,8 @@ public partial class App : System.Windows.Application
         }
 
         var license = new SignedLicenseService(_paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow);
-        _log.Information("Started {Version}. License: {License}", typeof(App).Assembly.GetName().Version, license.Current.Message);
+        var product = ProductInfo.Current;
+        _log.Information("Started {Version} ({Channel}). License: {License}", product.DisplayVersion, product.Channel, license.Current.Message);
 
         var loader = new PluginLoader(SignedLicenseService.PluginPolicy(license));
         var bundled = loader.LoadAll(Path.Combine(AppContext.BaseDirectory, "plugins"));
@@ -57,7 +58,7 @@ public partial class App : System.Windows.Application
         });
 
         var cad = new CadLibrary(Path.Combine(_paths.UserRoot, "cad-cache"), PythonCadConverter.Locate(_paths.UserRoot));
-        var shell = new ShellViewModel(registry, controller, new WpfUserDialogs(), failures, cad, license.Current.DisplayText);
+        var shell = new ShellViewModel(registry, controller, new WpfUserDialogs(), failures, cad, $"{license.Current.DisplayText} · {product.Version}");
         if (license.Current.Status is LicenseStatus.Expired or LicenseStatus.Invalid)
         {
             shell.StatusText = license.Current.Message;
