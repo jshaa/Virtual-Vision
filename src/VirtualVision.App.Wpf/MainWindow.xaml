@@ -25,6 +25,7 @@
         <KeyBinding Key="S" Modifiers="Ctrl" Command="{Binding SaveProjectCommand}" />
         <KeyBinding Key="Z" Modifiers="Ctrl" Command="{Binding UndoCommand}" />
         <KeyBinding Key="Y" Modifiers="Ctrl" Command="{Binding RedoCommand}" />
+        <KeyBinding Key="F1" Command="{Binding Help.UserGuideCommand}" />
     </Window.InputBindings>
 
     <Grid>
@@ -38,6 +39,25 @@
 
         <!-- Command bar -->
         <Border Grid.Row="0" Background="{StaticResource Surface}" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" Padding="6,4">
+            <DockPanel>
+                <Menu DockPanel.Dock="Right" Background="Transparent" VerticalAlignment="Top" Margin="8,2,0,0" DataContext="{Binding Help}">
+                    <MenuItem Header="{l:T '도움말'}" Padding="8,4">
+                        <MenuItem Header="{l:T '사용 안내서'}" Command="{Binding UserGuideCommand}" InputGestureText="F1" />
+                        <MenuItem Header="{l:T '릴리스 노트'}" Command="{Binding ReleaseNotesCommand}" />
+                        <Separator />
+                        <MenuItem Header="{l:T '문제 보고...'}" Command="{Binding ReportProblemCommand}" />
+                        <MenuItem Header="{l:T '진단 정보 내보내기...'}" Command="{Binding ExportDiagnosticsCommand}" />
+                        <MenuItem Header="{l:T '데이터 폴더 열기'}" Command="{Binding DataFolderCommand}" />
+                        <Separator />
+                        <MenuItem Header="{l:T '언어 (Language)'}">
+                            <MenuItem Header="한국어" Command="{Binding LanguageCommand}" CommandParameter="ko" /> <!-- NoLoc: each language is named in itself -->
+                            <MenuItem Header="English" Command="{Binding LanguageCommand}" CommandParameter="en" />
+                            <MenuItem Header="{l:T 'Windows 설정 따르기'}" Command="{Binding LanguageCommand}" CommandParameter="auto" />
+                        </MenuItem>
+                        <MenuItem Header="{l:T '오픈소스 고지'}" Command="{Binding NoticesCommand}" />
+                        <MenuItem Header="{l:T 'VirtualVision 정보'}" Command="{Binding AboutCommand}" />
+                    </MenuItem>
+                </Menu>
             <WrapPanel>
                 <Button Content="{l:T '새로 만들기'}" Command="{Binding NewProjectCommand}" ToolTip="Ctrl+N" />
                 <Button Content="{l:T '열기'}" Command="{Binding OpenProjectCommand}" ToolTip="Ctrl+O" />
@@ -68,6 +88,7 @@
                 <ComboBox ItemsSource="{Binding Rates}" SelectedItem="{Binding Rate}" IsEnabled="{Binding CanEditLayout}" Width="58" VerticalAlignment="Center" />
                 <TextBlock Text="{Binding SimTimeText}" FontFamily="Consolas" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="16,0,0,0" />
             </WrapPanel>
+            </DockPanel>
         </Border>
 
         <!-- Main area -->
@@ -183,6 +204,45 @@
                                                 Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}" />
                             <TextBlock HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="30,0,150,6" Foreground="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap"
                                        Text="{l:T '휠: 확대/축소 · 우클릭 드래그: 화면 이동 · 드래그: 선택/이동 (Alt: 격자 해제) · ● 핸들 드래그: 회전 (15° 단위, Alt: 1°) · R: 15° 회전 · 방향키: 50mm 이동 (Shift 10mm, Ctrl 1mm) · F: 전체 보기'}" />
+                            <!-- Start page: covers the empty canvas until a project is opened, a device is added or the user starts empty. -->
+                            <Border Background="#E6F3F4F6" Visibility="{Binding ShowStartPage, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="{l:T '시작 화면'}">
+                                <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Border}" BorderThickness="1" Padding="22,18" Width="560"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <StackPanel>
+                                        <TextBlock Text="{l:T '시작하기'}" FontSize="18" FontWeight="SemiBold" />
+                                        <TextBlock Text="{l:T '샘플 라인을 열어 둘러보거나, 빈 화면에서 장비를 배치해 새 라인을 만드세요.'}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,10" />
+                                        <WrapPanel>
+                                            <Button Content="{l:T '새로 만들기'}" Style="{StaticResource PrimaryButton}" Command="{Binding DismissStartCommand}" />
+                                            <Button Content="{l:T '열기...'}" Command="{Binding OpenProjectCommand}" />
+                                            <Button Content="{l:T '사용 안내서'}" Command="{Binding Help.UserGuideCommand}" />
+                                        </WrapPanel>
+                                        <TextBlock Text="{l:T '샘플 프로젝트'}" Style="{StaticResource SectionTitle}" />
+                                        <ItemsControl ItemsSource="{Binding SampleProjects}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Content="{Binding Name}" ToolTip="{Binding Path}" Style="{StaticResource PaletteButton}"
+                                                            Command="{Binding DataContext.OpenStartItemCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="{l:T '최근 프로젝트'}" Style="{StaticResource SectionTitle}"
+                                                   Visibility="{Binding HasRecentProjects, Converter={StaticResource BoolToVisibility}}" />
+                                        <ItemsControl ItemsSource="{Binding RecentProjects}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button ToolTip="{Binding Path}" Style="{StaticResource PaletteButton}" HorizontalContentAlignment="Left"
+                                                            Command="{Binding DataContext.OpenStartItemCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Name}" />
+                                                            <TextBlock Text="{Binding Path}" Foreground="{StaticResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+                            </Border>
                         </Grid>
                     </DockPanel>
                 </TabItem>

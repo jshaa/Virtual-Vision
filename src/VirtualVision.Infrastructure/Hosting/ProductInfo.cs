@@ -23,6 +23,9 @@ public sealed record ProductInfo(string Version, string? Commit, string Channel,
     /// <summary>This build.</summary>
     public static ProductInfo Current { get; } = FromAssembly(typeof(ProductInfo).Assembly);
 
+    /// <summary>Where testers send problem reports: an e-mail address or web page, or null when none was given at build time.</summary>
+    public string? SupportContact { get; init; }
+
     /// <summary>True for builds given to outside testers.</summary>
     public bool IsTestBuild => string.Equals(Channel, TestChannel, StringComparison.OrdinalIgnoreCase);
 
@@ -48,7 +51,7 @@ public sealed record ProductInfo(string Version, string? Commit, string Channel,
 
     /// <summary>Builds the information from raw stamp values. Unreadable dates are ignored rather than failing startup.</summary>
     /// <param name="informationalVersion">The informational version, such as 0.1.0-test.12+commit.</param>
-    /// <param name="metadata">The VvChannel, VvBuildDate and VvTestExpires values.</param>
+    /// <param name="metadata">The VvChannel, VvBuildDate, VvTestExpires and VvSupportContact values.</param>
     /// <returns>The build information.</returns>
     public static ProductInfo Parse(string informationalVersion, IReadOnlyDictionary<string, string> metadata)
     {
@@ -58,7 +61,10 @@ public sealed record ProductInfo(string Version, string? Commit, string Channel,
         var version = plus < 0 ? informationalVersion : informationalVersion[..plus];
         var commit = plus < 0 || plus == informationalVersion.Length - 1 ? null : informationalVersion[(plus + 1)..];
         var channel = metadata.TryGetValue("VvChannel", out var c) && !string.IsNullOrWhiteSpace(c) ? c.Trim() : DevChannel;
-        return new ProductInfo(version, commit, channel, Date(metadata, "VvBuildDate"), Date(metadata, "VvTestExpires"));
+        return new ProductInfo(version, commit, channel, Date(metadata, "VvBuildDate"), Date(metadata, "VvTestExpires"))
+        {
+            SupportContact = metadata.TryGetValue("VvSupportContact", out var contact) && !string.IsNullOrWhiteSpace(contact) ? contact.Trim() : null,
+        };
     }
 
     private static DateOnly? Date(IReadOnlyDictionary<string, string> metadata, string key) =>

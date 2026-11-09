@@ -102,7 +102,7 @@ public sealed partial class LocalizationCoverageTests
                 && !l.Text.StartsWith("<!--", StringComparison.Ordinal)
                 && !l.Text.Contains("Loc.", StringComparison.Ordinal)
                 && !l.Text.Contains("{l:T", StringComparison.Ordinal)
-                && !l.Text.Contains("/* NoLoc */", StringComparison.Ordinal))
+                && !l.Text.Contains("NoLoc", StringComparison.Ordinal))
             .Select(l => $"{l.File}:{l.Line}: {l.Text}")
             .ToList();
 

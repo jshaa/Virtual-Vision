@@ -1,0 +1,210 @@
+using System.Globalization;
+using System.Text;
+using CommunityToolkit.Mvvm.Input;
+using VirtualVision.Infrastructure.Hosting;
+using VirtualVision.Infrastructure.Localization;
+using VirtualVision.Services;
+
+namespace VirtualVision.ViewModels;
+
+/// <summary>
+/// The help menu: which build this is, where the documents are, and how a tester reports a problem with everything
+/// support needs attached.
+/// </summary>
+public sealed class HelpViewModel
+{
+    /// <summary>The user guide's document name.</summary>
+    public const string UserGuide = "03-user-guide";
+
+    /// <summary>The release notes' document name.</summary>
+    public const string ReleaseNotes = "release-notes";
+
+    private readonly ProductInfo _product;
+    private readonly AppPaths _paths;
+    private readonly ProductFiles _files;
+    private readonly IHelpActions _actions;
+    private readonly Func<DiagnosticsContext> _context;
+    private readonly Func<string?> _currentProject;
+    private readonly Action<string> _saveLanguage;
+    private readonly string _license;
+    private readonly string _machineId;
+    private readonly string _testPeriod;
+
+    /// <summary>Creates the view model.</summary>
+    /// <param name="product">The build.</param>
+    /// <param name="license">The license state, as shown to the user.</param>
+    /// <param name="machineId">This PC's license id.</param>
+    /// <param name="testPeriod">The test period notice, or empty.</param>
+    /// <param name="paths">The data folders.</param>
+    /// <param name="files">Finds shipped documents.</param>
+    /// <param name="actions">Talks to Windows.</param>
+    /// <param name="context">Collects the running state for a diagnostics file.</param>
+    /// <param name="currentProject">The open project file, or null.</param>
+    /// <param name="saveLanguage">Stores the language setting.</param>
+    public HelpViewModel(
+        ProductInfo product,
+        string license,
+        string machineId,
+        string testPeriod,
+        AppPaths paths,
+        ProductFiles files,
+        IHelpActions actions,
+        Func<DiagnosticsContext> context,
+        Func<string?> currentProject,
+        Action<string> saveLanguage)
+    {
+        _product = product;
+        _license = license;
+        _machineId = machineId;
+        _testPeriod = testPeriod;
+        _paths = paths;
+        _files = files;
+        _actions = actions;
+        _context = context;
+        _currentProject = currentProject;
+        _saveLanguage = saveLanguage;
+
+        AboutCommand = new RelayCommand(() => _actions.ShowAbout(this));
+        UserGuideCommand = new RelayCommand(() => OpenDocument(UserGuide));
+        ReleaseNotesCommand = new RelayCommand(() => OpenDocument(ReleaseNotes));
+        ReportProblemCommand = new RelayCommand(ReportProblem);
+        ExportDiagnosticsCommand = new RelayCommand(() => ExportDiagnostics());
+        NoticesCommand = new RelayCommand(OpenNotices);
+        DataFolderCommand = new RelayCommand(() => _actions.Open(_paths.UserRoot));
+        CopyAboutCommand = new RelayCommand(() => _actions.Copy(AboutText));
+        LanguageCommand = new RelayCommand<string>(SetLanguage);
+    }
+
+    /// <summary>Shows the about window.</summary>
+    public IRelayCommand AboutCommand { get; }
+
+    /// <summary>Opens the user guide.</summary>
+    public IRelayCommand UserGuideCommand { get; }
+
+    /// <summary>Opens the release notes.</summary>
+    public IRelayCommand ReleaseNotesCommand { get; }
+
+    /// <summary>Explains how to report a problem, then offers to create the diagnostics file.</summary>
+    public IRelayCommand ReportProblemCommand { get; }
+
+    /// <summary>Creates a diagnostics file.</summary>
+    public IRelayCommand ExportDiagnosticsCommand { get; }
+
+    /// <summary>Opens the open source notices.</summary>
+    public IRelayCommand NoticesCommand { get; }
+
+    /// <summary>Opens the folder with logs, crash reports and settings.</summary>
+    public IRelayCommand DataFolderCommand { get; }
+
+    /// <summary>Copies the about text, for pasting into a report.</summary>
+    public IRelayCommand CopyAboutCommand { get; }
+
+    /// <summary>Changes the screen language: ko, en or auto. Applied at the next start.</summary>
+    public IRelayCommand<string> LanguageCommand { get; }
+
+    /// <summary>Everything that identifies this build and PC, one item per line.</summary>
+    public string AboutText
+    {
+        get
+        {
+            var text = new StringBuilder();
+            void Line(string name, string? value) => text.AppendLine(CultureInfo.InvariantCulture, $"{name}: {value}");
+            Line(Loc.T("버전"), _product.DisplayVersion);
+            Line(Loc.T("채널"), _product.IsTestBuild ? Loc.T("테스트 버전") : _product.Channel);
+            if (_product.BuildDate is { } built)
+            {
+                Line(Loc.T("빌드 날짜"), built.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            }
+
+            if (_product.TestExpires is { } expires)
+            {
+                Line(Loc.T("사용 기한"), expires.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            }
+
+            Line(Loc.T("라이선스"), _license);
+            Line(Loc.T("PC ID"), _machineId);
+            Line(Loc.T("문제 보고"), _product.SupportContact ?? Loc.T("테스트 버전을 전달한 담당자"));
+            Line(Loc.T("데이터 폴더"), _paths.UserRoot);
+            Line("Windows", Environment.OSVersion.VersionString);
+            Line(".NET", Environment.Version.ToString());
+            if (_testPeriod.Length > 0)
+            {
+                text.AppendLine().AppendLine(_testPeriod);
+            }
+
+            return text.ToString().TrimEnd();
+        }
+    }
+
+    /// <summary>Creates a diagnostics file after showing what it contains, then shows it in Explorer.</summary>
+    /// <returns>The file, or null when cancelled or failed.</returns>
+    public string? ExportDiagnostics()
+    {
+        if (!_actions.Confirm(Loc.T("진단 정보 내보내기"), DiagnosticsBundle.ContentNotice + "\n\n" + Loc.T("계속할까요?")))
+        {
+            return null;
+        }
+
+        var project = _currentProject();
+        var includeProject = project is not null
+            && _actions.Confirm(Loc.T("진단 정보 내보내기"), Loc.F("현재 프로젝트 파일도 넣을까요? 문제를 재현하는 데 도움이 됩니다.\n{0}", project));
+        var path = _actions.PickFileToSave(Loc.T("진단 정보 저장"), Loc.T("ZIP 파일 (*.zip)|*.zip"), DiagnosticsBundle.DefaultFileName(DateTime.Now));
+        if (path is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            DiagnosticsBundle.Create(path, _paths, _product, _context(), includeProject ? project : null, DateTime.Now);
+            _actions.Reveal(path);
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            _actions.Inform(Loc.T("진단 정보를 만들 수 없습니다"), ex.Message);
+            return null;
+        }
+    }
+
+    private void ReportProblem()
+    {
+        var destination = _product.SupportContact ?? Loc.T("테스트 버전을 전달한 담당자");
+        var message = Loc.F("문제를 알려 주셔서 감사합니다.\n\n1. 진단 정보 파일을 만듭니다. 버전, 설정, 최근 로그가 들어 있어 원인을 찾는 데 필요합니다.\n2. 무엇을 하다가 어떤 일이 생겼는지 적고, 진단 정보 파일과 함께 다음으로 보내 주세요: {0}\n\n지금 진단 정보 파일을 만들까요?", destination);
+        if (_actions.Confirm(Loc.T("문제 보고"), message))
+        {
+            ExportDiagnostics();
+        }
+    }
+
+    private void OpenDocument(string name)
+    {
+        if (_files.Document(name, Loc.Language) is { } path)
+        {
+            _actions.Open(path);
+        }
+        else
+        {
+            _actions.Inform(Loc.T("문서를 찾을 수 없습니다"), Loc.F("설치 폴더에 문서가 없습니다: {0}", name));
+        }
+    }
+
+    private void OpenNotices()
+    {
+        if (_files.ThirdPartyNotices() is { } path)
+        {
+            _actions.Open(path);
+        }
+        else
+        {
+            _actions.Inform(Loc.T("문서를 찾을 수 없습니다"), Loc.F("설치 폴더에 문서가 없습니다: {0}", "THIRD-PARTY-NOTICES.txt"));
+        }
+    }
+
+    private void SetLanguage(string? language)
+    {
+        var value = language is Loc.Korean or Loc.English ? language : Loc.Automatic;
+        _saveLanguage(value);
+        _actions.Inform(Loc.T("언어"), Loc.T("VirtualVision을 다시 시작하면 바뀐 언어로 표시됩니다.") + "\n" + "Restart VirtualVision to apply the new language.");
+    }
+}

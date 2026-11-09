@@ -76,10 +76,34 @@ public partial class App : System.Windows.Application
             _log.Warning("Test period ended on {LastDay}. Simulations are disabled.", testPeriod.LastDay);
         }
 
+        var files = ProductFiles.ForThisApplication();
+        var machineId = MachineIdentity.Current();
+        shell.Help = new HelpViewModel(
+            product,
+            license.Current.Message,
+            machineId,
+            testPeriod.Message,
+            _paths,
+            files,
+            new WpfHelpActions(),
+            () => new DiagnosticsContext(
+                license.Current.Message,
+                machineId,
+                plugins.Select(p => $"{p.Manifest.Id} {p.Manifest.Version}").ToList(),
+                failures.Select(f => $"{f.Directory}: {f.Reason}").ToList()),
+            () => shell.Editor.FilePath,
+            language =>
+            {
+                settings.Language = language;
+                SaveSettings(settings);
+            });
+        var samples = files.SampleProjects();
+        shell.SetStartItems(settings.RecentProjects, samples);
         shell.ProjectOpened += path =>
         {
             settings.AddRecent(path);
             SaveSettings(settings);
+            shell.SetStartItems(settings.RecentProjects, samples);
         };
 
         if (e.Args.Length > 0)

@@ -13,6 +13,8 @@
     <AssemblyMetadata Include="VvChannel" Value="$(VvChannel)" />
     <AssemblyMetadata Include="VvBuildDate" Value="$(VvBuildDate)" Condition="'$(VvBuildDate)' != ''" />
     <AssemblyMetadata Include="VvTestExpires" Value="$(VvTestExpires)" Condition="'$(VvChannel)' == 'test'" />
+    <!-- Where testers send problem reports (e-mail or web page). Set with -p:VvSupportContact=... when publishing. -->
+    <AssemblyMetadata Include="VvSupportContact" Value="$(VvSupportContact)" Condition="'$(VvSupportContact)' != ''" />
   </ItemGroup>
   <ItemGroup>
     <!-- English text keyed by the Korean source text. Read by Loc. -->

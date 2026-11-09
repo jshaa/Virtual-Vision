@@ -38,6 +38,11 @@ public sealed record PaletteItem(DeviceTypeDescriptor Type)
     public string DisplayName => Loc.T(Type.DisplayName);
 }
 
+/// <summary>A project offered on the start page.</summary>
+/// <param name="Name">The file name without extension.</param>
+/// <param name="Path">The project file.</param>
+public sealed record StartItem(string Name, string Path);
+
 /// <summary>A palette section.</summary>
 /// <param name="Title">The section title.</param>
 /// <param name="Items">The entries.</param>
@@ -154,6 +159,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     private string _noticeText = string.Empty;
 
     private WorkMode _mode = WorkMode.Design;
+    private bool _startDismissed;
 
     /// <summary>Creates the view model.</summary>
     /// <param name="registry">The available device types.</param>
@@ -208,6 +214,18 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         LoadModelCommand = new AsyncRelayCommand(LoadModelAsync, () => CanEditLayout && !IsCadBusy && SelectedDevice is not null);
         EditModelCommand = new AsyncRelayCommand(EditModelAsync, () => CanEditLayout && !IsCadBusy && SelectedDevice?.Definition.Model is not null);
         ClearModelCommand = new RelayCommand(ClearModel, () => CanEditLayout && SelectedDevice?.Definition.Model is not null);
+        OpenStartItemCommand = new RelayCommand<StartItem>(item =>
+        {
+            if (item is not null && ConfirmDiscardChanges())
+            {
+                OpenProjectFile(item.Path);
+            }
+        });
+        DismissStartCommand = new RelayCommand(() =>
+        {
+            _startDismissed = true;
+            OnPropertyChanged(nameof(ShowStartPage));
+        });
 
         foreach (var failure in pluginFailures)
         {
@@ -344,6 +362,30 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     /// <summary>The project being edited.</summary>
     public ProjectEditor Editor => _editor;
+
+    /// <summary>The help menu. Set once at startup.</summary>
+    public HelpViewModel? Help { get; set; }
+
+    /// <summary>Recently opened projects that still exist, newest first.</summary>
+    public ObservableCollection<StartItem> RecentProjects { get; } = [];
+
+    /// <summary>The sample projects shipped with the product.</summary>
+    public ObservableCollection<StartItem> SampleProjects { get; } = [];
+
+    /// <summary>True when there are recent projects to list.</summary>
+    public bool HasRecentProjects => RecentProjects.Count > 0;
+
+    /// <summary>
+    /// True while the start page covers the canvas: at startup with nothing opened, until the user opens a project, adds a
+    /// device or chooses to start empty.
+    /// </summary>
+    public bool ShowStartPage => !_startDismissed && _editor.FilePath is null && Devices.Count == 0;
+
+    /// <summary>Opens a project listed on the start page.</summary>
+    public IRelayCommand<StartItem> OpenStartItemCommand { get; }
+
+    /// <summary>Closes the start page and starts with an empty layout.</summary>
+    public IRelayCommand DismissStartCommand { get; }
 
     /// <summary>True while the layout may be edited.</summary>
     public bool CanEditLayout => !IsRunning;
@@ -669,9 +711,33 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         ProjectReplaced?.Invoke();
     }
 
+    /// <summary>Fills the start page's lists. Files that no longer exist are left out.</summary>
+    /// <param name="recent">Recent project files, newest first.</param>
+    /// <param name="samples">Sample project files.</param>
+    public void SetStartItems(IEnumerable<string> recent, IEnumerable<string> samples)
+    {
+        ArgumentNullException.ThrowIfNull(recent);
+        ArgumentNullException.ThrowIfNull(samples);
+        static StartItem Item(string path) => new(System.IO.Path.GetFileNameWithoutExtension(path), path);
+        RecentProjects.Clear();
+        foreach (var path in recent.Where(File.Exists))
+        {
+            RecentProjects.Add(Item(path));
+        }
+
+        SampleProjects.Clear();
+        foreach (var path in samples.Where(File.Exists))
+        {
+            SampleProjects.Add(Item(path));
+        }
+
+        OnPropertyChanged(nameof(HasRecentProjects));
+    }
+
     private void OnProjectChanged()
     {
         ReconcileDevices();
+        OnPropertyChanged(nameof(ShowStartPage));
         ValidateLayout();
         OnPropertyChanged(nameof(WindowTitle));
         NotifyCommands();
@@ -798,6 +864,8 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     {
         if (ConfirmDiscardChanges())
         {
+            // Asking for a new project means an empty layout, not the start page.
+            _startDismissed = true;
             ReplaceProject(new ProjectEditor(new ProjectDefinition()));
         }
     }
