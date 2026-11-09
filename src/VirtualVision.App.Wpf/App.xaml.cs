@@ -30,6 +30,7 @@ public partial class App : System.Windows.Application
 
         _paths = AppPaths.Default();
         _log = AppLogging.Create(_paths.LogDirectory);
+        Serilog.Log.Logger = _log;
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnFatalException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;

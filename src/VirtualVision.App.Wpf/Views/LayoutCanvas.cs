@@ -116,6 +116,7 @@ public sealed class LayoutCanvas : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         ArgumentNullException.ThrowIfNull(dc);
+        var started = ViewTimings.Start();
         var bounds = new Rect(0, 0, ActualWidth, ActualHeight);
         dc.DrawRectangle(CanvasBrush, null, bounds);
         DrawGrid(dc);
@@ -142,6 +143,7 @@ public sealed class LayoutCanvas : FrameworkElement
 
         DrawRulers(dc);
         DrawScaleBar(dc);
+        ViewTimings.Stop(started, "2d-draw", _shell?.Devices.Count ?? 0);
     }
 
     /// <inheritdoc />

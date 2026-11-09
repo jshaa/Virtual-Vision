@@ -29,8 +29,13 @@ public partial class LayoutView3D : UserControl
     private static readonly Brush LabelBorder = Frozen(new SolidColorBrush(Color.FromRgb(0xC9, 0xCF, 0xD7)));
     private static readonly Brush LabelText = Frozen(new SolidColorBrush(Color.FromRgb(45, 52, 62)));
 
-    private readonly List<Visual3D> _visuals = [];
     private readonly List<DevicePresentation> _presentations = [];
+
+    // Kept between rebuilds, so a selection or status change does not send every model, including large CAD meshes, to
+    // the render thread again. A device's visual is replaced only when its model itself changes.
+    private readonly Dictionary<string, DeviceVisual> _deviceVisuals = new(StringComparer.Ordinal);
+    private readonly Dictionary<(Abstractions.DeviceCategory, double, double, double), Model3D> _primitiveCache = [];
+    private readonly Dictionary<(Model3D, DeviceStatusKind), Model3D> _tintCache = new(new ModelStatusComparer());
     private readonly Dictionary<string, Model3D> _meshCache = new(StringComparer.Ordinal);
     private readonly HashSet<string> _loading = new(StringComparer.Ordinal);
     private ShellViewModel? _shell;
@@ -235,7 +240,16 @@ public partial class LayoutView3D : UserControl
 
     private void RequestFrame()
     {
+        // A new project: start the per-device caches afresh so models of the old one are not kept alive.
         _framePending = true;
+        foreach (var visual in _deviceVisuals.Values)
+        {
+            Viewport.Children.Remove(visual.Body);
+        }
+
+        _deviceVisuals.Clear();
+        _primitiveCache.Clear();
+        _tintCache.Clear();
         Rebuild();
     }
 
@@ -247,50 +261,33 @@ public partial class LayoutView3D : UserControl
             return;
         }
 
-        foreach (var visual in _visuals)
-        {
-            Viewport.Children.Remove(visual);
-        }
-
-        _visuals.Clear();
+        var started = ViewTimings.Start();
         _presentations.Clear();
         LabelLayer.Children.Clear();
         if (_shell is null)
         {
+            foreach (var visual in _deviceVisuals.Values)
+            {
+                Viewport.Children.Remove(visual.Body);
+            }
+
+            _deviceVisuals.Clear();
             return;
         }
 
         var running = _shell.IsRunning;
-        var materials = new Dictionary<DeviceStatusKind, Material>();
+        var present = new HashSet<string>(StringComparer.Ordinal);
         foreach (var device in _shell.Devices)
         {
+            present.Add(device.Id);
             var model = ModelFor(device);
             if (running)
             {
-                if (!materials.TryGetValue(device.StatusKind, out var material))
-                {
-                    material = StatusMaterial(device.StatusKind);
-                    materials[device.StatusKind] = material;
-                }
-
-                model = Tint(model, material);
+                model = Tinted(model, device.StatusKind);
             }
 
-            // The body holds the model and its selection box, so a drag can move both with one transform.
-            var body = new ModelVisual3D();
-            body.Children.Add(new ModelVisual3D { Content = model, Transform = PoseTransform(device) });
-            if (device.IsSelected)
-            {
-                body.Children.Add(new BoundingBoxWireFrameVisual3D
-                {
-                    BoundingBox = new Rect3D(-device.WidthMm / 2000, -device.DepthMm / 2000, 0, device.WidthMm / 1000, device.DepthMm / 1000, device.HeightMm / 1000),
-                    Color = SelectionColor,
-                    Thickness = 2,
-                    Transform = PoseTransform(device),
-                });
-            }
-
-            Add(body);
+            var body = BodyFor(device, model);
+            Select(body, device);
             var labelPosition = new Point3D(device.X / 1000, device.Y / 1000, (device.Z + device.HeightMm) / 1000);
             FrameworkElement? label = null;
             if (ShowLabels.IsChecked == true)
@@ -299,11 +296,18 @@ public partial class LayoutView3D : UserControl
                 LabelLayer.Children.Add(label);
             }
 
-            _presentations.Add(new DevicePresentation(device, body, label, labelPosition));
+            _presentations.Add(new DevicePresentation(device, body.Body, label, labelPosition));
+        }
+
+        foreach (var gone in _deviceVisuals.Keys.Where(id => !present.Contains(id)).ToList())
+        {
+            Viewport.Children.Remove(_deviceVisuals[gone].Body);
+            _deviceVisuals.Remove(gone);
         }
 
         FitFloor();
         PositionLabels();
+        ViewTimings.Stop(started, "3d-rebuild", _shell.Devices.Count);
         if (_framePending)
         {
             _framePending = false;
@@ -313,10 +317,91 @@ public partial class LayoutView3D : UserControl
         }
     }
 
-    private void Add(Visual3D visual)
+    /// <summary>The device's body: reused while its model is the same object, rebuilt when the model changes.</summary>
+    private DeviceVisual BodyFor(DeviceItemViewModel device, Model3D model)
     {
-        _visuals.Add(visual);
-        Viewport.Children.Add(visual);
+        if (!_deviceVisuals.TryGetValue(device.Id, out var visual) || !ReferenceEquals(visual.Content, model))
+        {
+            if (visual is not null)
+            {
+                Viewport.Children.Remove(visual.Body);
+            }
+
+            // The body holds the model and its selection box, so a drag can move both with one transform.
+            var modelVisual = new ModelVisual3D { Content = model };
+            var body = new ModelVisual3D();
+            body.Children.Add(modelVisual);
+            visual = new DeviceVisual(body, modelVisual, model);
+            _deviceVisuals[device.Id] = visual;
+            Viewport.Children.Add(body);
+        }
+
+        // Cheap: a transform change does not resend the mesh. The body's own transform is the drag preview; clear it.
+        visual.ModelVisual.Transform = PoseTransform(device);
+        visual.Body.Transform = Transform3D.Identity;
+        return visual;
+    }
+
+    /// <summary>Shows or hides the selection box, sized and placed for the device as it is now.</summary>
+    private static void Select(DeviceVisual visual, DeviceItemViewModel device)
+    {
+        if (!device.IsSelected)
+        {
+            if (visual.Box is not null)
+            {
+                visual.Body.Children.Remove(visual.Box);
+                visual.Box = null;
+            }
+
+            return;
+        }
+
+        if (visual.Box is null)
+        {
+            visual.Box = new BoundingBoxWireFrameVisual3D { Color = SelectionColor, Thickness = 2 };
+            visual.Body.Children.Add(visual.Box);
+        }
+
+        visual.Box.BoundingBox = new Rect3D(-device.WidthMm / 2000, -device.DepthMm / 2000, 0, device.WidthMm / 1000, device.DepthMm / 1000, device.HeightMm / 1000);
+        visual.Box.Transform = PoseTransform(device);
+    }
+
+    /// <summary>The model in a status color, made once per model and status so its identity stays stable.</summary>
+    private Model3D Tinted(Model3D model, DeviceStatusKind status)
+    {
+        if (!_tintCache.TryGetValue((model, status), out var tinted))
+        {
+            tinted = Tint(model, StatusMaterial(status));
+            if (tinted.CanFreeze)
+            {
+                tinted.Freeze();
+            }
+
+            _tintCache[(model, status)] = tinted;
+        }
+
+        return tinted;
+    }
+
+    private sealed class DeviceVisual(ModelVisual3D body, ModelVisual3D modelVisual, Model3D content)
+    {
+        public ModelVisual3D Body { get; } = body;
+
+        public ModelVisual3D ModelVisual { get; } = modelVisual;
+
+        public Model3D Content { get; } = content;
+
+        public BoundingBoxWireFrameVisual3D? Box { get; set; }
+    }
+
+    /// <summary>Compares the model by identity, not by value: two equal-looking models are still different objects.</summary>
+    private sealed class ModelStatusComparer : IEqualityComparer<(Model3D Model, DeviceStatusKind Status)>
+    {
+        public bool Equals((Model3D Model, DeviceStatusKind Status) x, (Model3D Model, DeviceStatusKind Status) y) =>
+            ReferenceEquals(x.Model, y.Model) && x.Status == y.Status;
+
+        public int GetHashCode((Model3D Model, DeviceStatusKind Status) obj) =>
+            HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj.Model), obj.Status);
     }
 
     /// <summary>A name tag; during a run it also carries the state's symbol and word, in the state's color.</summary>
@@ -407,7 +492,7 @@ public partial class LayoutView3D : UserControl
         var size = new Abstractions.Dimensions3D(device.WidthMm, device.DepthMm, device.HeightMm);
         if (device.Definition.Model is not { } reference || _shell is null)
         {
-            return PrimitiveModelFactory.Build(device.Category, size);
+            return Primitive(device.Category, size);
         }
 
         var path = _shell.ResolveModelPath(reference);
@@ -423,7 +508,25 @@ public partial class LayoutView3D : UserControl
         }
 
         // Stands in at the correct size until the mesh is ready, or if the file cannot be read.
-        return PrimitiveModelFactory.Build(Abstractions.DeviceCategory.Other, size);
+        return Primitive(Abstractions.DeviceCategory.Other, size);
+    }
+
+    /// <summary>A default shape, made once per category and size so its identity stays stable between rebuilds.</summary>
+    private Model3D Primitive(Abstractions.DeviceCategory category, Abstractions.Dimensions3D size)
+    {
+        var key = (category, size.WidthMm, size.DepthMm, size.HeightMm);
+        if (!_primitiveCache.TryGetValue(key, out var model))
+        {
+            model = PrimitiveModelFactory.Build(category, size);
+            if (model.CanFreeze)
+            {
+                model.Freeze();
+            }
+
+            _primitiveCache[key] = model;
+        }
+
+        return model;
     }
 
     private async Task LoadAsync(string key, string path, Application.Projects.ModelReference reference, string deviceId, Abstractions.DeviceCategory category)
@@ -434,11 +537,13 @@ public partial class LayoutView3D : UserControl
             var color = PrimitiveModelFactory.ModelColor(category);
 
             // Large assemblies take seconds to read and build, and the layout must stay usable meanwhile.
+            var started = ViewTimings.Start();
             var model = await Task.Run(async () =>
             {
                 var mesh = await library.LoadMeshAsync(path);
                 return PrimitiveModelFactory.BuildFromMesh(mesh, reference.MillimetersPerUnit, reference.Up, color);
             });
+            ViewTimings.Stop(started, "cad-load", 1);
             _meshCache[key] = model;
             _shell?.ReportModelLoaded(deviceId);
             Rebuild();

@@ -88,11 +88,12 @@
                 <Button Content="{l:T '▶ 시작'}" Style="{StaticResource PrimaryButton}" Command="{Binding StartCommand}" />
                 <Button Content="{l:T '일시정지'}" Command="{Binding PauseCommand}" />
                 <Button Content="{l:T '■ 정지'}" Command="{Binding StopCommand}" />
-                <TextBlock Text="{l:T '시간'}" Style="{StaticResource FieldLabel}" Margin="10,0,4,0" />
+                <!-- Unlabeled to keep the toolbar on one row; the tooltip and accessible name say what each one is. -->
                 <ComboBox ItemsSource="{Binding ClockChoices}" SelectedItem="{Binding SelectedClock}" DisplayMemberPath="DisplayName"
-                          IsEnabled="{Binding CanEditLayout}" Width="90" VerticalAlignment="Center" />
-                <TextBlock Text="{l:T '배속'}" Style="{StaticResource FieldLabel}" Margin="10,0,4,0" />
-                <ComboBox ItemsSource="{Binding Rates}" SelectedItem="{Binding Rate}" IsEnabled="{Binding CanEditLayout}" Width="58" VerticalAlignment="Center" />
+                          IsEnabled="{Binding CanEditLayout}" Width="100" VerticalAlignment="Center" Margin="8,2,2,2"
+                          ToolTip="{l:T '시간'}" AutomationProperties.Name="{l:T '시간'}" />
+                <ComboBox ItemsSource="{Binding Rates}" SelectedItem="{Binding Rate}" ItemStringFormat="×{0}" IsEnabled="{Binding CanEditLayout}" Width="62" VerticalAlignment="Center"
+                          ToolTip="{l:T '배속'}" AutomationProperties.Name="{l:T '배속'}" />
             </WrapPanel>
             </DockPanel>
         </Border>
