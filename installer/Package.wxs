@@ -7,11 +7,12 @@
       so other users cannot add code that the application would load
     - on uninstall, the MX Component replacement is unregistered, so MX Component programs reach the real product again
     A newer version replaces an older one in place (major upgrade). The MSI version is 0.<minor>.<build number>, because
-    Windows Installer compares only the first three parts.
+    Windows Installer compares only the first three parts. Two packages built from the same commit share a version, so
+    same-version upgrades are allowed: otherwise the second would install beside the first, sharing its files.
   -->
   <Package Name="VirtualVision" Manufacturer="VirtualVision" Version="$(ProductVersion)"
            UpgradeCode="cf7b1cbc-49fd-4e08-a9e0-51426448c9a5" Scope="perMachine" Compressed="yes">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of VirtualVision is already installed." />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of VirtualVision is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" MaximumUncompressedMediaSize="200" />
 
     <Property Id="ARPNOMODIFY" Value="1" />
