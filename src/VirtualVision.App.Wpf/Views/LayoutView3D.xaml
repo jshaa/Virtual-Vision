@@ -70,7 +70,7 @@
         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="110,0,150,6">
             <TextBlock x:Name="GridText" Style="{StaticResource OverlayText}" Foreground="#69737F" FontSize="11" Text="바닥 격자: 가는 선 0.5 m · 굵은 선 1 m" />
             <TextBlock Style="{StaticResource OverlayText}" Foreground="#69737F" FontSize="11"
-                       Text="왼쪽 클릭: 선택 (Ctrl: 추가) · 왼쪽 드래그: 선택한 장비를 바닥에서 이동 (50mm 격자, Alt: 격자 해제) · 오른쪽 드래그: 시점 회전 · 가운데 또는 Shift+오른쪽 드래그: 화면 이동 · 휠: 확대/축소 · R: 15° 회전 · 방향키: 50mm 이동 · Delete: 삭제 · F: 전체 보기" />
+                       Text="왼쪽 클릭: 선택 (Ctrl: 추가) · 왼쪽 드래그: 선택한 장비를 바닥에서 이동 (50mm 격자, Alt: 격자 해제) · 오른쪽 드래그: 시점 회전 · 가운데 또는 Shift+오른쪽 드래그: 화면 이동 · 휠: 확대/축소 · R: 15° 회전 · 방향키: 화면 방향으로 50mm 이동 (Shift 10mm, Ctrl 1mm) · Delete: 삭제 · F: 전체 보기" />
         </StackPanel>
     </Grid>
 </UserControl>

@@ -22,7 +22,6 @@ namespace VirtualVision.Views;
 public partial class LayoutView3D : UserControl
 {
     private const double SnapMm = 50;
-    private const double NudgeMm = 50;
     private const double DragThresholdPx = 3;
     private static readonly Color SelectionColor = Color.FromRgb(33, 118, 214);
     private static readonly Brush LabelBackground = Frozen(new SolidColorBrush(Color.FromArgb(0xEE, 0xFF, 0xFF, 0xFF)));
@@ -493,6 +492,7 @@ public partial class LayoutView3D : UserControl
         }
 
         Viewport.Focus();
+        DragText.Visibility = Visibility.Collapsed;
         var point = e.GetPosition(Viewport.Viewport);
         var hit = HitTestDevice(point);
         var additive = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
@@ -614,23 +614,27 @@ public partial class LayoutView3D : UserControl
                 break;
 
             // Without a selection the arrow keys keep turning the camera, as Helix does by default.
-            case Key.Left when anySelected && _shell.CanEditLayout:
-                _shell.MoveSelected(-NudgeMm, 0, 0);
-                break;
-            case Key.Right when anySelected && _shell.CanEditLayout:
-                _shell.MoveSelected(NudgeMm, 0, 0);
-                break;
-            case Key.Up when anySelected && _shell.CanEditLayout:
-                _shell.MoveSelected(0, NudgeMm, 0);
-                break;
-            case Key.Down when anySelected && _shell.CanEditLayout:
-                _shell.MoveSelected(0, -NudgeMm, 0);
+            // Up moves away from the viewer and right to the screen's right, whichever way the camera faces.
+            case Key.Left or Key.Right or Key.Up or Key.Down when anySelected && _shell.CanEditLayout && Viewport.Camera is ProjectionCamera camera:
+                var (x, y) = KeyboardNudge.ScreenDirection(e.Key, camera.LookDirection, camera.UpDirection)!.Value;
+                var step = KeyboardNudge.StepMm(Keyboard.Modifiers);
+                _shell.MoveSelected(x * step, y * step, 0);
+                ShowNudge(x * step, y * step);
                 break;
             default:
                 return;
         }
 
         e.Handled = true;
+    }
+
+    /// <summary>Says which way and how far the last key moved the selection, since the plant axis depends on the camera.</summary>
+    private void ShowNudge(double dxMm, double dyMm)
+    {
+        var axis = dxMm != 0 ? "X" : "Y";
+        var amount = dxMm != 0 ? dxMm : dyMm;
+        DragText.Text = string.Create(CultureInfo.InvariantCulture, $"방향키 이동: {axis} {amount:+0;-0} mm (Shift 10 mm, Ctrl 1 mm)");
+        DragText.Visibility = Visibility.Visible;
     }
 
     private void FocusSelected()

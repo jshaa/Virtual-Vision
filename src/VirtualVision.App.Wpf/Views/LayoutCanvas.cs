@@ -22,7 +22,6 @@ public sealed class LayoutCanvas : FrameworkElement
     private const double MaxScale = 2.0;
     private const double RulerSize = 22;
     private const double SnapMm = 50;
-    private const double NudgeMm = 50;
     private const double RotateSnapDeg = 15;
     private const double HandleGap = 22;
     private const double HandleRadius = 6;
@@ -299,17 +298,11 @@ public sealed class LayoutCanvas : FrameworkElement
                 }
 
                 break;
-            case Key.Left:
-                _shell.MoveSelected(-NudgeMm, 0, 0);
-                break;
-            case Key.Right:
-                _shell.MoveSelected(NudgeMm, 0, 0);
-                break;
-            case Key.Up:
-                _shell.MoveSelected(0, NudgeMm, 0);
-                break;
-            case Key.Down:
-                _shell.MoveSelected(0, -NudgeMm, 0);
+            case Key.Left or Key.Right or Key.Up or Key.Down:
+                // The plan is drawn with +Y up, so the arrows map straight onto it.
+                var (x, y) = KeyboardNudge.PlanDirection(e.Key)!.Value;
+                var step = KeyboardNudge.StepMm(Keyboard.Modifiers);
+                _shell.MoveSelected(x * step, y * step, 0);
                 break;
             case Key.R:
                 _shell.RotateSelected((Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -15 : 15);

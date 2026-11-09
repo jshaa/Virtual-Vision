@@ -176,7 +176,7 @@
                             <views:StatusLegend HorizontalAlignment="Left" VerticalAlignment="Top" Margin="30,28,0,0"
                                                 Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}" />
                             <TextBlock HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="30,0,150,6" Foreground="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap"
-                                       Text="휠: 확대/축소 · 우클릭 드래그: 화면 이동 · 드래그: 선택/이동 (Alt: 격자 해제) · ● 핸들 드래그: 회전 (15° 단위, Alt: 1°) · R: 15° 회전 · 방향키: 50mm 이동 · F: 전체 보기" />
+                                       Text="휠: 확대/축소 · 우클릭 드래그: 화면 이동 · 드래그: 선택/이동 (Alt: 격자 해제) · ● 핸들 드래그: 회전 (15° 단위, Alt: 1°) · R: 15° 회전 · 방향키: 50mm 이동 (Shift 10mm, Ctrl 1mm) · F: 전체 보기" />
                         </Grid>
                     </DockPanel>
                 </TabItem>
