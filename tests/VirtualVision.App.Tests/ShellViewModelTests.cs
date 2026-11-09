@@ -194,6 +194,76 @@ public sealed class ShellViewModelTests
     }
 
     [Fact]
+    public void SetSelectedYaw_FromTheRotationHandle_NormalizesAndUndoesAsOneStep()
+    {
+        var (shell, _) = Create();
+        shell.AddDeviceAt("camera.virtual", 0, 0);
+
+        shell.SetSelectedYaw(-90);
+        Assert.Equal(270, shell.Devices[0].YawDeg);
+        shell.SetSelectedYaw(450);
+        Assert.Equal(90, shell.Devices[0].YawDeg);
+
+        shell.UndoCommand.Execute(null);
+        Assert.Equal(270, shell.Devices[0].YawDeg);
+        shell.UndoCommand.Execute(null);
+        Assert.Equal(0, shell.Devices[0].YawDeg);
+
+        shell.SetSelectedYaw(double.NaN);
+        Assert.Equal(0, shell.Devices[0].YawDeg);
+    }
+
+    [Fact]
+    public void StackedDevices_AreNotWarned_ButBelowFloorIs()
+    {
+        var (shell, _) = Create();
+        shell.AddDeviceAt("motion.virtual", 0, 0);
+        shell.AddDeviceAt("camera.virtual", 0, 0);
+        Assert.Single(shell.LayoutIssues);
+
+        // The camera goes up above the gantry: same footprint, different height.
+        shell.Devices[1].Z = 1200;
+        Assert.Empty(shell.LayoutIssues);
+
+        shell.Devices[1].Z = -30;
+        Assert.Contains(shell.LayoutIssues, i => i.Contains("바닥", StringComparison.Ordinal));
+        Assert.True(shell.Devices[1].HasLayoutIssue);
+    }
+
+    [Fact]
+    public void SelectionSummary_ShowsSizeAndPlacement()
+    {
+        var (shell, _) = Create();
+        shell.AddDeviceAt("motion.virtual", 1200, 300);
+
+        Assert.Contains("800 × 600 × 500 mm", shell.SelectionSummary, StringComparison.Ordinal);
+        Assert.Contains("X 1200, Y 300, Z 0 mm", shell.SelectionSummary, StringComparison.Ordinal);
+
+        shell.AddDeviceAt("camera.virtual", 3000, 0);
+        shell.SelectMany(shell.Devices.Select(d => d.Id));
+        Assert.StartsWith("2개 선택", shell.SelectionSummary, StringComparison.Ordinal);
+
+        shell.SelectOnly(null);
+        Assert.StartsWith("선택 없음", shell.SelectionSummary, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ModelFailure_IsShownOnTheDevice_UntilTheModelLoads()
+    {
+        var (shell, _) = Create();
+        shell.AddDeviceAt("camera.virtual", 0, 0);
+        var device = shell.Devices[0];
+
+        shell.ReportModelFailure(device.Id, "파일을 찾을 수 없습니다");
+        Assert.True(device.HasModelError);
+        Assert.Contains("파일을 찾을 수 없습니다", device.ModelError, StringComparison.Ordinal);
+        Assert.Contains(shell.Alarms, a => a.Source == device.Id);
+
+        shell.ReportModelLoaded(device.Id);
+        Assert.False(device.HasModelError);
+    }
+
+    [Fact]
     public void Settings_RejectBadJson_WithAMessage()
     {
         var (shell, _) = Create();
@@ -377,6 +447,70 @@ public sealed class ShellViewModelTests
             await shell.ArmFaultCommand.ExecuteAsync(null);
             Assert.Contains("0에서 1", shell.StatusText);
         }
+    }
+
+    [Fact]
+    public async Task OperationTest_ShowsWorkingAbnormalAndNotWorking_WithTheReason()
+    {
+        var (shell, _) = Create();
+        await using (shell)
+        {
+            shell.AddDeviceAt("motion.virtual", 0, 0);
+            shell.AddDeviceAt("camera.virtual", 2000, 0);
+            var gantry = shell.Devices[0];
+            Assert.Equal(DeviceStatusKind.NotWorking, gantry.StatusKind);
+
+            await shell.StartCommand.ExecuteAsync(null);
+            await TickUntil(shell, () => shell.WorkingCount == 2);
+            Assert.Equal(0, shell.AbnormalCount);
+            Assert.Equal("정상적으로 작동", gantry.StatusText);
+            Assert.False(gantry.HasStatusReason);
+
+            // A servo alarm strikes halfway through the homing move.
+            shell.SelectOnly(gantry.Id);
+            gantry.FaultKind = "servo-alarm";
+            await shell.ArmFaultCommand.ExecuteAsync(null);
+            await gantry.ManualCommands.Single(c => c.Id == "home").ExecuteCommand.ExecuteAsync(null);
+            await TickUntil(shell, () => gantry.StatusKind == DeviceStatusKind.Abnormal);
+            Assert.Equal(1, shell.AbnormalCount);
+            Assert.Equal(1, shell.WorkingCount);
+            Assert.Equal("비정상 작동 (알람)", gantry.StatusText);
+            Assert.True(gantry.HasStatusReason);
+
+            // The state can reach the screen one tick before the device's alarm event; the reason then follows.
+            await TickUntil(shell, () => gantry.StatusReasonText.Contains("Alarm: SERVO", StringComparison.Ordinal));
+
+            await shell.ClearFaultsCommand.ExecuteAsync(null);
+            await gantry.ManualCommands.Single(c => c.Id == "reset").ExecuteCommand.ExecuteAsync(null);
+            await TickUntil(shell, () => gantry.StatusKind == DeviceStatusKind.Working);
+            Assert.Empty(gantry.StatusReason);
+
+            await shell.StopCommand.ExecuteAsync(null);
+            Assert.Equal(2, shell.NotWorkingCount);
+            Assert.Equal("작동안함", gantry.StatusText);
+        }
+    }
+
+    [Fact]
+    public void Abnormal_WithoutAReason_PointsToTheLog()
+    {
+        var (shell, _) = Create();
+        shell.AddDeviceAt("camera.virtual", 0, 0);
+        var device = shell.Devices[0];
+
+        device.Health = DeviceHealth.Faulted;
+
+        Assert.True(device.HasStatusReason);
+        Assert.Contains("로그", device.StatusReasonText, StringComparison.Ordinal);
+
+        device.NoteProblem("00:00:00.900", "fault.fired", "drop-frame");
+        device.NoteProblem("00:00:01.000", "device.health", "Faulted: boom");
+        device.NoteProblem("00:00:01.000", "fault.fired", "drop-frame");
+        Assert.Equal("원인: 00:00:01.000 Faulted: boom (device.health)", device.StatusReasonText);
+
+        device.Health = DeviceHealth.Running;
+        Assert.False(device.HasStatusReason);
+        Assert.Empty(device.StatusReason);
     }
 
     /// <summary>B1: a port conflict used to end the whole process. It now appears as an alarm, and the run continues.</summary>

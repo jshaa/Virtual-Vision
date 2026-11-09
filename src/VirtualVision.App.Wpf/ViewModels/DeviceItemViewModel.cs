@@ -86,7 +86,11 @@ public sealed partial class ManualCommandViewModel : ObservableObject
 /// <summary>A device placed on the line: its layout properties, plus live state while running.</summary>
 public sealed partial class DeviceItemViewModel : ObservableObject
 {
+    /// <summary>The event kind a device publishes when its health changes.</summary>
+    public const string HealthEventKind = "device.health";
+
     private readonly ProjectEditor _editor;
+    private bool _reasonFromHealth;
 
     [ObservableProperty]
     private bool _isSelected;
@@ -117,6 +121,14 @@ public sealed partial class DeviceItemViewModel : ObservableObject
 
     [ObservableProperty]
     private string _faultText = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusReasonText))]
+    private string _statusReason = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasModelError))]
+    private string _modelError = string.Empty;
 
     /// <summary>Creates the item.</summary>
     /// <param name="definition">The device in the project.</param>
@@ -201,6 +213,27 @@ public sealed partial class DeviceItemViewModel : ObservableObject
         set => EditPose(p => p.YawDeg = value);
     }
 
+    /// <summary>Position and rotation in one line, such as "X 1200, Y 0, Z 700 mm · 회전 90°".</summary>
+    public string PlacementText => string.Create(CultureInfo.InvariantCulture, $"X {X:0.#}, Y {Y:0.#}, Z {Z:0.#} mm · 회전 {YawDeg:0.#}°");
+
+    /// <summary>The state shown during an operation test.</summary>
+    public DeviceStatusKind StatusKind => DeviceStatus.From(Health);
+
+    /// <summary>The state's label, such as "비정상 작동 (알람)".</summary>
+    public string StatusText => DeviceStatus.Describe(Health);
+
+    /// <summary>The state's symbol.</summary>
+    public string StatusGlyph => DeviceStatus.Glyph(StatusKind);
+
+    /// <summary>True when there is a reason worth showing: the device is abnormal and something said why.</summary>
+    public bool HasStatusReason => StatusKind == DeviceStatusKind.Abnormal;
+
+    /// <summary>Why the device is abnormal, or a pointer to the log when it did not say.</summary>
+    public string StatusReasonText => StatusReason.Length > 0 ? "원인: " + StatusReason : "원인을 보고받지 못했습니다. 로그 탭을 확인하세요.";
+
+    /// <summary>True when the device's CAD model could not be shown.</summary>
+    public bool HasModelError => ModelError.Length > 0;
+
     /// <summary>The 3D model file name, or a note that the default shape is used.</summary>
     public string ModelText => Definition.Model is { } model ? Path.GetFileName(model.Path) : "기본 형상";
 
@@ -255,8 +288,43 @@ public sealed partial class DeviceItemViewModel : ObservableObject
     public void ClearLiveState()
     {
         Health = DeviceHealth.Stopped;
+        StatusReason = string.Empty;
+        _reasonFromHealth = false;
         Values.Clear();
         ManualCommands.Clear();
+    }
+
+    /// <summary>Records the latest warning or error the device reported, shown as the reason while it is abnormal.</summary>
+    /// <param name="time">When it happened, in simulation time.</param>
+    /// <param name="kind">The event kind, such as "device.health".</param>
+    /// <param name="detail">What the device said.</param>
+    public void NoteProblem(string time, string kind, string detail)
+    {
+        // The device's own word on why it changed state outranks warnings around it, such as the injected fault that
+        // caused it, which can arrive in the same batch just after.
+        var fromHealth = kind == HealthEventKind;
+        if (!fromHealth && _reasonFromHealth)
+        {
+            return;
+        }
+
+        _reasonFromHealth = fromHealth;
+        var text = string.IsNullOrWhiteSpace(detail) ? kind : $"{detail} ({kind})";
+        StatusReason = string.IsNullOrEmpty(time) ? text : $"{time} {text}";
+    }
+
+    partial void OnHealthChanged(DeviceHealth value)
+    {
+        OnPropertyChanged(nameof(StatusKind));
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(StatusGlyph));
+        OnPropertyChanged(nameof(HasStatusReason));
+        if (DeviceStatus.From(value) == DeviceStatusKind.Working)
+        {
+            // Recovered: an old reason would only mislead the next time something goes wrong.
+            StatusReason = string.Empty;
+            _reasonFromHealth = false;
+        }
     }
 
     private void EditPose(Action<Pose> change)

@@ -11,8 +11,7 @@
         <conv:NullToVisibilityConverter x:Key="NullToVisibility" />
         <conv:BoolToVisibilityConverter x:Key="BoolToVisibility" />
         <conv:SeverityToBrushConverter x:Key="SeverityToBrush" />
-        <conv:HealthToBrushConverter x:Key="HealthToBrush" />
-        <conv:HealthToTextConverter x:Key="HealthToText" />
+        <conv:StatusToBrushConverter x:Key="StatusToBrush" />
         <DataTemplate x:Key="LogLineTemplate">
             <TextBlock Foreground="{Binding Severity, Converter={StaticResource SeverityToBrush}}" TextWrapping="NoWrap">
                 <Run Text="{Binding Time, Mode=OneWay}" /> <Run Text="{Binding Source, Mode=OneWay}" FontWeight="SemiBold" /> <Run Text="{Binding Kind, Mode=OneWay}" /> <Run Text="{Binding Detail, Mode=OneWay}" />
@@ -116,19 +115,29 @@
                     </DockPanel>
                     <DockPanel Grid.Row="1" Margin="0,8,0,0">
                         <TextBlock DockPanel.Dock="Top" Text="배치된 디바이스" FontWeight="SemiBold" Margin="0,0,0,4" />
+                        <views:StatusLegend DockPanel.Dock="Top" Margin="0,0,0,4" FontSize="11"
+                                            Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}" />
                         <ListBox x:Name="DeviceList" ItemsSource="{Binding Devices}" SelectionMode="Extended" BorderBrush="{StaticResource Border}">
                             <ListBox.ItemContainerStyle>
                                 <Style TargetType="ListBoxItem">
                                     <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
                                     <Setter Property="AutomationProperties.Name" Value="{Binding Id}" />
+                                    <Setter Property="AutomationProperties.ItemStatus" Value="{Binding StatusText}" />
+                                    <Setter Property="ToolTip" Value="{Binding StatusText}" />
                                 </Style>
                             </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Ellipse Width="9" Height="9" Margin="0,0,6,0" Fill="{Binding Health, Converter={StaticResource HealthToBrush}}" />
-                                        <TextBlock Text="{Binding DisplayName}" />
-                                    </StackPanel>
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Left" Text="{Binding StatusGlyph}" Width="16" FontWeight="Bold"
+                                                   Foreground="{Binding StatusKind, Converter={StaticResource StatusToBrush}}" />
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding StatusText}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                                       Foreground="{Binding StatusKind, Converter={StaticResource StatusToBrush}}"
+                                                       Visibility="{Binding DataContext.IsRunning, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}}" />
+                                        </StackPanel>
+                                    </DockPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
@@ -164,8 +173,10 @@
                             <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,28,8,0" Orientation="Horizontal">
                                 <Button Content="전체 보기" Click="FitButton_Click" ToolTip="F" />
                             </StackPanel>
-                            <TextBlock HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="30,0,0,6" Foreground="{StaticResource Muted}" FontSize="11"
-                                       Text="휠: 확대/축소 · 우클릭 드래그: 이동 · 드래그: 선택/이동 (Alt: 격자 해제) · R: 회전 · 방향키: 미세 이동" />
+                            <views:StatusLegend HorizontalAlignment="Left" VerticalAlignment="Top" Margin="30,28,0,0"
+                                                Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="30,0,150,6" Foreground="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap"
+                                       Text="휠: 확대/축소 · 우클릭 드래그: 화면 이동 · 드래그: 선택/이동 (Alt: 격자 해제) · ● 핸들 드래그: 회전 (15° 단위, Alt: 1°) · R: 15° 회전 · 방향키: 50mm 이동 · F: 전체 보기" />
                         </Grid>
                     </DockPanel>
                 </TabItem>
@@ -198,13 +209,22 @@
                 <Grid>
                     <TextBlock Text="디바이스를 선택하면 속성이 표시됩니다." Foreground="{StaticResource Muted}" Margin="12"
                                Visibility="{Binding SelectedDevice, Converter={StaticResource NullToVisibility}, ConverterParameter=invert}" TextWrapping="Wrap" />
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding SelectedDevice, Converter={StaticResource NullToVisibility}}">
+                    <DockPanel Visibility="{Binding SelectedDevice, Converter={StaticResource NullToVisibility}}">
+                    <!-- Pinned above the scrolling properties, so the state and its reason stay in view during a test. -->
+                    <Border DockPanel.Dock="Top" DataContext="{Binding SelectedDevice}" Margin="10,10,10,4"
+                            BorderThickness="3,0,0,0" BorderBrush="{Binding StatusKind, Converter={StaticResource StatusToBrush}}" Padding="6,2" Background="#F6F7F9"
+                            AutomationProperties.Name="장비 상태">
+                        <StackPanel>
+                            <TextBlock FontWeight="SemiBold" Foreground="{Binding StatusKind, Converter={StaticResource StatusToBrush}}">
+                                <Run Text="{Binding StatusGlyph, Mode=OneWay}" /> <Run Text="{Binding StatusText, Mode=OneWay}" />
+                            </TextBlock>
+                            <TextBlock Text="{Binding StatusReasonText}" Foreground="{StaticResource Danger}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"
+                                       Visibility="{Binding HasStatusReason, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="10" DataContext="{Binding SelectedDevice}">
-                            <StackPanel Orientation="Horizontal">
-                                <Ellipse Width="11" Height="11" Margin="0,0,6,0" Fill="{Binding Health, Converter={StaticResource HealthToBrush}}" />
-                                <TextBlock Text="{Binding Health, Converter={StaticResource HealthToText}}" Foreground="{StaticResource Muted}" />
-                            </StackPanel>
-                            <TextBox Text="{Binding DisplayName, UpdateSourceTrigger=LostFocus}" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,0"
+                            <TextBox Text="{Binding DisplayName, UpdateSourceTrigger=LostFocus}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,0"
                                      IsEnabled="{Binding DataContext.CanEditLayout, RelativeSource={RelativeSource AncestorType=Window}}" />
                             <TextBlock Foreground="{StaticResource Muted}" FontSize="12" Margin="0,2,0,0">
                                 <Run Text="{Binding Id, Mode=OneWay}" /> · <Run Text="{Binding TypeName, Mode=OneWay}" />
@@ -236,6 +256,8 @@
 
                             <TextBlock Text="3D 모델" Style="{StaticResource SectionTitle}" />
                             <TextBlock Text="{Binding ModelText}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding ModelError}" Foreground="{StaticResource Danger}" FontSize="12" TextWrapping="Wrap"
+                                       Visibility="{Binding HasModelError, Converter={StaticResource BoolToVisibility}}" />
                             <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                                 <Button Content="CAD 변경" Command="{Binding DataContext.LoadModelCommand, RelativeSource={RelativeSource AncestorType=Window}}" Margin="0,0,2,0" />
                                 <Button Content="단위·방향" Command="{Binding DataContext.EditModelCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
@@ -325,6 +347,7 @@
                             </DockPanel>
                         </StackPanel>
                     </ScrollViewer>
+                    </DockPanel>
                 </Grid>
             </Border>
         </Grid>

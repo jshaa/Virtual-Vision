@@ -1,0 +1,19 @@
+<UserControl x:Class="VirtualVision.Views.StatusLegend"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AutomationProperties.Name="상태 범례">
+    <!-- Binds to the shell's counts. Symbol, word and color appear together, so color is never the only cue. -->
+    <Border Background="#F2FFFFFF" BorderBrush="#D5DAE1" BorderThickness="1" CornerRadius="3" Padding="8,3">
+        <WrapPanel>
+            <TextBlock Margin="0,0,12,0" Foreground="#2E9E5B" FontWeight="SemiBold">
+                <Run Text="✔ 정상적으로 작동" /> <Run Text="{Binding WorkingCount, Mode=OneWay}" />
+            </TextBlock>
+            <TextBlock Margin="0,0,12,0" Foreground="#D13438" FontWeight="SemiBold">
+                <Run Text="✖ 비정상 작동" /> <Run Text="{Binding AbnormalCount, Mode=OneWay}" />
+            </TextBlock>
+            <TextBlock Foreground="#6B717A" FontWeight="SemiBold">
+                <Run Text="■ 작동안함" /> <Run Text="{Binding NotWorkingCount, Mode=OneWay}" />
+            </TextBlock>
+        </WrapPanel>
+    </Border>
+</UserControl>

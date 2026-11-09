@@ -1,18 +1,76 @@
 <UserControl x:Class="VirtualVision.Views.LayoutView3D"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:h="http://helix-toolkit.org/wpf">
-    <h:HelixViewport3D x:Name="Viewport" ShowCoordinateSystem="True" ShowViewCube="True" 
-                       ModelUpDirection="0,0,1" Background="#FAFBFC">
-        <h:HelixViewport3D.Camera>
-            <PerspectiveCamera Position="4,-6,4" LookDirection="-4,6,-4" UpDirection="0,0,1" FieldOfView="45" />
-        </h:HelixViewport3D.Camera>
-        <h:DefaultLights />
-        <ModelVisual3D>
-            <ModelVisual3D.Content>
-                <AmbientLight Color="#5A5A5A" />
-            </ModelVisual3D.Content>
-        </ModelVisual3D>
-        <h:GridLinesVisual3D x:Name="FloorGrid" Width="6" Length="6" MinorDistance="0.5" MajorDistance="1" Thickness="0.006" Fill="#B4BBC6" />
-    </h:HelixViewport3D>
+             xmlns:h="http://helix-toolkit.org/wpf"
+             xmlns:views="clr-namespace:VirtualVision.Views">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisible" />
+        <Style x:Key="OverlayText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#2D343E" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="OverlayPanel" TargetType="Border">
+            <Setter Property="Background" Value="#F2FFFFFF" />
+            <Setter Property="BorderBrush" Value="#D5DAE1" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Padding" Value="8,3" />
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <!-- Left button is ours (select, move); Helix keeps the right and middle buttons and the wheel for the camera. -->
+        <h:HelixViewport3D x:Name="Viewport" ShowCoordinateSystem="True" ShowViewCube="True" Focusable="True"
+                           ModelUpDirection="0,0,1" Background="#FAFBFC"
+                           PreviewMouseLeftButtonDown="Viewport_PreviewMouseLeftButtonDown"
+                           PreviewMouseMove="Viewport_PreviewMouseMove"
+                           PreviewMouseLeftButtonUp="Viewport_PreviewMouseLeftButtonUp"
+                           PreviewKeyDown="Viewport_PreviewKeyDown"
+                           CameraChanged="Viewport_CameraChanged"
+                           SizeChanged="Viewport_SizeChanged">
+            <h:HelixViewport3D.Camera>
+                <PerspectiveCamera Position="4,-6,4" LookDirection="-4,6,-4" UpDirection="0,0,1" FieldOfView="45" />
+            </h:HelixViewport3D.Camera>
+            <h:DefaultLights />
+            <ModelVisual3D>
+                <ModelVisual3D.Content>
+                    <AmbientLight Color="#5A5A5A" />
+                </ModelVisual3D.Content>
+            </ModelVisual3D>
+            <h:GridLinesVisual3D x:Name="FloorGrid" Width="6" Length="6" MinorDistance="0.5" MajorDistance="1" Thickness="0.006" Fill="#B4BBC6" />
+        </h:HelixViewport3D>
+
+        <!-- Device names, drawn flat over the scene so they stay sharp and are never hidden behind another model. -->
+        <Canvas x:Name="LabelLayer" IsHitTestVisible="False" ClipToBounds="True" />
+
+        <!-- Selection readout and status legend -->
+        <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,8,0,0" MaxWidth="560">
+            <Border Style="{StaticResource OverlayPanel}" AutomationProperties.Name="선택 정보">
+                <StackPanel>
+                    <TextBlock x:Name="SelectionText" Text="{Binding SelectionSummary}" Style="{StaticResource OverlayText}" />
+                    <TextBlock x:Name="DragText" Style="{StaticResource OverlayText}" Foreground="#2176D6" FontWeight="SemiBold" Visibility="Collapsed" />
+                </StackPanel>
+            </Border>
+            <views:StatusLegend Margin="0,4,0,0" x:Name="Legend" Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisible}}" />
+        </StackPanel>
+
+        <!-- View tools -->
+        <WrapPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,0" MaxWidth="420">
+            <Button Content="전체 보기" Click="Fit_Click" ToolTip="모든 장비가 보이게 맞춥니다 (F)" />
+            <Button Content="선택 보기" Click="FocusSelected_Click" ToolTip="선택한 장비를 가운데 크게 봅니다 (Space)" />
+            <Button Content="위" Click="ViewTop_Click" ToolTip="위에서 내려다봅니다" />
+            <Button Content="정면" Click="ViewFront_Click" ToolTip="-Y 쪽에서 봅니다" />
+            <Button Content="측면" Click="ViewSide_Click" ToolTip="+X 쪽에서 봅니다" />
+            <Button Content="등각" Click="ViewIso_Click" ToolTip="비스듬히 위에서 봅니다" />
+            <CheckBox x:Name="ShowLabels" Content="이름 표시" IsChecked="True" VerticalAlignment="Center" Margin="6,0,0,0"
+                      Checked="ShowLabels_Changed" Unchecked="ShowLabels_Changed" />
+        </WrapPanel>
+
+        <!-- Scale and controls -->
+        <StackPanel HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="110,0,150,6">
+            <TextBlock x:Name="GridText" Style="{StaticResource OverlayText}" Foreground="#69737F" FontSize="11" Text="바닥 격자: 가는 선 0.5 m · 굵은 선 1 m" />
+            <TextBlock Style="{StaticResource OverlayText}" Foreground="#69737F" FontSize="11"
+                       Text="왼쪽 클릭: 선택 (Ctrl: 추가) · 왼쪽 드래그: 선택한 장비를 바닥에서 이동 (50mm 격자, Alt: 격자 해제) · 오른쪽 드래그: 시점 회전 · 가운데 또는 Shift+오른쪽 드래그: 화면 이동 · 휠: 확대/축소 · R: 15° 회전 · 방향키: 50mm 이동 · Delete: 삭제 · F: 전체 보기" />
+        </StackPanel>
+    </Grid>
 </UserControl>

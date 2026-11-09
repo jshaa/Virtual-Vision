@@ -132,6 +132,18 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty]
     private string _bottomInfo = string.Empty;
 
+    [ObservableProperty]
+    private int _workingCount;
+
+    [ObservableProperty]
+    private int _abnormalCount;
+
+    [ObservableProperty]
+    private int _notWorkingCount;
+
+    [ObservableProperty]
+    private string _selectionSummary = string.Empty;
+
     private WorkMode _mode = WorkMode.Design;
 
     /// <summary>Creates the view model.</summary>
@@ -424,6 +436,30 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         _editor.SetPoses(poses);
     }
 
+    /// <summary>Turns the selected devices to an absolute rotation as one undoable step, as the 2D rotation handle does.</summary>
+    /// <param name="degrees">The rotation, in degrees. Any value is accepted and stored as 0 to 360.</param>
+    public void SetSelectedYaw(double degrees)
+    {
+        if (!CanEditLayout || !double.IsFinite(degrees))
+        {
+            return;
+        }
+
+        var yaw = ((degrees % 360) + 360) % 360;
+        var poses = new Dictionary<string, Pose>();
+        foreach (var device in Devices.Where(d => d.IsSelected && d.YawDeg != yaw))
+        {
+            var pose = device.Definition.Pose.Clone();
+            pose.YawDeg = yaw;
+            poses[device.Id] = pose;
+        }
+
+        if (poses.Count > 0)
+        {
+            _editor.SetPoses(poses, "회전");
+        }
+    }
+
     /// <summary>Rotates the selected devices as one undoable step.</summary>
     /// <param name="degrees">The rotation to add.</param>
     public void RotateSelected(double degrees)
@@ -516,7 +552,24 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Reports that a device's 3D model could not be loaded. The view falls back to the default shape.</summary>
     /// <param name="deviceId">The device.</param>
     /// <param name="reason">Why it failed.</param>
-    public void ReportModelFailure(string deviceId, string reason) => AddAlarm(deviceId, "3D 모델", reason, SimEventSeverity.Warning);
+    public void ReportModelFailure(string deviceId, string reason)
+    {
+        AddAlarm(deviceId, "3D 모델", reason, SimEventSeverity.Warning);
+        if (Devices.FirstOrDefault(d => d.Id == deviceId) is { } device)
+        {
+            device.ModelError = "3D 모델을 표시할 수 없어 기본 형상으로 대신합니다: " + reason;
+        }
+    }
+
+    /// <summary>Reports that a device's 3D model is shown, clearing an earlier failure.</summary>
+    /// <param name="deviceId">The device.</param>
+    public void ReportModelLoaded(string deviceId)
+    {
+        if (Devices.FirstOrDefault(d => d.Id == deviceId) is { } device)
+        {
+            device.ModelError = string.Empty;
+        }
+    }
 
     /// <summary>Asks about unsaved changes and stops any run before the window closes.</summary>
     /// <returns>False when the user chose to stay.</returns>
@@ -542,6 +595,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     {
         OnPropertyChanged(nameof(CanEditLayout));
         NotifyCommands();
+        CountStatuses();
         LayoutChanged?.Invoke();
     }
 
@@ -655,8 +709,22 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     {
         var selected = Devices.Where(d => d.IsSelected).ToList();
         SelectedDevice = selected.Count == 1 ? selected[0] : null;
+        SelectionSummary = selected.Count switch
+        {
+            0 => "선택 없음: 장비를 클릭하면 크기와 위치가 표시됩니다",
+            1 => $"{selected[0].DisplayName} · {selected[0].WidthMm:0.#} × {selected[0].DepthMm:0.#} × {selected[0].HeightMm:0.#} mm · {selected[0].PlacementText}",
+            _ => $"{selected.Count}개 선택 · 함께 이동하고 회전합니다",
+        };
         DeleteSelectedCommand.NotifyCanExecuteChanged();
+        CountStatuses();
         LayoutChanged?.Invoke();
+    }
+
+    private void CountStatuses()
+    {
+        WorkingCount = Devices.Count(d => d.StatusKind == DeviceStatusKind.Working);
+        AbnormalCount = Devices.Count(d => d.StatusKind == DeviceStatusKind.Abnormal);
+        NotWorkingCount = Devices.Count(d => d.StatusKind == DeviceStatusKind.NotWorking);
     }
 
     private void ValidateLayout()
@@ -1253,11 +1321,23 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
         var batch = _pump.ReadBatch(20_000);
         var start = Math.Max(0, batch.Count - MaxLinesPerTick);
+        Dictionary<string, DeviceItemViewModel>? byId = null;
         for (var i = 0; i < batch.Count; i++)
         {
             var e = batch[i];
             var line = new LogLine(e.Time.ToString(), e.Source, e.Kind, e.Detail, e.Severity);
             Remember(line);
+
+            // Kept even for lines dropped from the display below, so the device always shows its latest reason.
+            if (e.Severity != SimEventSeverity.Info)
+            {
+                byId ??= Devices.ToDictionary(d => d.Id, StringComparer.Ordinal);
+                if (byId.TryGetValue(e.Source, out var device))
+                {
+                    device.NoteProblem(line.Time, e.Kind, e.Detail);
+                }
+            }
+
             if (i < start)
             {
                 continue; // Too fast to read anyway. The saved log still has it.
@@ -1357,6 +1437,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
         if (changed)
         {
+            CountStatuses();
             LayoutChanged?.Invoke();
         }
     }

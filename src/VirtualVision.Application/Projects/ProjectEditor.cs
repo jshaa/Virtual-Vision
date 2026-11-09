@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using VirtualVision.Abstractions;
 
@@ -288,7 +289,11 @@ public sealed record LayoutIssue(string DeviceA, string DeviceB, string Message)
 /// <summary>Checks a layout for physical conflicts using each device's real footprint and rotation.</summary>
 public static class LayoutValidator
 {
-    /// <summary>Finds overlapping devices, and devices closer than the clearance.</summary>
+    /// <summary>
+    /// Finds devices below the floor, overlapping devices, and devices closer than the clearance. Two devices conflict
+    /// only when their height ranges also meet, so a camera mounted above a table is not reported. A device below the
+    /// floor is reported with its own id as both <see cref="LayoutIssue.DeviceA"/> and <see cref="LayoutIssue.DeviceB"/>.
+    /// </summary>
     /// <param name="project">The project.</param>
     /// <param name="footprintOf">Gets the size of a device, or null if its type is unknown.</param>
     /// <param name="clearanceMm">Required gap between devices.</param>
@@ -298,21 +303,31 @@ public static class LayoutValidator
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(footprintOf);
         var placed = new List<(DeviceDefinition Device, Dimensions3D Size)>();
+        var issues = new List<LayoutIssue>();
         foreach (var device in project.Devices)
         {
+            if (device.Pose.Z < 0)
+            {
+                issues.Add(new LayoutIssue(device.Id, device.Id, string.Create(CultureInfo.InvariantCulture, $"{device.DisplayName}이(가) 바닥(Z=0)보다 {-device.Pose.Z:0.#}mm 아래에 있습니다.")));
+            }
+
             if (footprintOf(device) is { } size)
             {
                 placed.Add((device, size));
             }
         }
 
-        var issues = new List<LayoutIssue>();
         for (var i = 0; i < placed.Count; i++)
         {
             for (var j = i + 1; j < placed.Count; j++)
             {
                 var (a, sizeA) = placed[i];
                 var (b, sizeB) = placed[j];
+                if (!SharesHeight(a.Pose, sizeA, b.Pose, sizeB))
+                {
+                    continue;
+                }
+
                 if (Overlaps(a.Pose, sizeA, b.Pose, sizeB, 0))
                 {
                     issues.Add(new LayoutIssue(a.Id, b.Id, $"{a.DisplayName}와(과) {b.DisplayName}의 외곽이 겹칩니다."));
@@ -355,6 +370,27 @@ public static class LayoutValidator
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Tests whether two devices occupy some of the same height. Each spans from its pose's Z (its base) up by its height.
+    /// Touching, such as a part resting on a table top, does not count.
+    /// </summary>
+    /// <param name="poseA">First device's pose.</param>
+    /// <param name="sizeA">First device's size.</param>
+    /// <param name="poseB">Second device's pose.</param>
+    /// <param name="sizeB">Second device's size.</param>
+    /// <returns>True when their height ranges overlap.</returns>
+    public static bool SharesHeight(Pose poseA, Dimensions3D sizeA, Pose poseB, Dimensions3D sizeB)
+    {
+        ArgumentNullException.ThrowIfNull(poseA);
+        ArgumentNullException.ThrowIfNull(poseB);
+
+        // A flat device still takes up space; without a minimum two flat devices at the same height would never meet.
+        const double MinHeightMm = 1;
+        var topA = poseA.Z + Math.Max(sizeA.HeightMm, MinHeightMm);
+        var topB = poseB.Z + Math.Max(sizeB.HeightMm, MinHeightMm);
+        return poseA.Z < topB && poseB.Z < topA;
     }
 
     private static (double X, double Y) Direction(double degrees)

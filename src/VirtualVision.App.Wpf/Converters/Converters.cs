@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
 using VirtualVision.Abstractions;
+using VirtualVision.ViewModels;
 
 namespace VirtualVision.Converters;
 
@@ -72,34 +73,42 @@ public sealed class SeverityToBrushConverter : IValueConverter
     }
 }
 
-/// <summary>Colors a device's lamp by health.</summary>
-public sealed class HealthToBrushConverter : IValueConverter
+/// <summary>
+/// Colors a device's status: green for 정상적으로 작동, red for 비정상 작동, gray for 작동안함. Takes a
+/// <see cref="DeviceStatusKind"/> or a <see cref="DeviceHealth"/>.
+/// </summary>
+public sealed class StatusToBrushConverter : IValueConverter
 {
+    private static readonly Brush Working = Brush(DeviceStatusKind.Working);
+    private static readonly Brush Abnormal = Brush(DeviceStatusKind.Abnormal);
+    private static readonly Brush NotWorking = Brush(DeviceStatusKind.NotWorking);
+
+    /// <summary>The brush for a state, shared and frozen.</summary>
+    /// <param name="kind">The state.</param>
+    /// <returns>The brush.</returns>
+    public static Brush For(DeviceStatusKind kind) => kind switch
+    {
+        DeviceStatusKind.Working => Working,
+        DeviceStatusKind.Abnormal => Abnormal,
+        _ => NotWorking,
+    };
+
     /// <inheritdoc />
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value switch
     {
-        DeviceHealth.Running => Brushes.MediumSeaGreen,
-        DeviceHealth.Alarm => Brushes.OrangeRed,
-        DeviceHealth.Faulted => Brushes.Crimson,
-        _ => Brushes.LightGray,
+        DeviceStatusKind kind => For(kind),
+        DeviceHealth health => For(DeviceStatus.From(health)),
+        _ => NotWorking,
     };
 
     /// <inheritdoc />
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
-}
 
-/// <summary>Shows a health value in Korean.</summary>
-public sealed class HealthToTextConverter : IValueConverter
-{
-    /// <inheritdoc />
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value switch
+    private static SolidColorBrush Brush(DeviceStatusKind kind)
     {
-        DeviceHealth.Running => "동작 중",
-        DeviceHealth.Alarm => "알람",
-        DeviceHealth.Faulted => "모델 오류",
-        _ => "정지",
-    };
-
-    /// <inheritdoc />
-    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
+        var (r, g, b) = DeviceStatus.Rgb(kind);
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
 }

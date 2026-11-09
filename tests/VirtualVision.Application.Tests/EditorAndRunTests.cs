@@ -171,6 +171,55 @@ public sealed class EditorAndRunTests
         Assert.Contains(issues, i => i.DeviceA == "c" && i.DeviceB == "d" && i.Message.Contains("간격", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(0, 0, true)] // same floor
+    [InlineData(700, 0, false)] // resting exactly on top: touching is not overlapping
+    [InlineData(699, 0, true)] // sunk 1 mm into the table top
+    [InlineData(1400, 0, false)] // camera mounted well above
+    [InlineData(-50, 0, true)] // base below, top still inside
+    public void SharesHeight_ComparesVerticalRanges(double upperZ, double lowerZ, bool expected)
+    {
+        var table = new Dimensions3D(800, 600, 700);
+        var part = new Dimensions3D(300, 200, 400);
+
+        Assert.Equal(expected, LayoutValidator.SharesHeight(new Pose { Z = lowerZ }, table, new Pose { Z = upperZ }, part));
+        Assert.Equal(expected, LayoutValidator.SharesHeight(new Pose { Z = upperZ }, part, new Pose { Z = lowerZ }, table));
+    }
+
+    [Fact]
+    public void Validator_IgnoresStackedDevices_AndWarnsBelowFloor()
+    {
+        var sizes = new Dictionary<string, Dimensions3D>
+        {
+            ["table"] = new(800, 600, 700),
+            ["robot"] = new(400, 190, 450),
+            ["camera"] = new(340, 70, 130),
+        };
+        var project = new ProjectDefinition
+        {
+            Devices =
+            [
+                new DeviceDefinition { Id = "table", DisplayName = "테이블", Type = "table" },
+                new DeviceDefinition { Id = "robot", DisplayName = "로봇", Type = "robot", Pose = new Pose { X = -150, Z = 700 } },
+                new DeviceDefinition { Id = "camera", DisplayName = "카메라", Type = "camera", Pose = new Pose { X = 150, Z = 1400 } },
+            ],
+        };
+
+        // A robot on the table and a camera above it share the footprint, not the space.
+        Assert.Empty(LayoutValidator.Validate(project, d => sizes[d.Type], clearanceMm: 100));
+
+        project.Devices[1].Pose.Z = 500;
+        var sunk = Assert.Single(LayoutValidator.Validate(project, d => sizes[d.Type]));
+        Assert.Equal(("table", "robot"), (sunk.DeviceA, sunk.DeviceB));
+
+        project.Devices[1].Pose.Z = 700;
+        project.Devices[2].Pose = new Pose { X = 3000, Z = -20 };
+        var below = Assert.Single(LayoutValidator.Validate(project, d => sizes[d.Type]));
+        Assert.Equal(("camera", "camera"), (below.DeviceA, below.DeviceB));
+        Assert.Contains("바닥", below.Message, StringComparison.Ordinal);
+        Assert.Contains("20mm", below.Message, StringComparison.Ordinal);
+    }
+
     private static ProjectDefinition LineWithFaces(int modbusPort) => new()
     {
         Name = "run",

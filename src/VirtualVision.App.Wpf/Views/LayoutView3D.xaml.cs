@@ -1,6 +1,10 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Media3D;
+using HelixToolkit.Wpf;
 using VirtualVision.Scene3D;
 using VirtualVision.ViewModels;
 
@@ -10,13 +14,34 @@ namespace VirtualVision.Views;
 /// 3D view of the same layout the 2D canvas edits. Classic WPF 3D has no data binding for child visuals, so they are
 /// synchronized here in code. The layout model has one definition, so the two views cannot disagree.
 /// </summary>
+/// <remarks>
+/// The left mouse button selects and drags devices across the floor; every move goes through the shell, so it is one
+/// undoable step and is saved with the project like a move in the 2D view. The right and middle buttons and the wheel
+/// stay with Helix for the camera. While a run is active each device is painted in its operation-test state color.
+/// </remarks>
 public partial class LayoutView3D : UserControl
 {
-    private readonly List<ModelVisual3D> _visuals = [];
+    private const double SnapMm = 50;
+    private const double NudgeMm = 50;
+    private const double DragThresholdPx = 3;
+    private static readonly Color SelectionColor = Color.FromRgb(33, 118, 214);
+    private static readonly Brush LabelBackground = Frozen(new SolidColorBrush(Color.FromArgb(0xEE, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush LabelBorder = Frozen(new SolidColorBrush(Color.FromRgb(0xC9, 0xCF, 0xD7)));
+    private static readonly Brush LabelText = Frozen(new SolidColorBrush(Color.FromRgb(45, 52, 62)));
+
+    private readonly List<Visual3D> _visuals = [];
+    private readonly List<DevicePresentation> _presentations = [];
     private readonly Dictionary<string, Model3D> _meshCache = new(StringComparer.Ordinal);
     private readonly HashSet<string> _loading = new(StringComparer.Ordinal);
     private ShellViewModel? _shell;
     private bool _framePending = true;
+
+    // Dragging devices across the floor.
+    private DeviceItemViewModel? _pressedDevice;
+    private Point _pressPoint;
+    private Point3D _dragStartFloor;
+    private bool _dragging;
+    private Vector _dragOffsetMm;
 
     /// <summary>Creates the view.</summary>
     public LayoutView3D()
@@ -24,6 +49,170 @@ public partial class LayoutView3D : UserControl
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
         IsVisibleChanged += (_, _) => Rebuild();
+    }
+
+    /// <summary>Projects a scene point to the viewport's pixels; the inverse of <see cref="RayAt"/>.</summary>
+    /// <param name="camera">The camera.</param>
+    /// <param name="viewportSize">The viewport's size in pixels.</param>
+    /// <param name="point">The point in the scene, in meters.</param>
+    /// <returns>The pixel, or null when the point is behind the camera or the camera type is not supported.</returns>
+    public static Point? Project(Camera camera, Size viewportSize, Point3D point)
+    {
+        if (camera is not ProjectionCamera projection || viewportSize.Width <= 0 || viewportSize.Height <= 0)
+        {
+            return null;
+        }
+
+        var look = projection.LookDirection;
+        look.Normalize();
+        var right = Vector3D.CrossProduct(look, projection.UpDirection);
+        right.Normalize();
+        var up = Vector3D.CrossProduct(right, look);
+        var aspect = viewportSize.Height / viewportSize.Width;
+        var offset = point - projection.Position;
+        var depth = Vector3D.DotProduct(offset, look);
+        double nx;
+        double ny;
+        switch (projection)
+        {
+            case PerspectiveCamera perspective:
+                if (depth <= 1e-6)
+                {
+                    return null;
+                }
+
+                var tan = Math.Tan(perspective.FieldOfView * Math.PI / 360);
+                nx = Vector3D.DotProduct(offset, right) / (depth * tan);
+                ny = Vector3D.DotProduct(offset, up) / (depth * tan * aspect);
+                break;
+            case OrthographicCamera orthographic:
+                var half = orthographic.Width / 2;
+                nx = Vector3D.DotProduct(offset, right) / half;
+                ny = Vector3D.DotProduct(offset, up) / (half * aspect);
+                break;
+            default:
+                return null;
+        }
+
+        return new Point((nx + 1) / 2 * viewportSize.Width, (1 - ny) / 2 * viewportSize.Height);
+    }
+
+    /// <summary>What was drawn for one device, so a drag can move it without rebuilding the scene.</summary>
+    private sealed class DevicePresentation(DeviceItemViewModel device, ModelVisual3D body, FrameworkElement? label, Point3D labelPosition)
+    {
+        public DeviceItemViewModel Device { get; } = device;
+
+        public ModelVisual3D Body { get; } = body;
+
+        public FrameworkElement? Label { get; } = label;
+
+        public Point3D LabelPosition { get; } = labelPosition;
+
+        /// <summary>The drag preview's displacement, in meters.</summary>
+        public Vector3D Offset { get; set; }
+    }
+
+    /// <summary>
+    /// Computes the ray under a point of the viewport, for a perspective or orthographic camera. Used to find where the
+    /// mouse meets the floor; WPF's own hit testing only finds surfaces, and the floor under a dragged part is empty.
+    /// </summary>
+    /// <param name="camera">The camera.</param>
+    /// <param name="viewportSize">The viewport's size in pixels.</param>
+    /// <param name="point">The point, in the viewport's pixels.</param>
+    /// <returns>The ray's origin and direction, or null when the camera type is not supported.</returns>
+    public static (Point3D Origin, Vector3D Direction)? RayAt(Camera camera, Size viewportSize, Point point)
+    {
+        if (camera is not ProjectionCamera projection || viewportSize.Width <= 0 || viewportSize.Height <= 0)
+        {
+            return null;
+        }
+
+        var look = projection.LookDirection;
+        look.Normalize();
+        var right = Vector3D.CrossProduct(look, projection.UpDirection);
+        right.Normalize();
+        var up = Vector3D.CrossProduct(right, look);
+        var aspect = viewportSize.Height / viewportSize.Width;
+        var nx = (2 * point.X / viewportSize.Width) - 1;
+        var ny = 1 - (2 * point.Y / viewportSize.Height);
+
+        switch (projection)
+        {
+            case PerspectiveCamera perspective:
+            {
+                // WPF's field of view is horizontal.
+                var tan = Math.Tan(perspective.FieldOfView * Math.PI / 360);
+                var direction = look + (right * nx * tan) + (up * ny * tan * aspect);
+                direction.Normalize();
+                return (perspective.Position, direction);
+            }
+
+            case OrthographicCamera orthographic:
+            {
+                var half = orthographic.Width / 2;
+                var origin = orthographic.Position + (right * nx * half) + (up * ny * half * aspect);
+                return (origin, look);
+            }
+
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>Intersects a ray with the horizontal plane at a height.</summary>
+    /// <param name="ray">The ray.</param>
+    /// <param name="heightM">The plane's height, in meters.</param>
+    /// <returns>The point, or null when the ray is parallel to the plane or points away from it.</returns>
+    public static Point3D? HitFloor((Point3D Origin, Vector3D Direction) ray, double heightM)
+    {
+        if (Math.Abs(ray.Direction.Z) < 1e-9)
+        {
+            return null;
+        }
+
+        var t = (heightM - ray.Origin.Z) / ray.Direction.Z;
+        return t <= 0 ? null : ray.Origin + (ray.Direction * t);
+    }
+
+    private static T Frozen<T>(T freezable) where T : Freezable
+    {
+        freezable.Freeze();
+        return freezable;
+    }
+
+    private static double Snap(double value, double grid) => grid > 0 ? Math.Round(value / grid) * grid : value;
+
+    private static Transform3D PoseTransform(DeviceItemViewModel device)
+    {
+        var transform = new Transform3DGroup();
+        transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0, 0, 1), device.YawDeg)));
+        transform.Children.Add(new TranslateTransform3D(device.X / 1000, device.Y / 1000, device.Z / 1000));
+        return transform;
+    }
+
+    /// <summary>Repaints a model in one color, sharing its geometry. Used for the run-time state colors.</summary>
+    private static Model3D Tint(Model3D model, Material material) => model switch
+    {
+        GeometryModel3D geometry => new GeometryModel3D(geometry.Geometry, material) { BackMaterial = material, Transform = geometry.Transform },
+        Model3DGroup group => TintGroup(group, material),
+        _ => model,
+    };
+
+    private static Model3DGroup TintGroup(Model3DGroup group, Material material)
+    {
+        var tinted = new Model3DGroup { Transform = group.Transform };
+        foreach (var child in group.Children)
+        {
+            tinted.Children.Add(Tint(child, material));
+        }
+
+        return tinted;
+    }
+
+    private static Material StatusMaterial(DeviceStatusKind kind)
+    {
+        var (r, g, b) = DeviceStatus.Rgb(kind);
+        return Frozen(new DiffuseMaterial(Frozen(new SolidColorBrush(Color.FromRgb(r, g, b)))));
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -64,22 +253,57 @@ public partial class LayoutView3D : UserControl
         }
 
         _visuals.Clear();
+        _presentations.Clear();
+        LabelLayer.Children.Clear();
         if (_shell is null)
         {
             return;
         }
 
+        var running = _shell.IsRunning;
+        var materials = new Dictionary<DeviceStatusKind, Material>();
         foreach (var device in _shell.Devices)
         {
-            var transform = new Transform3DGroup();
-            transform.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0, 0, 1), device.YawDeg)));
-            transform.Children.Add(new TranslateTransform3D(device.X / 1000, device.Y / 1000, device.Z / 1000));
-            var visual = new ModelVisual3D { Content = ModelFor(device), Transform = transform };
-            _visuals.Add(visual);
-            Viewport.Children.Add(visual);
+            var model = ModelFor(device);
+            if (running)
+            {
+                if (!materials.TryGetValue(device.StatusKind, out var material))
+                {
+                    material = StatusMaterial(device.StatusKind);
+                    materials[device.StatusKind] = material;
+                }
+
+                model = Tint(model, material);
+            }
+
+            // The body holds the model and its selection box, so a drag can move both with one transform.
+            var body = new ModelVisual3D();
+            body.Children.Add(new ModelVisual3D { Content = model, Transform = PoseTransform(device) });
+            if (device.IsSelected)
+            {
+                body.Children.Add(new BoundingBoxWireFrameVisual3D
+                {
+                    BoundingBox = new Rect3D(-device.WidthMm / 2000, -device.DepthMm / 2000, 0, device.WidthMm / 1000, device.DepthMm / 1000, device.HeightMm / 1000),
+                    Color = SelectionColor,
+                    Thickness = 2,
+                    Transform = PoseTransform(device),
+                });
+            }
+
+            Add(body);
+            var labelPosition = new Point3D(device.X / 1000, device.Y / 1000, (device.Z + device.HeightMm) / 1000);
+            FrameworkElement? label = null;
+            if (ShowLabels.IsChecked == true)
+            {
+                label = MakeLabel(device, running);
+                LabelLayer.Children.Add(label);
+            }
+
+            _presentations.Add(new DevicePresentation(device, body, label, labelPosition));
         }
 
         FitFloor();
+        PositionLabels();
         if (_framePending)
         {
             _framePending = false;
@@ -88,6 +312,73 @@ public partial class LayoutView3D : UserControl
             _ = Dispatcher.BeginInvoke(() => Viewport.ZoomExtents(), System.Windows.Threading.DispatcherPriority.Loaded);
         }
     }
+
+    private void Add(Visual3D visual)
+    {
+        _visuals.Add(visual);
+        Viewport.Children.Add(visual);
+    }
+
+    /// <summary>A name tag; during a run it also carries the state's symbol and word, in the state's color.</summary>
+    private static Border MakeLabel(DeviceItemViewModel device, bool running)
+    {
+        var text = new TextBlock
+        {
+            Text = running ? $"{device.StatusGlyph} {device.DisplayName} · {device.StatusText}" : device.DisplayName,
+            Foreground = running ? Converters.StatusToBrushConverter.For(device.StatusKind) : LabelText,
+            FontSize = 12,
+            FontWeight = device.IsSelected || running ? FontWeights.SemiBold : FontWeights.Normal,
+        };
+        var border = new Border
+        {
+            Child = text,
+            Background = LabelBackground,
+            BorderBrush = device.IsSelected ? new SolidColorBrush(SelectionColor) : LabelBorder,
+            BorderThickness = new Thickness(device.IsSelected ? 1.5 : 1),
+            CornerRadius = new CornerRadius(2),
+            Padding = new Thickness(4, 1, 4, 1),
+        };
+        border.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return border;
+    }
+
+    /// <summary>Places each name tag just above its device's top, centered, wherever the camera now is.</summary>
+    private void PositionLabels()
+    {
+        var camera = Viewport.Camera;
+        var size = new Size(Viewport.Viewport.ActualWidth, Viewport.Viewport.ActualHeight);
+        var placed = new List<Rect>();
+
+        // Highest first: a robot on a table keeps its tag right above it, and the table's tag moves aside.
+        foreach (var presentation in _presentations.OrderByDescending(p => p.LabelPosition.Z))
+        {
+            if (presentation.Label is not { } label)
+            {
+                continue;
+            }
+
+            if (camera is null || Project(camera, size, presentation.LabelPosition + presentation.Offset) is not { } pixel)
+            {
+                label.Visibility = Visibility.Collapsed;
+                continue;
+            }
+
+            var box = new Rect(pixel.X - (label.DesiredSize.Width / 2), pixel.Y - label.DesiredSize.Height - 4, label.DesiredSize.Width, label.DesiredSize.Height);
+            for (var tries = 0; tries < 6 && placed.Any(r => r.IntersectsWith(box)); tries++)
+            {
+                box.Y = placed.Where(r => r.IntersectsWith(box)).Max(r => r.Bottom) + 1;
+            }
+
+            placed.Add(box);
+            label.Visibility = Visibility.Visible;
+            Canvas.SetLeft(label, box.X);
+            Canvas.SetTop(label, box.Y);
+        }
+    }
+
+    private void Viewport_CameraChanged(object sender, RoutedEventArgs e) => PositionLabels();
+
+    private void Viewport_SizeChanged(object sender, SizeChangedEventArgs e) => PositionLabels();
 
     /// <summary>Keeps the floor grid just larger than the layout, so that framing the scene frames the devices.</summary>
     private void FitFloor()
@@ -108,6 +399,7 @@ public partial class LayoutView3D : UserControl
         FloorGrid.Center = new Point3D(Math.Round((minX + maxX) / 2), Math.Round((minY + maxY) / 2), 0);
         FloorGrid.Length = Math.Ceiling(maxX - minX + (2 * MarginM));
         FloorGrid.Width = Math.Ceiling(maxY - minY + (2 * MarginM));
+        GridText.Text = string.Create(CultureInfo.InvariantCulture, $"바닥 격자: 가는 선 0.5 m · 굵은 선 1 m · 바닥 {FloorGrid.Length:0} × {FloorGrid.Width:0} m");
     }
 
     private Model3D ModelFor(DeviceItemViewModel device)
@@ -119,7 +411,7 @@ public partial class LayoutView3D : UserControl
         }
 
         var path = _shell.ResolveModelPath(reference);
-        var key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{path}|{reference.MillimetersPerUnit}|{reference.Up}|{device.Category}");
+        var key = string.Create(CultureInfo.InvariantCulture, $"{path}|{reference.MillimetersPerUnit}|{reference.Up}|{device.Category}");
         if (_meshCache.TryGetValue(key, out var ready))
         {
             return ready;
@@ -148,6 +440,7 @@ public partial class LayoutView3D : UserControl
                 return PrimitiveModelFactory.BuildFromMesh(mesh, reference.MillimetersPerUnit, reference.Up, color);
             });
             _meshCache[key] = model;
+            _shell?.ReportModelLoaded(deviceId);
             Rebuild();
         }
         catch (Application.Cad.CadFormatException ex)
@@ -159,4 +452,228 @@ public partial class LayoutView3D : UserControl
             _shell?.ReportModelFailure(deviceId, ex.Message);
         }
     }
+
+    private DeviceItemViewModel? HitTestDevice(Point point)
+    {
+        DeviceItemViewModel? found = null;
+        var bodies = _presentations.ToDictionary(p => (Visual3D)p.Body, p => p.Device);
+        VisualTreeHelper.HitTest(
+            Viewport.Viewport,
+            null,
+            result =>
+            {
+                // Hits arrive nearest first. The model sits one level under the body, so walk up to find whose it is.
+                DependencyObject? visual = result.VisualHit;
+                while (visual is Visual3D v)
+                {
+                    if (bodies.TryGetValue(v, out var device))
+                    {
+                        found = device;
+                        return HitTestResultBehavior.Stop;
+                    }
+
+                    visual = VisualTreeHelper.GetParent(v);
+                }
+
+                return HitTestResultBehavior.Continue;
+            },
+            new PointHitTestParameters(point));
+        return found;
+    }
+
+    private Point3D? FloorUnder(Point point, double heightM) =>
+        Viewport.Camera is { } camera && RayAt(camera, new Size(Viewport.Viewport.ActualWidth, Viewport.Viewport.ActualHeight), point) is { } ray ? HitFloor(ray, heightM) : null;
+
+    private void Viewport_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // The view cube and the axis indicator are viewports of their own, and keep their clicks.
+        if (_shell is null || (e.OriginalSource is Viewport3D own && own != Viewport.Viewport))
+        {
+            return;
+        }
+
+        Viewport.Focus();
+        var point = e.GetPosition(Viewport.Viewport);
+        var hit = HitTestDevice(point);
+        var additive = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        if (hit is null)
+        {
+            if (!additive)
+            {
+                _shell.SelectOnly(null);
+            }
+
+            return;
+        }
+
+        if (additive)
+        {
+            hit.IsSelected = !hit.IsSelected;
+        }
+        else if (!hit.IsSelected)
+        {
+            _shell.SelectOnly(hit.Id);
+        }
+
+        if (_shell.CanEditLayout && hit.IsSelected && FloorUnder(point, hit.Z / 1000) is { } floor)
+        {
+            _pressedDevice = hit;
+            _pressPoint = point;
+            _dragStartFloor = floor;
+            _dragging = false;
+            _dragOffsetMm = default;
+            Viewport.CaptureMouse();
+        }
+
+        e.Handled = true;
+    }
+
+    private void Viewport_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_pressedDevice is null || _shell is null)
+        {
+            return;
+        }
+
+        var point = e.GetPosition(Viewport.Viewport);
+        if (!_dragging && (point - _pressPoint).Length < DragThresholdPx)
+        {
+            return;
+        }
+
+        _dragging = true;
+        if (FloorUnder(point, _pressedDevice.Z / 1000) is not { } floor)
+        {
+            return;
+        }
+
+        _dragOffsetMm = new Vector((floor.X - _dragStartFloor.X) * 1000, (floor.Y - _dragStartFloor.Y) * 1000);
+        var snap = (Keyboard.Modifiers & ModifierKeys.Alt) != 0 ? 0 : SnapMm;
+        foreach (var presentation in _presentations.Where(p => p.Device.IsSelected))
+        {
+            // The preview snaps the same way the move will, so what is shown is where the device lands.
+            var device = presentation.Device;
+            var dx = (Snap(device.X + _dragOffsetMm.X, snap) - device.X) / 1000;
+            var dy = (Snap(device.Y + _dragOffsetMm.Y, snap) - device.Y) / 1000;
+            presentation.Body.Transform = new TranslateTransform3D(dx, dy, 0);
+            presentation.Offset = new Vector3D(dx, dy, 0);
+        }
+
+        PositionLabels();
+
+        DragText.Text = string.Create(CultureInfo.InvariantCulture, $"이동 중: ΔX {_dragOffsetMm.X:0} mm, ΔY {_dragOffsetMm.Y:0} mm ({(snap > 0 ? "50mm 격자" : "격자 해제")})");
+        DragText.Visibility = Visibility.Visible;
+        e.Handled = true;
+    }
+
+    private void Viewport_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_pressedDevice is null)
+        {
+            return;
+        }
+
+        var moved = _dragging && (Math.Abs(_dragOffsetMm.X) > 0.5 || Math.Abs(_dragOffsetMm.Y) > 0.5);
+        var offset = _dragOffsetMm;
+        _pressedDevice = null;
+        _dragging = false;
+        _dragOffsetMm = default;
+        DragText.Visibility = Visibility.Collapsed;
+        Viewport.ReleaseMouseCapture();
+        if (moved)
+        {
+            _shell?.MoveSelected(offset.X, offset.Y, (Keyboard.Modifiers & ModifierKeys.Alt) != 0 ? 0 : SnapMm);
+        }
+
+        // A click without a move leaves the preview transforms untouched, so nothing needs undoing.
+        Rebuild();
+        e.Handled = true;
+    }
+
+    private void Viewport_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_shell is null)
+        {
+            return;
+        }
+
+        var anySelected = _shell.Devices.Any(d => d.IsSelected);
+        switch (e.Key)
+        {
+            case Key.F:
+                Viewport.ZoomExtents(300);
+                break;
+            case Key.Space:
+                FocusSelected();
+                break;
+            case Key.Delete when _shell.DeleteSelectedCommand.CanExecute(null):
+                _shell.DeleteSelectedCommand.Execute(null);
+                break;
+            case Key.R when anySelected:
+                _shell.RotateSelected((Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -15 : 15);
+                break;
+
+            // Without a selection the arrow keys keep turning the camera, as Helix does by default.
+            case Key.Left when anySelected && _shell.CanEditLayout:
+                _shell.MoveSelected(-NudgeMm, 0, 0);
+                break;
+            case Key.Right when anySelected && _shell.CanEditLayout:
+                _shell.MoveSelected(NudgeMm, 0, 0);
+                break;
+            case Key.Up when anySelected && _shell.CanEditLayout:
+                _shell.MoveSelected(0, NudgeMm, 0);
+                break;
+            case Key.Down when anySelected && _shell.CanEditLayout:
+                _shell.MoveSelected(0, -NudgeMm, 0);
+                break;
+            default:
+                return;
+        }
+
+        e.Handled = true;
+    }
+
+    private void FocusSelected()
+    {
+        var selected = _shell?.Devices.Where(d => d.IsSelected).ToList() ?? [];
+        if (selected.Count == 0)
+        {
+            Viewport.ZoomExtents(300);
+            return;
+        }
+
+        var bounds = Rect3D.Empty;
+        foreach (var device in selected)
+        {
+            var reach = Math.Max(device.WidthMm, device.DepthMm) / 2000;
+            bounds.Union(new Rect3D((device.X / 1000) - reach, (device.Y / 1000) - reach, device.Z / 1000, reach * 2, reach * 2, device.HeightMm / 1000));
+        }
+
+        Viewport.ZoomExtents(bounds, 300);
+    }
+
+    private void SetView(Vector3D lookDirection, Vector3D upDirection)
+    {
+        if (Viewport.Camera is ProjectionCamera camera)
+        {
+            camera.LookDirection = lookDirection;
+            camera.UpDirection = upDirection;
+        }
+
+        Viewport.ZoomExtents(300);
+    }
+
+    private void Fit_Click(object sender, RoutedEventArgs e) => Viewport.ZoomExtents(300);
+
+    private void FocusSelected_Click(object sender, RoutedEventArgs e) => FocusSelected();
+
+    private void ViewTop_Click(object sender, RoutedEventArgs e) => SetView(new Vector3D(0, 0, -1), new Vector3D(0, 1, 0));
+
+    private void ViewFront_Click(object sender, RoutedEventArgs e) => SetView(new Vector3D(0, 1, 0), new Vector3D(0, 0, 1));
+
+    private void ViewSide_Click(object sender, RoutedEventArgs e) => SetView(new Vector3D(-1, 0, 0), new Vector3D(0, 0, 1));
+
+    private void ViewIso_Click(object sender, RoutedEventArgs e) => SetView(new Vector3D(-4, 6, -4), new Vector3D(0, 0, 1));
+
+    private void ShowLabels_Changed(object sender, RoutedEventArgs e) => Rebuild();
 }
