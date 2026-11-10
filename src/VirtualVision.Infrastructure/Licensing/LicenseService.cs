@@ -20,6 +20,9 @@ public enum LicenseStatus
 
     /// <summary>A license is installed but failed validation: altered, for another PC, or unreadable.</summary>
     Invalid,
+
+    /// <summary>A valid license whose update period ended before this version was built. Older versions still accept it.</summary>
+    UpdatesEnded,
 }
 
 /// <summary>What a license grants. This is the signed content of a license file.</summary>
@@ -39,6 +42,12 @@ public sealed class LicensePayload
 
     /// <summary>When the term ends. Null never expires.</summary>
     public DateTimeOffset? ExpiresUtc { get; set; }
+
+    /// <summary>
+    /// For a perpetual license with a period of updates: the last day on which a build it covers may have been made.
+    /// Versions built later fall back to the free edition; earlier ones keep working forever. Null covers every version.
+    /// </summary>
+    public DateTimeOffset? UpdatesUntilUtc { get; set; }
 }
 
 /// <summary>The result of checking the installed license.</summary>
@@ -53,6 +62,7 @@ public sealed record LicenseInfo(LicenseStatus Status, LicensePayload? Payload, 
         LicenseStatus.Licensed => Payload!.Edition,
         LicenseStatus.Expired => Loc.T("라이선스 만료"),
         LicenseStatus.Invalid => Loc.T("라이선스 오류"),
+        LicenseStatus.UpdatesEnded => Loc.T("업데이트 기간 종료"),
         _ => Loc.T("평가판"),
     };
 }
@@ -101,18 +111,29 @@ public sealed class SignedLicenseService : ILicenseService
     /// <param name="machineId">This PC's id.</param>
     /// <param name="utcNow">The current time.</param>
     /// <param name="policy">What each license state allows. Defaults to <see cref="EvaluationFirstPolicy"/>.</param>
-    public SignedLicenseService(string licensePath, string? publicKeyPem, string machineId, DateTimeOffset utcNow, ILicensePolicy? policy = null)
+    /// <param name="buildDate">This version's build date, checked against a license's update period. Null skips the check.</param>
+    public SignedLicenseService(string licensePath, string? publicKeyPem, string machineId, DateTimeOffset utcNow, ILicensePolicy? policy = null, DateOnly? buildDate = null)
     {
         _policy = policy ?? EvaluationFirstPolicy.Instance;
-        Current = Evaluate(licensePath, publicKeyPem, machineId, utcNow);
+        Current = Evaluate(licensePath, publicKeyPem, machineId, utcNow, buildDate);
     }
 
     /// <inheritdoc />
     public LicenseInfo Current { get; }
 
+    /// <summary>The installed license of this PC, checked the way this build sells: free edition for sold builds.</summary>
+    /// <param name="paths">The data folders.</param>
+    /// <param name="product">The build.</param>
+    /// <returns>The license service.</returns>
+    public static SignedLicenseService ForProduct(Hosting.AppPaths paths, Hosting.ProductInfo product)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(product);
+        return new SignedLicenseService(paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow, LicensePolicies.For(product), product.BuildDate);
+    }
+
     /// <summary>
-    /// Builds the plugin loader's license check. An evaluation may use every plugin, because the commercial policy is not
-    /// decided yet: only a problem with an actual license, or a license that omits the feature, blocks one.
+    /// Builds the plugin loader's license check: a plugin that names a feature loads only when the policy allows it.
     /// </summary>
     /// <param name="service">The license service.</param>
     /// <returns>The check.</returns>
@@ -148,16 +169,16 @@ public sealed class SignedLicenseService : ILicenseService
         return JsonSerializer.Serialize(new LicenseFile { Payload = Convert.ToBase64String(payloadBytes), Signature = Convert.ToBase64String(signature) }, Options);
     }
 
-    private static LicenseInfo Evaluate(string licensePath, string? publicKeyPem, string machineId, DateTimeOffset utcNow)
+    private static LicenseInfo Evaluate(string licensePath, string? publicKeyPem, string machineId, DateTimeOffset utcNow, DateOnly? buildDate)
     {
         if (!File.Exists(licensePath))
         {
-            return new LicenseInfo(LicenseStatus.Evaluation, null, Loc.T("라이선스가 설치되어 있지 않아 평가판으로 실행합니다."));
+            return new LicenseInfo(LicenseStatus.Evaluation, null, Loc.T("라이선스가 설치되어 있지 않습니다."));
         }
 
         if (string.IsNullOrWhiteSpace(publicKeyPem))
         {
-            return new LicenseInfo(LicenseStatus.Evaluation, null, Loc.T("이 빌드에는 라이선스 검증 키가 설정되어 있지 않아 평가판으로 실행합니다."));
+            return new LicenseInfo(LicenseStatus.Evaluation, null, Loc.T("이 빌드에는 라이선스 검증 키가 설정되어 있지 않아 설치한 라이선스를 확인할 수 없습니다."));
         }
 
         LicensePayload? payload;
@@ -188,6 +209,12 @@ public sealed class SignedLicenseService : ILicenseService
         if (payload.ExpiresUtc is { } expires && expires < utcNow)
         {
             return new LicenseInfo(LicenseStatus.Expired, payload, Loc.F("라이선스가 {0:yyyy-MM-dd}에 만료되었습니다.", expires));
+        }
+
+        if (payload.UpdatesUntilUtc is { } updatesUntil && buildDate is { } built && DateOnly.FromDateTime(updatesUntil.UtcDateTime) < built)
+        {
+            return new LicenseInfo(LicenseStatus.UpdatesEnded, payload,
+                Loc.F("이 라이선스의 업데이트 기간은 {0:yyyy-MM-dd}까지라서, {1:yyyy-MM-dd}에 만든 이 버전에는 적용되지 않습니다. 그 전에 나온 버전을 쓰거나 업데이트 기간을 연장하세요.", updatesUntil, built));
         }
 
         return new LicenseInfo(LicenseStatus.Licensed, payload, $"{payload.Licensee}: {payload.Edition}");

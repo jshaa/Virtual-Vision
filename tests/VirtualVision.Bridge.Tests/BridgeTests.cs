@@ -45,7 +45,7 @@ public sealed class BridgeTests
 
         public Report.ReportClient Report => new(Channel);
 
-        public static async Task<Harness> Start(ClockMode mode = ClockMode.RealTime, double rate = 1000)
+        public static async Task<Harness> Start(ClockMode mode = ClockMode.RealTime, double rate = 1000, BridgeLimits? limits = null)
         {
             var project = new ProjectDefinition
             {
@@ -62,7 +62,7 @@ public sealed class BridgeTests
             var registry = new DriverRegistry([new ModbusPlcDriver(), new VirtualCameraDriver(), new VirtualMotionDriver(), new VirtualIoDriver(), new GenericTcpDriver()]);
             var session = SimulationSession.Create(project, registry);
             session.Engine.Start(mode, rate);
-            var bridge = await GrpcBridgeHost.StartAsync(session, 0);
+            var bridge = await GrpcBridgeHost.StartAsync(session, 0, limits ?? BridgeLimits.None);
             return new Harness(session, bridge, GrpcChannel.ForAddress(bridge.Address));
         }
 
@@ -75,6 +75,45 @@ public sealed class BridgeTests
     }
 
     private static CallOptions Quick() => new(deadline: DateTime.UtcNow.AddSeconds(10));
+
+    [Fact]
+    public async Task ConnectionLimit_TurnsAwayTheExtraProgram_AndFreesTheSlotWhenOneLeaves()
+    {
+        var refused = new List<string>();
+        await using var h = await Harness.Start(limits: new BridgeLimits(1, address => { lock (refused) { refused.Add(address); } }));
+        await h.Simulation.GetInfoAsync(new Empty(), Quick());
+
+        // A second program, with its own connection, while the first stays connected.
+        using (var second = GrpcChannel.ForAddress(h.Bridge.Address))
+        {
+            var error = await Assert.ThrowsAsync<RpcException>(() => new Simulation.SimulationClient(second).GetInfoAsync(new Empty(), Quick()).ResponseAsync);
+            Assert.Equal(StatusCode.Unavailable, error.StatusCode);
+        }
+
+        lock (refused)
+        {
+            Assert.NotEmpty(refused);
+        }
+
+        // The first program still works, and once it leaves another may connect.
+        await h.Simulation.GetInfoAsync(new Empty(), Quick());
+        h.Channel.Dispose();
+        using var third = GrpcChannel.ForAddress(h.Bridge.Address);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (true)
+        {
+            try
+            {
+                await new Simulation.SimulationClient(third).GetInfoAsync(new Empty(), Quick());
+                break;
+            }
+            catch (RpcException) when (DateTime.UtcNow < deadline)
+            {
+                // The server notices the first connection closing a moment after the client drops it.
+                await Task.Delay(100);
+            }
+        }
+    }
 
     [Fact]
     public async Task Info_And_DeviceList_DescribeTheSession()

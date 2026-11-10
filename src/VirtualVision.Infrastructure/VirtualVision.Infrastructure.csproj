@@ -17,6 +17,8 @@
     <AssemblyMetadata Include="VvSupportContact" Value="$(VvSupportContact)" Condition="'$(VvSupportContact)' != ''" />
     <!-- The https address of the update feed checked from Help > Check for updates. Set with -p:VvUpdateUrl=... -->
     <AssemblyMetadata Include="VvUpdateUrl" Value="$(VvUpdateUrl)" Condition="'$(VvUpdateUrl)' != ''" />
+    <!-- Where a license is bought (web page or e-mail), shown when a free edition limit is reached. Set with -p:VvPurchaseUrl=... -->
+    <AssemblyMetadata Include="VvPurchaseUrl" Value="$(VvPurchaseUrl)" Condition="'$(VvPurchaseUrl)' != ''" />
   </ItemGroup>
   <ItemGroup>
     <!-- English text keyed by the Korean source text. Read by Loc. -->

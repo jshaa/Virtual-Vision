@@ -107,11 +107,11 @@ public static class Program
         switch (args[0])
         {
             case "run" when options.Positional.Count == 2:
-                return CheckTestPeriod() ?? Run(options);
+                return CheckTestPeriod() ?? CheckEdition(ProductFeatures.Headless) ?? Run(options);
             case "soak" when options.Positional.Count == 2:
-                return CheckTestPeriod() ?? Soak(options);
+                return CheckTestPeriod() ?? CheckEdition(ProductFeatures.Headless) ?? Soak(options);
             case "serve" when options.Positional.Count == 1:
-                return CheckTestPeriod() ?? Serve(options).GetAwaiter().GetResult();
+                return CheckTestPeriod() ?? CheckEdition(ProductFeatures.Headless) ?? Serve(options).GetAwaiter().GetResult();
             case "diag" when options.Positional.Count <= 1:
                 return Diagnostics(options);
             case "version" or "--version":
@@ -163,6 +163,25 @@ public static class Program
         return status.CanRun ? null : 2;
     }
 
+    /// <summary>This copy's edition, with the installed license.</summary>
+    private static ProductEdition Edition()
+    {
+        var product = VirtualVision.Infrastructure.Hosting.ProductInfo.Current;
+        return ProductEdition.For(product, SignedLicenseService.ForProduct(VirtualVision.Infrastructure.Hosting.AppPaths.Default(), product));
+    }
+
+    /// <summary>Refuses a command the edition does not include, and says why an installed license does not apply.</summary>
+    private static int? CheckEdition(string feature)
+    {
+        var edition = Edition();
+        if (edition.LicenseProblem is { } problem)
+        {
+            Console.Error.WriteLine(Loc.T("경고: ") + problem);
+        }
+
+        return edition.Check(feature) is { } refused ? Fail(Loc.T("오류: ") + refused) : null;
+    }
+
     /// <summary>
     /// Stops a long <c>vv serve</c> once a test build's last day has passed, the same way Ctrl+C does. Checked every
     /// minute; does nothing for builds without an end date.
@@ -201,7 +220,7 @@ public static class Program
         var output = options.Positional.Count == 1
             ? options.Positional[0]
             : Path.Combine(Environment.CurrentDirectory, VirtualVision.Infrastructure.Hosting.DiagnosticsBundle.DefaultFileName(DateTime.Now));
-        var license = new SignedLicenseService(paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow);
+        var license = SignedLicenseService.ForProduct(paths, VirtualVision.Infrastructure.Hosting.ProductInfo.Current);
         // The same plugins the application loads, so refusals of machine-wide plugins show up in the report.
         var plugins = ProductPlugins.Load(paths, SignedLicenseService.PluginPolicy(license));
         var context = new VirtualVision.Infrastructure.Hosting.DiagnosticsContext(
@@ -219,7 +238,7 @@ public static class Program
     private static PluginLoadResult LoadPlugins()
     {
         var paths = VirtualVision.Infrastructure.Hosting.AppPaths.Default();
-        var license = new SignedLicenseService(paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow);
+        var license = SignedLicenseService.ForProduct(paths, VirtualVision.Infrastructure.Hosting.ProductInfo.Current);
         var result = ProductPlugins.Load(paths, SignedLicenseService.PluginPolicy(license));
         foreach (var failure in result.Failures)
         {
@@ -233,6 +252,11 @@ public static class Program
     {
         var path = options.Positional[0];
         var project = ProjectStore.Load(path);
+        if (Edition().CheckRun(project.Devices.Count) is { } tooMany)
+        {
+            throw new ArgumentException(tooMany);
+        }
+
         var registry = new DriverRegistry(LoadPlugins().Plugins.Select(p => p.Driver));
         return SimulationSession.Create(project, registry, options.Seed ?? scenarioSeed, Path.GetDirectoryName(Path.GetFullPath(path)));
     }
@@ -491,6 +515,11 @@ public static class Program
         switch (options.Positional[0])
         {
             case "install":
+                if (CheckEdition(ProductFeatures.MxComponent) is { } refused)
+                {
+                    return refused;
+                }
+
                 var source = FindShim();
                 if (source is null)
                 {
@@ -596,7 +625,9 @@ public static class Program
                 return 0;
             case "status":
                 var paths = VirtualVision.Infrastructure.Hosting.AppPaths.Default();
-                var license = new SignedLicenseService(paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow).Current;
+                var product = VirtualVision.Infrastructure.Hosting.ProductInfo.Current;
+                var service = SignedLicenseService.ForProduct(paths, product);
+                var license = service.Current;
                 Console.WriteLine(Loc.F("상태    : {0}", license.DisplayText));
                 Console.WriteLine(Loc.F("내용    : {0}", license.Message));
                 if (license.Payload is { } granted)
@@ -605,6 +636,9 @@ public static class Program
                     Console.WriteLine(Loc.F("만료    : {0}", granted.ExpiresUtc is { } until ? until.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : Loc.T("없음")));
                 }
 
+                Console.WriteLine();
+                Console.WriteLine(ProductEdition.For(product, service).Summary);
+                Console.WriteLine();
                 Console.WriteLine($"PC ID   : {MachineIdentity.Current()}");
                 Console.WriteLine(Loc.F("파일    : {0}", paths.LicenseFile));
                 return 0;

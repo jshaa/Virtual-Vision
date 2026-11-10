@@ -2,6 +2,7 @@ using System.Net;
 using Grpc.Core;
 using Grpc.Core.Interceptors;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -37,14 +38,54 @@ public sealed class GrpcBridgeHost : IAsyncDisposable
     /// <param name="port">The port. Zero picks a free one.</param>
     /// <param name="cancellationToken">Cancels startup.</param>
     /// <returns>The running host.</returns>
-    public static async Task<GrpcBridgeHost> StartAsync(SimulationSession session, int port, CancellationToken cancellationToken = default)
+    public static Task<GrpcBridgeHost> StartAsync(SimulationSession session, int port, CancellationToken cancellationToken = default) =>
+        StartAsync(session, port, BridgeLimits.None, cancellationToken);
+
+    /// <summary>Starts serving on loopback with a limit on connected programs. The session's engine must be running for calls to complete.</summary>
+    /// <param name="session">The session to expose.</param>
+    /// <param name="port">The port. Zero picks a free one.</param>
+    /// <param name="limits">How many programs may be connected at once, and who to tell when one is turned away.</param>
+    /// <param name="cancellationToken">Cancels startup.</param>
+    /// <returns>The running host.</returns>
+    public static async Task<GrpcBridgeHost> StartAsync(SimulationSession session, int port, BridgeLimits limits, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(limits);
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
 
         // Loopback only: this API has no authentication, so it must not be reachable from the plant network.
-        builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, port, listen => listen.Protocols = HttpProtocols.Http2));
+        var connected = 0;
+        builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, port, listen =>
+        {
+            listen.Protocols = HttpProtocols.Http2;
+            if (limits.MaxConnections == int.MaxValue)
+            {
+                return;
+            }
+
+            // Each client channel is one HTTP/2 connection, so counting connections counts programs. A connection over the
+            // limit is closed before any call, and the host is told so it can say why.
+            listen.Use(next => async connection =>
+            {
+                if (Interlocked.Increment(ref connected) > limits.MaxConnections)
+                {
+                    Interlocked.Decrement(ref connected);
+                    limits.Refused?.Invoke(connection.RemoteEndPoint?.ToString() ?? "?");
+                    connection.Abort();
+                    return;
+                }
+
+                try
+                {
+                    await next(connection).ConfigureAwait(false);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref connected);
+                }
+            });
+        }));
         builder.Services.AddGrpc(options =>
         {
             options.MaxReceiveMessageSize = MaxMessageBytes;
@@ -82,6 +123,15 @@ public sealed class GrpcBridgeHost : IAsyncDisposable
 
         await _app.DisposeAsync().ConfigureAwait(false);
     }
+}
+
+/// <summary>How many external programs the bridge serves at once.</summary>
+/// <param name="MaxConnections">Programs connected at once. <see cref="int.MaxValue"/> means no limit.</param>
+/// <param name="Refused">Called with the program's address when one is turned away. May run on any thread.</param>
+public sealed record BridgeLimits(int MaxConnections, Action<string>? Refused = null)
+{
+    /// <summary>No limit.</summary>
+    public static BridgeLimits None { get; } = new(int.MaxValue);
 }
 
 /// <summary>Shared state of the gRPC services.</summary>

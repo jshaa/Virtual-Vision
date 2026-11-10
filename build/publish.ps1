@@ -13,6 +13,8 @@ param(
     # https address of the update feed: a JSON file { "latest": "0.1.0-test.42", "download": "https://...", "notes": "..." }
     # that Help > Check for updates reads. Without it, the app tells testers to ask their contact.
     [string]$UpdateUrl = '',
+    # Where a license is bought (web page or e-mail). Release builds show it when a free edition limit is reached.
+    [string]$PurchaseUrl = '',
     # python.exe of an environment with tools/cad/requirements.txt installed (for example the folder `vv cad setup`
     # creates). Its Python and packages are bundled so STEP and IGES open without any setup on the tester's PC.
     [string]$CadPython = '',
@@ -96,6 +98,7 @@ $stamp = @('-p:DebugType=none', '-p:GenerateDocumentationFile=false', '-p:Satell
 if ($TestExpires -ne '') { $stamp += "-p:VvTestExpires=$TestExpires" }
 if ($SupportContact -ne '') { $stamp += "-p:VvSupportContact=$SupportContact" }
 if ($UpdateUrl -ne '') { $stamp += "-p:VvUpdateUrl=$UpdateUrl" }
+if ($PurchaseUrl -ne '') { $stamp += "-p:VvPurchaseUrl=$PurchaseUrl" }
 
 # --- Build -----------------------------------------------------------------------------------------------------------
 $staging = Join-Path $Output 'staging'

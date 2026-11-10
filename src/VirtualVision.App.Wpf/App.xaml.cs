@@ -59,9 +59,10 @@ public partial class App : System.Windows.Application
             _log.Warning("The previous run did not end cleanly.");
         }
 
-        var license = new SignedLicenseService(_paths.LicenseFile, ProductLicenseKey.PublicKeyPem, MachineIdentity.Current(), DateTimeOffset.UtcNow);
         var product = ProductInfo.Current;
-        _log.Information("Started {Version} ({Channel}). License: {License}", product.DisplayVersion, product.Channel, license.Current.Message);
+        var license = SignedLicenseService.ForProduct(_paths, product);
+        var edition = ProductEdition.For(product, license);
+        _log.Information("Started {Version} ({Channel}). Edition: {Edition}. License: {License}", product.DisplayVersion, product.Channel, edition.Name, license.Current.Message);
 
         var loaded = ProductPlugins.Load(_paths, SignedLicenseService.PluginPolicy(license));
         var plugins = loaded.Plugins.ToList();
@@ -72,17 +73,31 @@ public partial class App : System.Windows.Application
         }
 
         var registry = new DriverRegistry(plugins.Select(p => p.Driver));
+        ShellViewModel? shellForBridge = null;
+        var refusedMessage = Loc.F("{0}에서는 외부 프로그램을 동시에 {1}개까지 연결할 수 있어, 추가 연결을 거부했습니다. 라이선스를 구입하세요: {2}", edition.Name, edition.MaxExternalPrograms, edition.WhereToBuy);
         var controller = new RunController(registry, async session =>
         {
-            var bridge = await GrpcBridgeHost.StartAsync(session, settings.BridgePort);
+            var limits = new BridgeLimits(edition.MaxExternalPrograms, address =>
+            {
+                _log.Warning("Refused external program {Address}: edition limit {Limit}.", address, edition.MaxExternalPrograms);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (shellForBridge is not null)
+                    {
+                        shellForBridge.StatusText = refusedMessage;
+                    }
+                });
+            });
+            var bridge = await GrpcBridgeHost.StartAsync(session, settings.BridgePort, limits);
             return (bridge, bridge.Address);
         });
 
         var cad = new CadLibrary(Path.Combine(_paths.UserRoot, "cad-cache"), PythonCadConverter.Locate(_paths.UserRoot));
-        var shell = new ShellViewModel(registry, controller, new WpfUserDialogs(), failures, cad, $"{license.Current.DisplayText} · {product.Version}");
-        if (license.Current.Status is LicenseStatus.Expired or LicenseStatus.Invalid)
+        var shell = new ShellViewModel(registry, controller, new WpfUserDialogs(), failures, cad, $"{edition.Name} · {product.Version}");
+        shellForBridge = shell;
+        if (edition.LicenseProblem is { } licenseProblem)
         {
-            shell.StatusText = license.Current.Message;
+            shell.StatusText = licenseProblem;
         }
 
         var testPeriod = TestBuildPolicy.Evaluate(product, DateTimeOffset.UtcNow);
@@ -100,7 +115,7 @@ public partial class App : System.Windows.Application
         {
             var period = TestBuildPolicy.Evaluate(product, DateTimeOffset.UtcNow);
             ShowNotice(period);
-            return period.CanRun ? null : period.Message;
+            return period.CanRun ? edition.CheckRun(shell.Devices.Count) : period.Message;
         };
         if (testPeriod.State != TestBuildState.Unlimited)
         {
@@ -115,7 +130,7 @@ public partial class App : System.Windows.Application
         shell.Settings = new SettingsViewModel(settings, () => SaveSettings(settings), _paths, helpActions);
         shell.Help = new HelpViewModel(
             product,
-            license.Current.Message,
+            edition.Summary + Environment.NewLine + license.Current.Message,
             machineId,
             testPeriod.Message,
             _paths,

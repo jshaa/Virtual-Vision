@@ -20,6 +20,9 @@ public sealed record ProductInfo(string Version, string? Commit, string Channel,
     /// <summary>The channel of builds given to outside testers.</summary>
     public const string TestChannel = "test";
 
+    /// <summary>The channel of builds for sale: free without a license, more with one.</summary>
+    public const string ReleaseChannel = "release";
+
     /// <summary>This build.</summary>
     public static ProductInfo Current { get; } = FromAssembly(typeof(ProductInfo).Assembly);
 
@@ -29,8 +32,14 @@ public sealed record ProductInfo(string Version, string? Commit, string Channel,
     /// <summary>The https address of the update feed (see UpdateChecker), or null when none was given at build time.</summary>
     public string? UpdateUrl { get; init; }
 
+    /// <summary>Where a license is bought: a web page or e-mail address, or null when none was given at build time.</summary>
+    public string? PurchaseUrl { get; init; }
+
     /// <summary>True for builds given to outside testers.</summary>
     public bool IsTestBuild => string.Equals(Channel, TestChannel, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True for builds for sale, which run as the free edition without a license. Anything not dev or test is.</summary>
+    public bool IsSoldBuild => !IsTestBuild && !string.Equals(Channel, DevChannel, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The first 7 characters of the commit, or null.</summary>
     public string? ShortCommit => Commit is { Length: > 7 } c ? c[..7] : Commit;
@@ -68,6 +77,7 @@ public sealed record ProductInfo(string Version, string? Commit, string Channel,
         {
             SupportContact = metadata.TryGetValue("VvSupportContact", out var contact) && !string.IsNullOrWhiteSpace(contact) ? contact.Trim() : null,
             UpdateUrl = metadata.TryGetValue("VvUpdateUrl", out var feed) && !string.IsNullOrWhiteSpace(feed) ? feed.Trim() : null,
+            PurchaseUrl = metadata.TryGetValue("VvPurchaseUrl", out var purchase) && !string.IsNullOrWhiteSpace(purchase) ? purchase.Trim() : null,
         };
     }
 
