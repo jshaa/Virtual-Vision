@@ -95,7 +95,7 @@ public sealed class HelpViewModel
     public async Task<UpdateCheck> CheckUpdatesAsync()
     {
         var result = _checkUpdates is null
-            ? new UpdateCheck(UpdateState.NotConfigured, null, Loc.T("이 빌드에는 새 버전 확인 주소가 없습니다. 새 버전은 테스트 버전을 전달한 담당자에게 문의하세요."))
+            ? new UpdateCheck(UpdateState.NotConfigured, null, UpdateChecker.NotConfiguredMessage(_product))
             : await _checkUpdates().ConfigureAwait(true);
         if (result.State == UpdateState.Available && result.Feed is { } feed)
         {
@@ -173,7 +173,7 @@ public sealed class HelpViewModel
             var text = new StringBuilder();
             void Line(string name, string? value) => text.AppendLine(CultureInfo.InvariantCulture, $"{name}: {value}");
             Line(Loc.T("버전"), _product.DisplayVersion);
-            Line(Loc.T("채널"), _product.IsTestBuild ? Loc.T("테스트 버전") : _product.Channel);
+            Line(Loc.T("채널"), _product.IsTestBuild ? Loc.T("테스트 버전") : _product.IsSoldBuild ? Loc.T("정식 버전") : _product.Channel);
             if (_product.BuildDate is { } built)
             {
                 Line(Loc.T("빌드 날짜"), built.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
@@ -186,7 +186,7 @@ public sealed class HelpViewModel
 
             Line(Loc.T("라이선스"), _license);
             Line(Loc.T("PC ID"), _machineId);
-            Line(Loc.T("문제 보고"), _product.SupportContact ?? Loc.T("테스트 버전을 전달한 담당자"));
+            Line(Loc.T("문제 보고"), SupportDestination);
             Line(Loc.T("데이터 폴더"), _paths.UserRoot);
             Line("Windows", Environment.OSVersion.VersionString);
             Line(".NET", Environment.Version.ToString());
@@ -198,6 +198,10 @@ public sealed class HelpViewModel
             return text.ToString().TrimEnd();
         }
     }
+
+    /// <summary>Where problem reports go: the build's support contact, else whoever the user got this copy from.</summary>
+    private string SupportDestination => _product.SupportContact
+        ?? (_product.IsSoldBuild ? Loc.T("VirtualVision 판매처") : Loc.T("테스트 버전을 전달한 담당자"));
 
     /// <summary>Creates a diagnostics file after showing what it contains, then shows it in Explorer.</summary>
     /// <returns>The file, or null when cancelled or failed.</returns>
@@ -232,7 +236,7 @@ public sealed class HelpViewModel
 
     private void ReportProblem()
     {
-        var destination = _product.SupportContact ?? Loc.T("테스트 버전을 전달한 담당자");
+        var destination = SupportDestination;
         var message = Loc.F("문제를 알려 주셔서 감사합니다.\n\n1. 진단 정보 파일을 만듭니다. 버전, 설정, 최근 로그가 들어 있어 원인을 찾는 데 필요합니다.\n2. 무엇을 하다가 어떤 일이 생겼는지 적고, 진단 정보 파일과 함께 다음으로 보내 주세요: {0}\n\n지금 진단 정보 파일을 만들까요?", destination);
         if (_actions.Confirm(Loc.T("문제 보고"), message))
         {

@@ -514,5 +514,7 @@
   "장비 수 제한 해제": "Unlimited devices",
   "여러 외부 프로그램 동시 연결": "Several external programs at once",
   "CAD 가져오기": "CAD import",
-  "외부 프로그램 연결": "External program connection"
+  "외부 프로그램 연결": "External program connection",
+  "이 빌드에는 새 버전 확인 주소가 없습니다. 새 버전은 VirtualVision 판매처에 문의하세요.": "This build has no update address. Ask the VirtualVision seller about new versions.",
+  "정식 버전": "Release"
 }

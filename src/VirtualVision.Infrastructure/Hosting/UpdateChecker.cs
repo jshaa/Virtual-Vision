@@ -48,11 +48,28 @@ public static class UpdateChecker
     /// <returns>The result. Never throws for network or feed problems.</returns>
     public static async Task<UpdateCheck> CheckAsync(HttpClient http, ProductInfo product, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(product);
+        return await CheckCoreAsync(http, product, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>What to say when a build has no update address: who to ask depends on how the user got it.</summary>
+    /// <param name="product">This build.</param>
+    /// <returns>The message.</returns>
+    public static string NotConfiguredMessage(ProductInfo product)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        return product.IsSoldBuild
+            ? Loc.T("이 빌드에는 새 버전 확인 주소가 없습니다. 새 버전은 VirtualVision 판매처에 문의하세요.")
+            : Loc.T("이 빌드에는 새 버전 확인 주소가 없습니다. 새 버전은 테스트 버전을 전달한 담당자에게 문의하세요.");
+    }
+
+    private static async Task<UpdateCheck> CheckCoreAsync(HttpClient http, ProductInfo product, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(product);
         if (product.UpdateUrl is not { } address || !Uri.TryCreate(address, UriKind.Absolute, out var feedUri) || feedUri.Scheme != Uri.UriSchemeHttps)
         {
-            return new UpdateCheck(UpdateState.NotConfigured, null, Loc.T("이 빌드에는 새 버전 확인 주소가 없습니다. 새 버전은 테스트 버전을 전달한 담당자에게 문의하세요."));
+            return new UpdateCheck(UpdateState.NotConfigured, null, NotConfiguredMessage(product));
         }
 
         UpdateFeed? feed;
