@@ -210,6 +210,8 @@ Command output follows the screen language setting.
 
 ## 4. Writing scenarios
 
+On the **Scenario** tab, **Steps** builds a scenario without writing JSON. Start with **New scenario** or open a file; set the name and cycle rules on the left, add, move, duplicate and delete steps in the middle, and change the selected step's device and values on the right. Turn on **Edit setup steps** for the steps run once before the first cycle, such as homing. Changes in the form show in the **JSON** tab at once, and editing the JSON reloads the form. Editing in the form drops comments from the JSON, and the branches of a parallel step are edited in the JSON. The file format follows.
+
 ```json
 {
   "schema": "vv.scenario/1",

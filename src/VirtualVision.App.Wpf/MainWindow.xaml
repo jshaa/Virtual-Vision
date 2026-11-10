@@ -259,6 +259,7 @@
                 <TabItem Header="{l:T '시나리오'}">
                     <DockPanel Margin="8">
                         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <Button Content="{l:T '새 시나리오'}" Command="{Binding NewScenarioCommand}" />
                             <Button Content="{l:T '열기'}" Command="{Binding BrowseScenarioCommand}" />
                             <Button Content="{l:T '저장'}" Command="{Binding SaveScenarioCommand}" />
                             <Button Content="{l:T '문법 검사'}" Command="{Binding ValidateScenarioCommand}" />
@@ -270,8 +271,126 @@
                         </WrapPanel>
                         <TextBlock DockPanel.Dock="Top" Text="{Binding ScenarioPath}" Foreground="{StaticResource Muted}" FontSize="11" />
                         <TextBlock DockPanel.Dock="Bottom" Text="{Binding ScenarioStatus}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                        <TextBox Text="{Binding ScenarioText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" AcceptsTab="True"
-                                 FontFamily="Consolas, Malgun Gothic" FontSize="12" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
+                        <TabControl>
+                            <TabItem Header="{l:T '단계 편집'}">
+                                <DockPanel DataContext="{Binding ScenarioEditor}" Margin="4">
+                                    <DockPanel.Resources>
+                                        <!-- One setting: a label, then a text box, check box, device list or plain text depending on its kind. -->
+                                        <DataTemplate x:Key="ScenarioField">
+                                            <StackPanel Margin="0,0,0,6">
+                                                <TextBlock Text="{Binding Label}" Foreground="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Style.Triggers>
+                                                                <!-- An on/off setting carries its label beside the check box. -->
+                                                                <DataTrigger Binding="{Binding Kind}" Value="Flag"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged, Delay=300}">
+                                                    <TextBox.Style>
+                                                        <Style TargetType="TextBox">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Kind}" Value="Text"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                                                <DataTrigger Binding="{Binding Kind}" Value="Number"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBox.Style>
+                                                </TextBox>
+                                                <CheckBox IsChecked="{Binding Flag}">
+                                                    <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                                                    <CheckBox.Style>
+                                                        <Style TargetType="CheckBox">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Kind}" Value="Flag"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </CheckBox.Style>
+                                                </CheckBox>
+                                                <ComboBox IsEditable="True" ItemsSource="{Binding Options}" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged, Delay=300}">
+                                                    <ComboBox.Style>
+                                                        <Style TargetType="ComboBox">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Kind}" Value="Device"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </ComboBox.Style>
+                                                </ComboBox>
+                                                <TextBlock Text="{Binding Text, Mode=OneWay}" TextWrapping="Wrap">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Kind}" Value="ReadOnly"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding Error}" Foreground="{StaticResource Danger}" FontSize="11" TextWrapping="Wrap">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Error}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </DockPanel.Resources>
+                                    <TextBlock DockPanel.Dock="Top" Text="{Binding Error}" Foreground="{StaticResource Danger}" TextWrapping="Wrap" Margin="0,0,0,4">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Error}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <TextBlock DockPanel.Dock="Bottom" Foreground="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               Text="{l:T '양식에서 고치면 JSON이 표준 형식으로 다시 쓰여 주석은 사라집니다. 동시 실행 단계의 가지는 JSON 탭에서 고칩니다.'}" />
+                                    <Grid IsEnabled="{Binding IsLoaded}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="230" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="300" />
+                                        </Grid.ColumnDefinitions>
+                                        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,10,0">
+                                            <StackPanel>
+                                                <TextBlock Text="{l:T '시나리오'}" Style="{StaticResource SectionTitle}" />
+                                                <ItemsControl ItemsSource="{Binding ScenarioFields}" ItemTemplate="{StaticResource ScenarioField}" />
+                                            </StackPanel>
+                                        </ScrollViewer>
+                                        <DockPanel Grid.Column="1">
+                                            <CheckBox DockPanel.Dock="Top" Content="{l:T '준비 단계 편집 (첫 사이클 전에 한 번만 실행)'}" IsChecked="{Binding EditingSetup}" Margin="0,0,0,4" />
+                                            <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                                                <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding NewKind}" Width="170" />
+                                                <Button Content="{l:T '추가'}" Command="{Binding AddCommand}" />
+                                                <Button Content="{l:T '위로'}" Command="{Binding MoveUpCommand}" />
+                                                <Button Content="{l:T '아래로'}" Command="{Binding MoveDownCommand}" />
+                                                <Button Content="{l:T '복제'}" Command="{Binding DuplicateCommand}" />
+                                                <Button Content="{l:T '삭제'}" Command="{Binding RemoveCommand}" />
+                                            </WrapPanel>
+                                            <ListBox ItemsSource="{Binding Steps}" SelectedItem="{Binding Selected}" DisplayMemberPath="Title" AutomationProperties.Name="{l:T '단계 목록'}" />
+                                        </DockPanel>
+                                        <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" Margin="10,0,0,0">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Selected.Kind.Label}" Style="{StaticResource SectionTitle}" />
+                                                <ItemsControl ItemsSource="{Binding Selected.Fields}" ItemTemplate="{StaticResource ScenarioField}" />
+                                            </StackPanel>
+                                        </ScrollViewer>
+                                    </Grid>
+                                </DockPanel>
+                            </TabItem>
+                            <TabItem Header="JSON">
+                                <TextBox Text="{Binding ScenarioText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" AcceptsTab="True"
+                                         FontFamily="Consolas, Malgun Gothic" FontSize="12" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
+                            </TabItem>
+                        </TabControl>
                     </DockPanel>
                 </TabItem>
             </TabControl>

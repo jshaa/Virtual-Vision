@@ -39,8 +39,8 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 # Screen text in the language under test.
 $Names = @{
-    ko = @{ View3D = '3D 뷰'; Layout2D = '2D 배치'; Manual = '수동'; Start = '▶ 시작'; Trigger = '트리거'; External = '외부 프로그램'; Log = '로그'; Stop = '■ 정지'; Auto = '자동'; Scenario = '시나리오'; RunScenario = '▶ 시나리오 실행'; Tact = '택타임'; Done = '완료'; Design = '설계'; Check = '연결 점검'; Checked = '점검:' }
-    en = @{ View3D = '3D view'; Layout2D = '2D layout'; Manual = 'Manual'; Start = '▶ Start'; Trigger = 'Trigger'; External = 'External programs'; Log = 'Log'; Stop = '■ Stop'; Auto = 'Auto'; Scenario = 'Scenario'; RunScenario = '▶ Run scenario'; Tact = 'Tact time'; Done = 'Done'; Design = 'Design'; Check = 'Check connections'; Checked = 'Checked ' }
+    ko = @{ View3D = '3D 뷰'; Layout2D = '2D 배치'; Manual = '수동'; Start = '▶ 시작'; Trigger = '트리거'; External = '외부 프로그램'; Log = '로그'; Stop = '■ 정지'; Auto = '자동'; Scenario = '시나리오'; RunScenario = '▶ 시나리오 실행'; Tact = '택타임'; Done = '완료'; Design = '설계'; Check = '연결 점검'; Checked = '점검:'; StepList = '단계 목록' }
+    en = @{ View3D = '3D view'; Layout2D = '2D layout'; Manual = 'Manual'; Start = '▶ Start'; Trigger = 'Trigger'; External = 'External programs'; Log = 'Log'; Stop = '■ Stop'; Auto = 'Auto'; Scenario = 'Scenario'; RunScenario = '▶ Run scenario'; Tact = 'Tact time'; Done = 'Done'; Design = 'Design'; Check = 'Check connections'; Checked = 'Checked '; StepList = 'Step list' }
 }[$Language]
 $data = Join-Path ([System.IO.Path]::GetTempPath()) ("vv-smoke-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $data | Out-Null
@@ -123,6 +123,12 @@ try {
     Toggle $win $Names.Auto
     Tab $win $Names.Scenario
     Start-Sleep -Milliseconds 300
+    # The scenario opened with the project is shown as a step list in the form.
+    $steps = Find $win $CT::List $Names.StepList
+    $count = $steps.FindAll($TS::Children, (By $AE::ControlTypeProperty $CT::ListItem)).Count
+    if ($count -lt 1) { throw "The scenario form shows no steps" }
+    Write-Output ("scenario steps: " + $count)
+    Shot $h "5b-scenario-form"
     $combo = $win.FindFirst($TS::Descendants, (By $AE::ControlTypeProperty $CT::ComboBox))
     $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     Start-Sleep -Milliseconds 300

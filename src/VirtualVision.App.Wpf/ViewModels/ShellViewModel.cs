@@ -125,6 +125,11 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty]
     private string _scenarioText = string.Empty;
 
+    private bool _scenarioFromForm;
+
+    /// <summary>The scenario text as last opened or saved, to tell whether there are unsaved edits.</summary>
+    private string _scenarioSavedText = string.Empty;
+
     [ObservableProperty]
     private string _scenarioCycles = string.Empty;
 
@@ -211,6 +216,20 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         SaveReportCommand = new RelayCommand(SaveReport, () => Tact.Latest is not null);
         SaveLogCommand = new RelayCommand(SaveLog);
         ClearLogCommand = new RelayCommand(ClearLogs);
+        ScenarioEditor = new ScenarioEditorViewModel(() => Devices.Select(d => d.Id).ToList());
+        ScenarioEditor.Changed += json =>
+        {
+            _scenarioFromForm = true;
+            try
+            {
+                ScenarioText = json;
+            }
+            finally
+            {
+                _scenarioFromForm = false;
+            }
+        };
+        NewScenarioCommand = new RelayCommand(NewScenario);
         CheckConnectionsCommand = new RelayCommand(CheckConnections);
         CopyConnectionsCommand = new RelayCommand(() => CopyText?.Invoke(ConnectionSummary + Environment.NewLine + ConnectionCheck.Describe(ConnectionFindings)), () => ConnectionFindings.Count > 0);
         ArmFaultCommand = new AsyncRelayCommand(ArmFaultAsync, () => IsRunning && SelectedDevice is not null);
@@ -274,6 +293,12 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     /// <summary>Where each device can be reached from outside.</summary>
     public ObservableCollection<string> Endpoints { get; } = [];
+
+    /// <summary>The scenario as a form. It writes <see cref="ScenarioText"/>, and reloads when the text is edited by hand.</summary>
+    public ScenarioEditorViewModel ScenarioEditor { get; }
+
+    /// <summary>Starts an empty scenario, offering to save unsaved edits first. It is saved under a new name.</summary>
+    public IRelayCommand NewScenarioCommand { get; }
 
     /// <summary>The last connection check, one row per connection point.</summary>
     public ObservableCollection<ConnectionFinding> ConnectionFindings { get; } = [];
@@ -619,6 +644,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         {
             ScenarioText = File.ReadAllText(path);
             ScenarioPath = path;
+            _scenarioSavedText = ScenarioText;
             ScenarioStatus = string.Empty;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1159,6 +1185,15 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    partial void OnScenarioTextChanged(string value)
+    {
+        // Text typed in the JSON view, or a file just opened, is shown in the form; the form's own changes are not reloaded.
+        if (!_scenarioFromForm && ScenarioEditor is not null)
+        {
+            ScenarioEditor.Load(value);
+        }
+    }
+
     /// <summary>
     /// Checks each connection point of the project: before a run whether its port is free, during a run whether it listens
     /// and who is connected; and where MX Component programs go. Reads only.
@@ -1268,6 +1303,33 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    private void NewScenario()
+    {
+        if (ScenarioText.Length > 0 && ScenarioText != _scenarioSavedText)
+        {
+            var name = string.IsNullOrEmpty(ScenarioPath) ? Loc.T("시나리오") : Path.GetFileName(ScenarioPath);
+            switch (_dialogs.AskToSave(name))
+            {
+                case SaveChoice.Cancel:
+                    return;
+                case SaveChoice.Save:
+                    SaveScenario();
+                    if (ScenarioText != _scenarioSavedText)
+                    {
+                        return;
+                    }
+
+                    break;
+            }
+        }
+
+        // A new scenario never takes the old one's file: saving it asks for a name.
+        ScenarioPath = string.Empty;
+        ScenarioEditor.StartNew();
+        _scenarioSavedText = string.Empty;
+        ScenarioStatus = Loc.T("새 시나리오입니다. 저장하면 파일 이름을 묻습니다.");
+    }
+
     private void BrowseScenario()
     {
         var path = _dialogs.PickFileToOpen(Loc.T("시나리오 열기"), ScenarioFilter);
@@ -1291,6 +1353,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         {
             File.WriteAllText(path, ScenarioText);
             ScenarioPath = path;
+            _scenarioSavedText = ScenarioText;
             ScenarioStatus = Loc.T("저장됨");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
