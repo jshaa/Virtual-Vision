@@ -1,0 +1,20 @@
+// Runs a VirtualVision scenario and shows each run as tests in Jenkins.
+// Runs on a Windows agent where VirtualVision and its license are installed (licenses are locked to one PC).
+// Label that agent "virtualvision" and set VV_HOME to the folder that holds vv.exe.
+pipeline {
+    agent { label 'windows && virtualvision' }
+    stages {
+        stage('Regression') {
+            steps {
+                // Exit codes: 0 all cycles passed, 1 a cycle failed or the run stopped early, 2 input or license problem.
+                bat '"%VV_HOME%\\vv.exe" run line\\line.vvproj line\\regression.scenario.json --cycles 200 --seed 42 --report out\\regression --junit out\\regression.xml'
+            }
+        }
+    }
+    post {
+        always {
+            junit allowEmptyResults: true, testResults: 'out/regression.xml'
+            archiveArtifacts artifacts: 'out/**', allowEmptyArchive: true
+        }
+    }
+}

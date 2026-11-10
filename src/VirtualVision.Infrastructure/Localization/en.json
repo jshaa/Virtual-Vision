@@ -516,5 +516,9 @@
   "CAD 가져오기": "CAD import",
   "외부 프로그램 연결": "External program connection",
   "이 빌드에는 새 버전 확인 주소가 없습니다. 새 버전은 VirtualVision 판매처에 문의하세요.": "This build has no update address. Ask the VirtualVision seller about new versions.",
-  "정식 버전": "Release"
+  "정식 버전": "Release",
+  "JUnit 결과: {0}": "JUnit results: {0}",
+  "안정화 시험 기준을 넘었습니다.": "The soak test exceeded its limits.",
+  "사이클 {0}: {1} @ {2}: {3}": "Cycle {0}: {1} @ {2}: {3}",
+  "{0}사이클 중 {1}사이클 실패 (실패율 {2:P2})": "{1} of {0} cycles failed (failure rate {2:P2})"
 }

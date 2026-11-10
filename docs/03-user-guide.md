@@ -201,6 +201,8 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 
 종료 코드: 0 성공, 1 실행/판정 실패, 2 입력 오류, 테스트 버전 사용 기한 만료, 또는 무료판에 없는 기능. CI에서 그대로 쓸 수 있습니다. 정식 버전의 `vv run`, `vv soak`, `vv serve`, `vv mx install`에는 라이선스가 필요합니다(1장 참고).
 
+`--junit 결과.xml`을 붙이면 Jenkins, GitHub Actions 같은 CI가 읽는 JUnit 형식으로도 결과를 씁니다. 설정 예제는 `samples/ci/`에 있습니다.
+
 `soak` 합격 기준 옵션: `--max-failure-rate`, `--max-heap-growth-mb`, `--max-handle-growth`. 기본값은 실패율 0, 힙 50MB, 핸들 200개입니다.
 
 ## 4. 시나리오 작성

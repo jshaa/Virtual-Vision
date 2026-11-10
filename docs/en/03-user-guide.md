@@ -202,6 +202,8 @@ vv soak samples/line-a/line-a.vvproj samples/line-a/pick-and-place.scenario.json
 
 Exit codes: 0 success, 1 run or check failed, 2 input error, test period ended, or a feature the free edition does not include. They can be used in CI as they are. In the release version, `vv run`, `vv soak`, `vv serve` and `vv mx install` need a license (see section 1).
 
+With `--junit results.xml` the result is also written in the JUnit format that CI servers such as Jenkins and GitHub Actions read. Example settings are in `samples/ci/`.
+
 `soak` pass criteria options: `--max-failure-rate`, `--max-heap-growth-mb`, `--max-handle-growth`. The defaults are a failure rate of 0, 50 MB of heap and 200 handles.
 
 Command output follows the screen language setting.

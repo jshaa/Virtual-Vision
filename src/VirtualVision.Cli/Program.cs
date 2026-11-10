@@ -17,11 +17,11 @@ public static class Program
 {
     private const string UsageKorean = """
         사용법:
-          vv run  <프로젝트.vvproj> <시나리오.json> [--cycles N] [--seed N] [--report 출력경로(확장자 제외)]
-          vv soak <프로젝트.vvproj> <시나리오.json> [--cycles N] [--seed N] [--report 출력경로] [--max-failure-rate 0.01]
-                                                    [--max-heap-growth-mb 50] [--max-handle-growth 200]
+          vv run  <프로젝트.vvproj> <시나리오.json> [--cycles N] [--seed N] [--report 출력경로(확장자 제외)] [--junit 결과.xml]
+          vv soak <프로젝트.vvproj> <시나리오.json> [--cycles N] [--seed N] [--report 출력경로] [--junit 결과.xml]
+                                                    [--max-failure-rate 0.01] [--max-heap-growth-mb 50] [--max-handle-growth 200]
           vv serve <프로젝트.vvproj> [--scenario 시나리오.json] [--port 50051] [--mode realtime|lockstep] [--rate 1]
-                                     [--cycles N] [--seed N] [--report 출력경로]
+                                     [--cycles N] [--seed N] [--report 출력경로] [--junit 결과.xml]
           vv plugins
           vv plugins trust <플러그인 폴더>
           vv import <config.json> <출력폴더>
@@ -39,11 +39,11 @@ public static class Program
 
     private const string UsageEnglish = """
         Usage:
-          vv run  <project.vvproj> <scenario.json> [--cycles N] [--seed N] [--report output-path-without-extension]
-          vv soak <project.vvproj> <scenario.json> [--cycles N] [--seed N] [--report output-path] [--max-failure-rate 0.01]
-                                                  [--max-heap-growth-mb 50] [--max-handle-growth 200]
+          vv run  <project.vvproj> <scenario.json> [--cycles N] [--seed N] [--report output-path-without-extension] [--junit results.xml]
+          vv soak <project.vvproj> <scenario.json> [--cycles N] [--seed N] [--report output-path] [--junit results.xml]
+                                                  [--max-failure-rate 0.01] [--max-heap-growth-mb 50] [--max-handle-growth 200]
           vv serve <project.vvproj> [--scenario scenario.json] [--port 50051] [--mode realtime|lockstep] [--rate 1]
-                                    [--cycles N] [--seed N] [--report output-path]
+                                    [--cycles N] [--seed N] [--report output-path] [--junit results.xml]
           vv plugins
           vv plugins trust <plugin-folder>
           vv import <config.json> <output-folder>
@@ -267,6 +267,7 @@ public static class Program
         var session = OpenSession(options, scenario.Seed);
         try
         {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             var result = session.RunToCompletion(scenario, options.Cycles);
             Console.WriteLine(ReportWriter.Summarize(result));
             if (options.Report is { } report)
@@ -276,6 +277,7 @@ public static class Program
                 Console.WriteLine(Loc.F("리포트: {0}.html", report));
             }
 
+            WriteJUnit(options, path => JUnitWriter.Write(path, result, clock.Elapsed.TotalSeconds));
             return result.Statistics.FailureRate > 0 || result.StoppedEarly is not null ? 1 : 0;
         }
         finally
@@ -315,6 +317,7 @@ public static class Program
                 Console.WriteLine(Loc.F("리포트: {0}.html", path));
             }
 
+            WriteJUnit(options, junit => JUnitWriter.Write(junit, report));
             return report.Passed ? 0 : 1;
         }
         finally
@@ -371,6 +374,7 @@ public static class Program
                 return 0;
             }
 
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             var collector = new StatisticsCollector(scenario.Cycle.TargetMs);
             var finished = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
             await session.Engine.InvokeAsync(() => session.StartScenario(scenario, options.Cycles, runner =>
@@ -394,8 +398,19 @@ public static class Program
                     Console.WriteLine(Loc.F("리포트: {0}.html", report));
                 }
 
+                WriteJUnit(options, path => JUnitWriter.Write(path, result, clock.Elapsed.TotalSeconds));
                 return result.Statistics.FailureRate > 0 || stopped is not null ? 1 : 0;
             }
+        }
+    }
+
+    /// <summary>Writes the JUnit XML file CI servers read, when <c>--junit</c> was given.</summary>
+    private static void WriteJUnit(Options options, Action<string> write)
+    {
+        if (options.JUnit is { } path)
+        {
+            write(path);
+            Console.WriteLine(Loc.F("JUnit 결과: {0}", path));
         }
     }
 
@@ -687,6 +702,8 @@ public static class Program
 
         public string? Scenario { get; private set; }
 
+        public string? JUnit { get; private set; }
+
         public string? Mode { get; private set; }
 
         public int? Port { get; private set; }
@@ -727,6 +744,9 @@ public static class Program
                         break;
                     case "--report":
                         options.Report = Value();
+                        break;
+                    case "--junit":
+                        options.JUnit = Value();
                         break;
                     case "--scenario":
                         options.Scenario = Value();

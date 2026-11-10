@@ -1,0 +1,32 @@
+# Runs a VirtualVision scenario on every push and pull request, and keeps the report.
+# Copy to .github/workflows/virtualvision.yml in the repository of your equipment program, then change the paths.
+#
+# Runs on a self-hosted Windows runner: the PC where VirtualVision is installed and its license is installed
+# (licenses are locked to one PC, so GitHub's hosted runners cannot use them). Label that runner "virtualvision".
+# Set VV_HOME to the folder that holds vv.exe, for example C:\Program Files\VirtualVision.
+name: VirtualVision regression
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  regression:
+    runs-on: [self-hosted, windows, virtualvision]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run the scenario
+        shell: pwsh
+        run: |
+          & "$env:VV_HOME\vv.exe" run line\line.vvproj line\regression.scenario.json `
+            --cycles 200 --seed 42 --report out\regression --junit out\regression.xml
+          # Exit codes: 0 all cycles passed, 1 a cycle failed or the run stopped early, 2 input or license problem.
+          exit $LASTEXITCODE
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: virtualvision-report
+          path: out/
