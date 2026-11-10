@@ -12,6 +12,28 @@ Unzip `VirtualVision-<version>.zip` into any folder and run `VirtualVision.exe`.
 
 A test version can be used until a set date. From two weeks before that date a notice at the top shows the days left. After the date you can still open and save projects, but simulations no longer run. The date is shown in **Help > About VirtualVision**.
 
+### Free and paid editions (release version)
+
+The release version runs as the **free edition** without a license, with no end date. Installing a license lifts the limits. Test versions and builds from source have no such limits.
+
+| Feature | Free edition | Paid (Pro, trial license) |
+|---|---|---|
+| Design, manual control and scenario runs on screen | yes | yes |
+| Devices in one run | up to 5 | no limit |
+| Modbus TCP, Mitsubishi MC and text TCP connections | yes | yes |
+| External programs connected over gRPC at once | 1 | no limit |
+| STEP and IGES import | yes | yes |
+| Running without the screen (`vv run`, `vv soak`, `vv serve`): automated regression tests, CI | no | yes |
+| Connecting MX Component programs (`vv mx install`) | no | yes |
+
+To get a license:
+
+1. Find this PC's id: select **Copy PC ID** in **Help > About VirtualVision**, or run `vv license id`. A license works on that PC only.
+2. Send the PC id when you buy or ask for a trial. A trial license unlocks everything for 30 days, then the PC returns to the free edition.
+3. Install the `.vvlic` file you receive with **Help > Install license** or `vv license install <file>`, and restart.
+
+A purchased license never expires and covers the versions released within one year of purchase. Later versions run as the free edition: extend the update period, or keep using a version released within it. `vv license status` and **Help > About VirtualVision** show the current edition and its limits.
+
 ### Building from source
 
 Needs Windows and the .NET 10 SDK (or VS2026). Building puts the plugins in `artifacts/plugins/` and copies them to `plugins/` next to the executable.
@@ -178,7 +200,7 @@ vv soak samples/line-a/line-a.vvproj samples/line-a/pick-and-place.scenario.json
 | `vv version` | Version, channel, build date, end date |
 | `vv diag` | Creates the diagnostics zip (`--project` to include a project) |
 
-Exit codes: 0 success, 1 run or check failed, 2 input error or test period ended. They can be used in CI as they are.
+Exit codes: 0 success, 1 run or check failed, 2 input error, test period ended, or a feature the free edition does not include. They can be used in CI as they are. In the release version, `vv run`, `vv soak`, `vv serve` and `vv mx install` need a license (see section 1).
 
 `soak` pass criteria options: `--max-failure-rate`, `--max-heap-growth-mb`, `--max-handle-growth`. The defaults are a failure rate of 0, 50 MB of heap and 200 handles.
 

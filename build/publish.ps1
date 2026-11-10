@@ -203,7 +203,18 @@ $env:VIRTUALVISION_DATA = $data
 try {
     $plugins = Run (Join-Path $package 'vv.exe') @('plugins')
     if (@($plugins).Count -lt 7) { throw "Expected 7 plugins, got:`n$($plugins -join "`n")" }
-    Run (Join-Path $package 'vv.exe') @('run', (Join-Path $package 'samples\line-a\line-a.vvproj'), (Join-Path $package 'samples\line-a\pick-and-place.scenario.json'), '--cycles', '3')
+    $sample = @('run', (Join-Path $package 'samples\line-a\line-a.vvproj'), (Join-Path $package 'samples\line-a\pick-and-place.scenario.json'), '--cycles', '3')
+    if ($Channel -eq 'release') {
+        # Without a license a release build is the free edition, which runs scenarios on screen only: vv run must refuse.
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try { & (Join-Path $package 'vv.exe') @sample 2>&1 | Out-Null } finally { $ErrorActionPreference = $previous }
+        if ($LASTEXITCODE -ne 2) { throw "The free edition should refuse vv run with exit code 2, got $LASTEXITCODE" }
+        Run (Join-Path $package 'vv.exe') @('license', 'status') | Out-Null
+    }
+    else {
+        Run (Join-Path $package 'vv.exe') $sample
+    }
     if (-not $SkipCad) {
         Run (Join-Path $package 'vv.exe') @('cad', 'inspect', (Join-Path $root 'tests\VirtualVision.Application.Tests\Fixtures\box-mm.step'))
     }

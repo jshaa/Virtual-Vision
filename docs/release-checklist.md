@@ -8,6 +8,8 @@
 |---|---|---|
 | `legal/test-terms.ko.txt`, `legal/test-terms.en.txt`를 법무 검토를 거친 약관으로 교체하고 첫 줄의 초안 표시 삭제 | | C35 |
 | 정식 판매(`-Channel release`) 전: 판매용 약관 `legal/terms.ko.txt`, `legal/terms.en.txt` 작성. 정식 빌드는 테스트 약관을 쓰지 않으며, 이 파일이 없으면 패키지를 만들지 않습니다 | | C35 |
+| 정식 판매 전: `vvlic keygen`으로 키를 만들고 공개키를 `ProductLicenseKey.PublicKeyPem`에 넣음. 개인키와 발급 기록(ledger)은 저장소 밖에 보관하고 따로 백업. 키가 없으면 정식 빌드는 라이선스를 확인하지 못해 항상 무료판입니다 ([라이선스 판매 절차](08-license-sales.md)) | | C14 |
+| 정식 판매 전: 구입 안내 주소(`-PurchaseUrl`). 무료판 제한에 걸릴 때 화면과 `vv`가 이 주소를 안내합니다 | | |
 | 오픈소스 고지(`THIRD-PARTY-NOTICES.txt`)와 `licenses/` 법무 확인. 특히 OpenCascade(LGPL-2.1, 예외 조항)를 포함하는 CAD 변환기 | | C34 |
 | Mitsubishi 이용 약관 검토. 결과가 나오기 전이면 `-SkipMx`로 MX 대체 DLL을 빼고 배포 | | C36 |
 | 문제 보고 접수 창구(메일 주소 또는 양식 주소) | | C09 |
@@ -31,6 +33,8 @@ powershell -ExecutionPolicy Bypass -File build/publish.ps1 -CadPython "%AppData%
 | `-TestDays 90` / `-TestExpires 2027-02-28` | 사용 기한 |
 | `-BuildNumber N` | 빌드 번호. 기본은 커밋 수 |
 | `-UpdateUrl https://...` | 새 버전 확인 주소. JSON `{ "latest": "0.1.0-test.42", "download": "https://...", "notes": "..." }`을 이 주소에 올립니다 |
+| `-Channel release` | 정식 버전. 사용 기한이 없고, 라이선스가 없으면 무료판으로 실행 |
+| `-PurchaseUrl https://...` | 라이선스 구입 안내 주소(웹 페이지 또는 메일). 정식 버전에서 무료판 제한에 걸릴 때 표시 |
 | `-Installer` | MSI 설치 프로그램도 만듭니다 (Program Files, 시작 메뉴, `.vvproj` 연결, `%ProgramData%\VirtualVision`을 관리자만 쓸 수 있게, 제거 시 MX 등록 해제). WiX SDK를 nuget.org에서 받습니다 |
 | `-SkipMx` | MX 대체 DLL 제외 |
 | `-SkipCad` | CAD 변환기 제외. 테스트 사용자가 STEP을 열려면 Python과 `vv cad setup`이 필요해짐 |
@@ -44,6 +48,7 @@ powershell -ExecutionPolicy Bypass -File build/publish.ps1 -CadPython "%AppData%
 - 앱과 `vv`가 .NET 없이 실행되도록 런타임 포함 게시
 - 번들한 CAD 변환기로 STEP 파일을 실제로 변환
 - 패키지 안의 `vv.exe`로 플러그인 7개 로드, 샘플 시나리오 3사이클 실행, `vv cad inspect`로 STEP 치수 확인
+- 정식 버전은 샘플 실행 대신, 라이선스 없이 `vv run`이 무료판 제한으로 거부되는지(종료 코드 2) 확인
 - 오픈소스 고지 생성과 라이선스 파일 복사
 
 ## 4. 사람이 확인할 것
@@ -63,6 +68,7 @@ powershell -ExecutionPolicy Bypass -File build/publish.ps1 -CadPython "%AppData%
 | `vv mx install` → MX Component 샘플 연결 → `vv mx uninstall` 후 레지스트리가 원래대로 (MX 포함 시) | |
 | MSI로 설치 → 시작 메뉴로 실행 → `.vvproj` 더블클릭으로 열림 → 일반 사용자 계정으로 `%ProgramData%\VirtualVision`에 쓸 수 없음 → 제거 후 Program Files 폴더와 MX 등록이 남지 않음 (`-Installer`로 만든 경우) | |
 | PC 날짜를 사용 기한 다음 날로 바꾸면 경고 후 시뮬레이션이 실행되지 않음 (확인 후 날짜 원복) | |
+| 정식 버전: 제목 표시줄에 "무료판", 장비 6대 프로젝트는 실행이 거부되고 구입 주소가 나옴, 평가판 라이선스를 설치하고 다시 시작하면 `vv run`과 `vv mx install`이 됨 | |
 
 ## 5. 전달
 

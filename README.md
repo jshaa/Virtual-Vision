@@ -66,6 +66,7 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe run samples/line-a/line-a.vvproj 
 | [05-status.md](docs/05-status.md) | 구현 현황, 미구현 항목, 알려진 한계 |
 | [06-vendor-connection.md](docs/06-vendor-connection.md) | Basler, DALSA, Mitsubishi, Contec 무수정 연결 방안 |
 | [07-commercialization.md](docs/07-commercialization.md) | 상용화 점검 목록: 테스트 버전 배포와 정식 판매 전에 할 일 |
+| [08-license-sales.md](docs/08-license-sales.md) | 판매자용: 무료판·평가판·유료판, `vvlic`로 라이선스 발급, 발급 기록 |
 | [release-notes.md](docs/release-notes.md) | 테스트 사용자용 릴리스 노트: 되는 것, 알려진 제한, 문제 보고 |
 | [release-checklist.md](docs/release-checklist.md) | 테스트 버전 패키지 만들기와 배포 전 점검 |
 | [perf-results.md](docs/perf-results.md) | 실시간 장시간 실행, 외부 접속 부하, 대형 라인 화면 측정 결과 |
