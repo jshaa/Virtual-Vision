@@ -277,6 +277,10 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe serve samples/line-a/line-a.vvproj --scenario samples/line-a/external-program.scenario.json
 ```
 
+화면에서는 수동이나 자동 모드로 시작하면 같은 접속 지점이 열립니다.
+
+**프로그램이 접속하지 못할 때**: 아래 **외부 프로그램** 탭의 **연결 점검**을 누릅니다. 실행 전에는 각 포트를 다른 프로그램이 쓰고 있는지, 실행 중에는 대기 중인지와 접속한 프로그램의 주소를 보여 줍니다. 주소가 이 PC의 것이 아니거나 두 장비가 같은 포트를 쓰는 경우, 다른 PC에서 접속하려면 방화벽 허용이 필요한 경우, MX Component 호출이 이 프로젝트의 PLC가 아닌 곳으로 가는 경우도 알려 주고 조치 방법을 적어 줍니다. 점검은 아무것도 바꾸지 않습니다. **결과 복사**로 문제 보고에 붙여 넣을 수 있습니다.
+
 ### 방법 A: 프로토콜 그대로 (코드 수정 없음)
 
 실제 PLC에 접속하던 프로그램은 **IP와 포트만 바꾸면** 됩니다. 샘플 프로젝트 주소는 Modbus TCP `127.0.0.1:1502`, 텍스트 TCP `127.0.0.1:30000`입니다. Mitsubishi MC 프로토콜(SLMP)은 팔레트의 **PLC (Mitsubishi MELSEC)**를 쓰며 기본 포트는 `5000`입니다. 벤더별 현황은 [벤더 연결 방안](06-vendor-connection.md)을 참고하세요.

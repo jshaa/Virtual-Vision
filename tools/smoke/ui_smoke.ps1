@@ -39,8 +39,8 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 # Screen text in the language under test.
 $Names = @{
-    ko = @{ View3D = '3D 뷰'; Layout2D = '2D 배치'; Manual = '수동'; Start = '▶ 시작'; Trigger = '트리거'; External = '외부 프로그램'; Log = '로그'; Stop = '■ 정지'; Auto = '자동'; Scenario = '시나리오'; RunScenario = '▶ 시나리오 실행'; Tact = '택타임'; Done = '완료'; Design = '설계' }
-    en = @{ View3D = '3D view'; Layout2D = '2D layout'; Manual = 'Manual'; Start = '▶ Start'; Trigger = 'Trigger'; External = 'External programs'; Log = 'Log'; Stop = '■ Stop'; Auto = 'Auto'; Scenario = 'Scenario'; RunScenario = '▶ Run scenario'; Tact = 'Tact time'; Done = 'Done'; Design = 'Design' }
+    ko = @{ View3D = '3D 뷰'; Layout2D = '2D 배치'; Manual = '수동'; Start = '▶ 시작'; Trigger = '트리거'; External = '외부 프로그램'; Log = '로그'; Stop = '■ 정지'; Auto = '자동'; Scenario = '시나리오'; RunScenario = '▶ 시나리오 실행'; Tact = '택타임'; Done = '완료'; Design = '설계'; Check = '연결 점검'; Checked = '점검:' }
+    en = @{ View3D = '3D view'; Layout2D = '2D layout'; Manual = 'Manual'; Start = '▶ Start'; Trigger = 'Trigger'; External = 'External programs'; Log = 'Log'; Stop = '■ Stop'; Auto = 'Auto'; Scenario = 'Scenario'; RunScenario = '▶ Run scenario'; Tact = 'Tact time'; Done = 'Done'; Design = 'Design'; Check = 'Check connections'; Checked = 'Checked ' }
 }[$Language]
 $data = Join-Path ([System.IO.Path]::GetTempPath()) ("vv-smoke-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $data | Out-Null
@@ -110,6 +110,11 @@ try {
     Shot $h "4-manual"
     Tab $win $Names.External
     Start-Sleep -Milliseconds 500
+    Click $win $Names.Check
+    Start-Sleep -Seconds 1
+    $checked = TextOf $win $Names.Checked
+    if ($null -eq $checked) { throw "The connection check showed no result" }
+    Write-Output ("connections: " + $checked)
     Shot $h "5-external"
     Tab $win $Names.Log
     Click $win $Names.Stop

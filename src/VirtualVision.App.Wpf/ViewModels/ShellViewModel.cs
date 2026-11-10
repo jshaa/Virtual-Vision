@@ -87,6 +87,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     private readonly ConcurrentQueue<string> _pendingScenarioEnd = new();
     private readonly List<string> _allLogLines = [];
     private EventPump? _pump;
+    private string _connectionSummary = string.Empty;
     private ProjectEditor _editor = new(new ProjectDefinition());
     private int _ticksSinceStatistics;
     private bool _statisticsDirty;
@@ -210,6 +211,8 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         SaveReportCommand = new RelayCommand(SaveReport, () => Tact.Latest is not null);
         SaveLogCommand = new RelayCommand(SaveLog);
         ClearLogCommand = new RelayCommand(ClearLogs);
+        CheckConnectionsCommand = new RelayCommand(CheckConnections);
+        CopyConnectionsCommand = new RelayCommand(() => CopyText?.Invoke(ConnectionSummary + Environment.NewLine + ConnectionCheck.Describe(ConnectionFindings)), () => ConnectionFindings.Count > 0);
         ArmFaultCommand = new AsyncRelayCommand(ArmFaultAsync, () => IsRunning && SelectedDevice is not null);
         ClearFaultsCommand = new AsyncRelayCommand(ClearFaultsAsync, () => IsRunning && SelectedDevice is not null);
         ImportCadCommand = new AsyncRelayCommand(ImportCadAsNewDeviceAsync, () => CanEditLayout && !IsCadBusy);
@@ -271,6 +274,34 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     /// <summary>Where each device can be reached from outside.</summary>
     public ObservableCollection<string> Endpoints { get; } = [];
+
+    /// <summary>The last connection check, one row per connection point.</summary>
+    public ObservableCollection<ConnectionFinding> ConnectionFindings { get; } = [];
+
+    /// <summary>When the connection check last ran and what it found, or empty before the first check.</summary>
+    public string ConnectionSummary
+    {
+        get => _connectionSummary;
+        private set => SetProperty(ref _connectionSummary, value);
+    }
+
+    /// <summary>Checks why programs can or cannot reach the virtual devices.</summary>
+    public IRelayCommand CheckConnectionsCommand { get; }
+
+    /// <summary>Copies the last connection check, for a problem report.</summary>
+    public IRelayCommand CopyConnectionsCommand { get; }
+
+    /// <summary>The gRPC port from the settings. Set by the application.</summary>
+    public Func<int>? BridgePort { get; set; }
+
+    /// <summary>Where MX Component programs are routed, or null when it cannot be read. Set by the application.</summary>
+    public Func<MxRoutes?>? MxRoutes { get; set; }
+
+    /// <summary>Puts text on the clipboard. Set by the application.</summary>
+    public Action<string>? CopyText { get; set; }
+
+    /// <summary>Reads the network for the connection check. Replaced in tests.</summary>
+    public INetworkProbe NetworkProbe { get; set; } = new SystemNetworkProbe();
 
     /// <summary>The tact dashboard.</summary>
     public TactViewModel Tact { get; } = new();
@@ -1126,6 +1157,42 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
             _busy = false;
             NotifyCommands();
         }
+    }
+
+    /// <summary>
+    /// Checks each connection point of the project: before a run whether its port is free, during a run whether it listens
+    /// and who is connected; and where MX Component programs go. Reads only.
+    /// </summary>
+    public void CheckConnections()
+    {
+        var targets = ConnectionCheck.Targets(_editor.Project, BridgePort?.Invoke() ?? 50051).ToList();
+        if (IsRunning && SelectedClock.Mode == ClockMode.AsFastAsPossible)
+        {
+            // In the fastest mode nothing is served to outside programs.
+            targets.RemoveAll(t => t.Protocol == "grpc");
+        }
+
+        MxRoutes? mx = null;
+        try
+        {
+            mx = MxRoutes?.Invoke();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // The check still covers the ports.
+        }
+
+        var findings = ConnectionCheck.Run(targets, IsRunning, NetworkProbe, mx);
+        ConnectionFindings.Clear();
+        foreach (var finding in findings)
+        {
+            ConnectionFindings.Add(finding);
+        }
+
+        var problems = findings.Count(f => f.Level is ConnectionLevel.Problem or ConnectionLevel.Warning);
+        ConnectionSummary = Loc.F("{0:HH:mm:ss} {1}: {2}", DateTime.Now, IsRunning ? Loc.T("실행 중 점검") : Loc.T("실행 전 점검"),
+            problems == 0 ? Loc.T("문제 없음") : Loc.F("확인할 항목 {0}개", problems));
+        CopyConnectionsCommand.NotifyCanExecuteChanged();
     }
 
     private void PopulateRunState()

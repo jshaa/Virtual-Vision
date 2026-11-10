@@ -503,13 +503,67 @@
                 <ListView ItemsSource="{Binding Alarms}" ItemTemplate="{StaticResource LogLineTemplate}" Style="{StaticResource LogList}" />
             </TabItem>
             <TabItem Header="{l:T '외부 프로그램'}">
-                <StackPanel Margin="10">
-                    <TextBlock><Run Text="{l:T 'gRPC 주소: '}" /><Run Text="{Binding ExternalAddress, Mode=OneWay}" FontFamily="Consolas" FontWeight="SemiBold" /></TextBlock>
-                    <TextBlock Text="{l:T '접속 지점'}" Style="{StaticResource SectionTitle}" />
-                    <ItemsControl ItemsSource="{Binding Endpoints}" FontFamily="Consolas" />
-                    <TextBlock Text="{l:T 'C#, Python, C++ 샘플은 sdk 폴더에 있습니다. 실제 PLC용 프로그램은 IP와 포트만 바꾸면 Modbus TCP로 접속할 수 있습니다.'}"
-                               Foreground="{StaticResource Muted}" Margin="0,10,0,0" TextWrapping="Wrap" />
-                </StackPanel>
+                <DockPanel Margin="10,6">
+                    <StackPanel DockPanel.Dock="Left" Width="330" Margin="0,0,12,0">
+                        <TextBlock><Run Text="{l:T 'gRPC 주소: '}" /><Run Text="{Binding ExternalAddress, Mode=OneWay}" FontFamily="Consolas" FontWeight="SemiBold" /></TextBlock>
+                        <TextBlock Text="{l:T '접속 지점'}" Style="{StaticResource SectionTitle}" />
+                        <ItemsControl ItemsSource="{Binding Endpoints}" FontFamily="Consolas" />
+                        <TextBlock Text="{l:T 'C#, Python, C++ 샘플은 sdk 폴더에 있습니다. 실제 PLC용 프로그램은 IP와 포트만 바꾸면 Modbus TCP로 접속할 수 있습니다.'}"
+                                   Foreground="{StaticResource Muted}" Margin="0,10,0,0" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
+                            <Button Content="{l:T '연결 점검'}" Command="{Binding CheckConnectionsCommand}" ToolTip="{l:T '포트가 비어 있는지, 대기 중인지, 어떤 프로그램이 접속했는지, MX Component가 어디로 연결되는지 확인합니다. 아무것도 바꾸지 않습니다.'}" />
+                            <Button Content="{l:T '결과 복사'}" Command="{Binding CopyConnectionsCommand}" />
+                            <TextBlock Text="{Binding ConnectionSummary}" VerticalAlignment="Center" Margin="8,0" Foreground="{StaticResource Muted}" />
+                        </StackPanel>
+                        <ListView ItemsSource="{Binding ConnectionFindings}" Margin="0,4,0,0">
+                            <ListView.View>
+                                <GridView>
+                                    <GridViewColumn Header="{l:T '상태'}" Width="60">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock FontWeight="SemiBold">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Text" Value="{l:T '정상'}" />
+                                                            <Setter Property="Foreground" Value="#1A7F37" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Level}" Value="Info">
+                                                                    <Setter Property="Text" Value="{l:T '참고'}" />
+                                                                    <Setter Property="Foreground" Value="{StaticResource Muted}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Level}" Value="Warning">
+                                                                    <Setter Property="Text" Value="{l:T '주의'}" />
+                                                                    <Setter Property="Foreground" Value="#9A6700" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Level}" Value="Problem">
+                                                                    <Setter Property="Text" Value="{l:T '문제'}" />
+                                                                    <Setter Property="Foreground" Value="{StaticResource Danger}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="{l:T '장비'}" DisplayMemberBinding="{Binding Target.Device}" Width="90" />
+                                    <GridViewColumn Header="{l:T '프로토콜'}" DisplayMemberBinding="{Binding Target.Protocol}" Width="100" />
+                                    <GridViewColumn Header="{l:T '주소'}" DisplayMemberBinding="{Binding Target.Address}" Width="130" />
+                                    <GridViewColumn Header="{l:T '내용'}" DisplayMemberBinding="{Binding State}" Width="230" />
+                                    <GridViewColumn Header="{l:T '조치'}" Width="420">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Advice}" TextWrapping="Wrap" />
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+                    </DockPanel>
+                </DockPanel>
             </TabItem>
         </TabControl>
 

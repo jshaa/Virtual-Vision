@@ -127,6 +127,9 @@ public partial class App : System.Windows.Application
         var files = ProductFiles.ForThisApplication();
         var machineId = MachineIdentity.Current();
         var helpActions = new WpfHelpActions();
+        shell.BridgePort = () => settings.BridgePort;
+        shell.CopyText = helpActions.Copy;
+        shell.MxRoutes = ReadMxRoutes;
         shell.Settings = new SettingsViewModel(settings, () => SaveSettings(settings), _paths, helpActions);
         shell.Help = new HelpViewModel(
             product,
@@ -198,6 +201,26 @@ public partial class App : System.Windows.Application
         {
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => OfferRecovery(shell, recovery));
         }
+    }
+
+    /// <summary>
+    /// Where MX Component programs go: whether the replacement is registered for this user or for all users, and the
+    /// routes in the matching mxshim.ini. Read-only, the same places <c>vv mx status</c> reads.
+    /// </summary>
+    private static MxRoutes? ReadMxRoutes()
+    {
+        foreach (var allUsers in new[] { false, true })
+        {
+            var installer = new VirtualVision.Infrastructure.Mx.MxShimInstaller(new VirtualVision.Infrastructure.Mx.WindowsClassRegistry(allUsers));
+            if (installer.Status().Any(s => s.Redirected))
+            {
+                var folder = allUsers ? Environment.SpecialFolder.CommonApplicationData : Environment.SpecialFolder.LocalApplicationData;
+                var ini = Path.Combine(Environment.GetFolderPath(folder), "VirtualVision", "mxshim", "mxshim.ini");
+                return VirtualVision.Application.Running.MxRoutes.Parse(true, File.Exists(ini) ? File.ReadAllText(ini) : null);
+            }
+        }
+
+        return new VirtualVision.Application.Running.MxRoutes(false, []);
     }
 
     /// <summary>Offers the newest copy of work left unsaved by a run that ended without saving or closing it.</summary>

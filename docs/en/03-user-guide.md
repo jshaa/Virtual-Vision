@@ -282,6 +282,10 @@ First start the simulation and let it wait.
 vv serve samples/line-a/line-a.vvproj --scenario samples/line-a/external-program.scenario.json
 ```
 
+On screen, starting in manual or auto mode opens the same connection points.
+
+**When a program cannot connect**: select **Check connections** on the **External programs** tab at the bottom. Before a run it shows whether another program holds each port; during a run, whether each point is listening and the addresses of connected programs. It also tells you when an address is not this PC's, two devices share a port, programs on other PCs need a firewall rule, or MX Component calls go somewhere other than this project's PLC, with what to do. The check changes nothing. **Copy results** puts it on the clipboard for a problem report.
+
 ### Option A: the same protocol (no code changes)
 
 A program that talked to a real PLC needs **only its IP address and port changed**. The sample project uses Modbus TCP at `127.0.0.1:1502` and text TCP at `127.0.0.1:30000`. For the Mitsubishi MC protocol (SLMP), use **PLC (Mitsubishi MELSEC)** from the palette; its default port is `5000`.
