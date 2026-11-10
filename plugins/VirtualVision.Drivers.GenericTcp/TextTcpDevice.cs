@@ -250,7 +250,25 @@ public sealed class TextTcpDevice : VirtualDeviceBase, IMessageChannel, IManualC
         _txCount++;
         Context.Events.Publish("tcp.tx", $"#{peer.Id} {message}");
         peer.Send(message);
+
+        // The connection drops right after a message, as when the real host crashes or a cable is pulled mid-sequence.
+        // A short pause first (magnitude in ms, 100 by default) lets the message itself reach the peer.
+        if (Context.Faults.TryFire("disconnect-after-send", out var drop))
+        {
+            var afterMs = drop!.Magnitude > 0 ? drop.Magnitude : 100;
+            Context.Scheduler.After(SimDuration.FromMilliseconds(afterMs), () =>
+            {
+                Context.Events.Publish("tcp.fault-disconnect", $"#{peer.Id}", SimEventSeverity.Warning);
+                peer.Close("주입한 연결 끊김" /* NoLoc: recorded in the trace, identical in every language */);
+            });
+        }
     }
+
+    /// <summary>Reports a message the connection's framing could not encode, so it was not sent. Called on the engine thread.</summary>
+    /// <param name="message">The message.</param>
+    /// <param name="reason">Why it could not be encoded.</param>
+    public void OnSendRejected(string message, string reason) =>
+        Context.Events.Publish("tcp.send-rejected", $"{message} ({reason})", SimEventSeverity.Warning);
 
     private void RestartHeartbeat()
     {

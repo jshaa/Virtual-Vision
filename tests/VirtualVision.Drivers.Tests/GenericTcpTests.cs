@@ -103,6 +103,135 @@ public sealed class GenericTcpTests
         return text.ToString();
     }
 
+    /// <summary>A record like a C# [StructLayout(Sequential)] class sent as is: three ints, a 16-byte name, an int.</summary>
+    private static List<StructField> Record() =>
+    [
+        new() { Name = "messageIndex" },
+        new() { Name = "status" },
+        new() { Name = "index1", Default = "-1" },
+        new() { Name = "recipeName", Type = "text", Length = 16 },
+        new() { Name = "defect" },
+    ];
+
+    [Fact]
+    public void StructFramer_WritesTheExactBytes_AndShowsOnlyFieldsAwayFromTheirDefault()
+    {
+        var framer = new StructMessageFramer(Record());
+
+        var bytes = framer.Encode("messageIndex=2;index1=7;recipeName=AB");
+
+        Assert.Equal(32, framer.FrameLength);
+        Assert.Equal(32, bytes.Length);
+        Assert.Equal(2, BitConverter.ToInt32(bytes, 0));
+        Assert.Equal(0, BitConverter.ToInt32(bytes, 4));
+        Assert.Equal(7, BitConverter.ToInt32(bytes, 8));
+        Assert.Equal("AB", Encoding.UTF8.GetString(bytes, 12, 16).TrimEnd('\0'));
+        Assert.Equal(["messageIndex=2;index1=7;recipeName=AB"], framer.Feed(bytes));
+        Assert.Equal(["index1=0"], framer.Feed(new byte[32]));
+        Assert.Equal([string.Empty], framer.Feed(framer.Encode(string.Empty)));
+    }
+
+    [Fact]
+    public void StructFramer_JoinsSplitRecords_AndSplitsJoinedOnes()
+    {
+        var framer = new StructMessageFramer(Record());
+        var two = framer.Encode("messageIndex=1").Concat(framer.Encode("messageIndex=3;defect=5")).ToArray();
+
+        Assert.Empty(framer.Feed(two.AsSpan(0, 20)));
+        Assert.Equal(["messageIndex=1"], framer.Feed(two.AsSpan(20, 30)));
+        Assert.Equal(["messageIndex=3;defect=5"], framer.Feed(two.AsSpan(50)));
+    }
+
+    [Theory]
+    [InlineData("unknown=1")]
+    [InlineData("messageIndex=abc")]
+    [InlineData("messageIndex")]
+    [InlineData("recipeName=ABCDEFGHIJKLMNOPQ")]
+    public void StructFramer_RefusesTextThatDoesNotFit(string message) =>
+        Assert.Throws<FormatException>(() => new StructMessageFramer(Record()).Encode(message));
+
+    [Fact]
+    public void StructFramer_SupportsBigEndianAndKoreanCodePage()
+    {
+        var face = new TextTcpFaceOptions { Framing = "struct", BigEndian = true, TextEncoding = "ks_c_5601-1987", Fields = [new() { Name = "n", Type = "uint16" }, new() { Name = "t", Type = "text", Length = 4 }] };
+        var framer = face.CreateFramer();
+
+        var bytes = framer.Encode("n=258;t=가나");
+
+        Assert.Equal(new byte[] { 1, 2 }, bytes[..2]);
+        Assert.Equal(["n=258;t=가나"], framer.Feed(bytes));
+    }
+
+    [Fact]
+    public void StructFramer_WithoutLengthOrWithUnknownType_FailsWhenTheFaceStarts()
+    {
+        Assert.Throws<ArgumentException>(() => new TextTcpFaceOptions { Framing = "struct", Fields = [new() { Name = "t", Type = "text" }] }.CreateFramer());
+        Assert.Throws<ArgumentException>(() => new TextTcpFaceOptions { Framing = "struct", Fields = [new() { Name = "x", Type = "decimal" }] }.CreateFramer());
+        Assert.Throws<ArgumentException>(() => new TextTcpFaceOptions { Framing = "struct" }.CreateFramer());
+    }
+
+    [Fact]
+    public async Task StructFraming_CarriesBinaryRecords_BothWays_OverARealSocket()
+    {
+        var faceOptions = new TextTcpFaceOptions { Port = 0, Framing = "struct", Fields = Record() };
+        await using var h = await new Harness(faceOptions: faceOptions).Started();
+        using var client = await h.Dial();
+        var framer = new StructMessageFramer(Record());
+
+        await client.GetStream().WriteAsync(framer.Encode("messageIndex=2;index1=3;recipeName=PKG01"));
+        await Eventually(() => { lock (h.Received) { return h.Received.Contains("messageIndex=2;index1=3;recipeName=PKG01"); } });
+
+        Assert.True(await h.OnAsync(() => h.Device.Send("messageIndex=2;status=1;index1=3")));
+        var reply = new byte[32];
+        var read = 0;
+        while (read < 32)
+        {
+            read += await client.GetStream().ReadAsync(reply.AsMemory(read));
+        }
+
+        Assert.Equal(["messageIndex=2;status=1;index1=3"], framer.Feed(reply));
+    }
+
+    [Fact]
+    public async Task StructFraming_ReportsAMessageItCannotEncode_InsteadOfSendingIt()
+    {
+        var faceOptions = new TextTcpFaceOptions { Port = 0, Framing = "struct", Fields = Record() };
+        await using var h = await new Harness(faceOptions: faceOptions).Started();
+        var rejected = new List<string>();
+        h.Engine.EventPublished += e =>
+        {
+            if (e.Kind == "tcp.send-rejected")
+            {
+                lock (rejected)
+                {
+                    rejected.Add(e.Detail);
+                }
+            }
+        };
+        using var client = await h.Dial();
+
+        await h.OnAsync(() => h.Device.Send("nope=1"));
+
+        await Eventually(() => { lock (rejected) { return rejected.Count == 1; } });
+        Assert.Equal(string.Empty, await ReadSome(client, 200));
+    }
+
+    [Fact]
+    public async Task DisconnectAfterSend_DropsTheConnection_OnceTheMessageIsOut()
+    {
+        await using var h = await new Harness().Started();
+        using var client = await h.Dial();
+        await h.OnAsync(() =>
+        {
+            h.Host.Faults("cmd").Arm(new FaultSpec("disconnect-after-send", 1, 1, 50, null));
+            return h.Device.Send("LAST");
+        });
+
+        Assert.Equal("LAST\r\n", await ReadSome(client, 300));
+        await Eventually(() => h.On(() => h.Device.PeerCount) == 0);
+        Assert.Equal(0, await client.GetStream().ReadAsync(new byte[16]));
+    }
+
     [Fact]
     public async Task Inbound_FromPrimary_ReachesDevice_AndSendReachesPrimary()
     {

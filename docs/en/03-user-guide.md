@@ -273,6 +273,7 @@ Failure reasons and device messages are recorded in Korean, so that the same see
 | IO | `stuck-input` | Channel number |
 | Text TCP | `drop-inbound` | |
 | Text TCP | `inbound-delay` | Extra delay (ms) |
+| Text TCP | `disconnect-after-send` | Time after sending a message before the connection drops (ms, 100 by default): the host going away mid-sequence |
 
 Common fields: `probability` (chance each time), `count` (number of times, unlimited when absent). Probabilities are seeded, so runs reproduce.
 
@@ -291,6 +292,18 @@ On screen, starting in manual or auto mode opens the same connection points.
 ### Option A: the same protocol (no code changes)
 
 A program that talked to a real PLC needs **only its IP address and port changed**. The sample project uses Modbus TCP at `127.0.0.1:1502` and text TCP at `127.0.0.1:30000`. For the Mitsubishi MC protocol (SLMP), use **PLC (Mitsubishi MELSEC)** from the palette; its default port is `5000`.
+
+**Equipment that exchanges binary structs**: for programs that send a C struct as is (a C# `[StructLayout(Sequential)]` class, for example), give the text TCP connection point `"framing": "struct"` and the list of fields. Scenarios and logs write messages as `name=value;name=value`, and fields left out take their default. Received messages show in the same form, listing only fields away from their default.
+
+```json
+"faces": [ { "protocol": "text-tcp", "settings": { "mode": "client", "port": 5000, "framing": "struct", "fields": [
+  { "name": "messageIndex", "type": "int32" },
+  { "name": "index1", "type": "int32", "default": "-1" },
+  { "name": "recipeName", "type": "text", "length": 512 }
+] } } ]
+```
+
+Field types: `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `float32`, `float64`, `text` (fixed byte length, trailing zeros removed) and `bytes` (hexadecimal). Numbers are little-endian unless `"bigEndian": true`. Text uses `"textEncoding"` (`utf-8` by default; `ks_c_5601-1987` for the Korean code page).
 
 ### Connecting MX Component programs (no code or setting changes)
 

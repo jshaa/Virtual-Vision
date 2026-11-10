@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Sockets;
 using System.Text;
 
@@ -126,4 +127,243 @@ public sealed class LineMessageFramer : IMessageFramer<string>
 
     /// <inheritdoc />
     public byte[] Encode(string message) => Encoding.UTF8.GetBytes(AppendCrLf ? message + "\r\n" : message);
+}
+
+/// <summary>One field of a fixed-size binary frame.</summary>
+public sealed class StructField
+{
+    /// <summary>The name used in message text, such as messageIndex.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>int8, uint8, int16, uint16, int32, uint32, int64, float32, float64, text (fixed bytes, trailing zeros trimmed) or bytes (fixed bytes, as hex).</summary>
+    public string Type { get; set; } = "int32";
+
+    /// <summary>Byte length of a text or bytes field. Ignored for numbers.</summary>
+    public int Length { get; set; }
+
+    /// <summary>The value when a sent message leaves the field out, and the value left out when a received frame is shown. Defaults to 0 or empty.</summary>
+    public string? Default { get; set; }
+}
+
+/// <summary>
+/// Frames a binary protocol of fixed-size records, such as a C struct sent as is (<c>[StructLayout(Sequential)]</c>), and
+/// shows each record as text: <c>name=value;name=value</c> in field order, leaving out fields at their default. Messages
+/// to send are written the same way; fields left out take their default. This keeps scenarios, traces and reports in
+/// text while the wire carries the exact bytes the real equipment exchanges.
+/// </summary>
+public sealed class StructMessageFramer : IMessageFramer<string>
+{
+    private readonly IReadOnlyList<StructField> _fields;
+    private readonly bool _bigEndian;
+    private readonly Encoding _text;
+    private readonly byte[] _buffer;
+    private int _count;
+
+    /// <summary>Creates the framer.</summary>
+    /// <param name="fields">The record's fields in wire order.</param>
+    /// <param name="bigEndian">True for big-endian numbers. Windows programs sending structs as is use little-endian.</param>
+    /// <param name="textEncoding">How text fields are encoded. Defaults to UTF-8.</param>
+    /// <exception cref="ArgumentException">A field is invalid.</exception>
+    public StructMessageFramer(IReadOnlyList<StructField> fields, bool bigEndian = false, Encoding? textEncoding = null)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        if (fields.Count == 0)
+        {
+            throw new ArgumentException("A struct frame needs at least one field.", nameof(fields));
+        }
+
+        foreach (var field in fields)
+        {
+            if (string.IsNullOrWhiteSpace(field.Name) || fields.Count(f => f.Name == field.Name) > 1)
+            {
+                throw new ArgumentException($"Field names must be present and unique: '{field.Name}'.", nameof(fields));
+            }
+
+            _ = SizeOf(field);
+        }
+
+        _fields = fields;
+        _bigEndian = bigEndian;
+        _text = textEncoding ?? Encoding.UTF8;
+        FrameLength = fields.Sum(SizeOf);
+        _buffer = new byte[FrameLength];
+    }
+
+    /// <summary>Bytes in one record.</summary>
+    public int FrameLength { get; }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> Feed(ReadOnlySpan<byte> data)
+    {
+        var messages = new List<string>();
+        while (data.Length > 0)
+        {
+            var take = Math.Min(FrameLength - _count, data.Length);
+            data[..take].CopyTo(_buffer.AsSpan(_count));
+            _count += take;
+            data = data[take..];
+            if (_count == FrameLength)
+            {
+                messages.Add(Decode(_buffer));
+                _count = 0;
+            }
+        }
+
+        return messages;
+    }
+
+    /// <inheritdoc />
+    /// <exception cref="FormatException">The text names an unknown field or holds a value that does not fit.</exception>
+    public byte[] Encode(string message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var part in message.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var equals = part.IndexOf('=', StringComparison.Ordinal);
+            var name = (equals < 0 ? part : part[..equals]).Trim();
+            if (equals < 0 || !_fields.Any(f => f.Name == name))
+            {
+                throw new FormatException($"'{part.Trim()}' is not name=value for a field of this frame ({string.Join(", ", _fields.Select(f => f.Name))}).");
+            }
+
+            values[name] = part[(equals + 1)..].Trim();
+        }
+
+        var frame = new byte[FrameLength];
+        var offset = 0;
+        foreach (var field in _fields)
+        {
+            var size = SizeOf(field);
+            var text = values.TryGetValue(field.Name, out var given) ? given : field.Default ?? string.Empty;
+            Write(field, text, frame.AsSpan(offset, size));
+            offset += size;
+        }
+
+        return frame;
+    }
+
+    private static int SizeOf(StructField field) => field.Type switch
+    {
+        "int8" or "uint8" => 1,
+        "int16" or "uint16" => 2,
+        "int32" or "uint32" or "float32" => 4,
+        "int64" or "float64" => 8,
+        "text" or "bytes" when field.Length > 0 => field.Length,
+        "text" or "bytes" => throw new ArgumentException($"Field '{field.Name}' of type {field.Type} needs a length."),
+        _ => throw new ArgumentException($"Field '{field.Name}' has an unknown type '{field.Type}'."),
+    };
+
+    private string Decode(byte[] frame)
+    {
+        var parts = new List<string>();
+        var offset = 0;
+        foreach (var field in _fields)
+        {
+            var size = SizeOf(field);
+            var value = Read(field, frame.AsSpan(offset, size));
+            offset += size;
+            if (!IsDefault(field, value))
+            {
+                parts.Add($"{field.Name}={value}");
+            }
+        }
+
+        return string.Join(';', parts);
+    }
+
+    private bool IsDefault(StructField field, string value)
+    {
+        if (field.Type is "text" or "bytes")
+        {
+            return value == (field.Default ?? string.Empty) || (field.Default is null && value.Trim('0').Length == 0 && field.Type == "bytes");
+        }
+
+        var expected = string.IsNullOrEmpty(field.Default) ? "0" : field.Default;
+        return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var actual)
+            && double.TryParse(expected, NumberStyles.Float, CultureInfo.InvariantCulture, out var standard)
+            && actual.Equals(standard);
+    }
+
+    private string Read(StructField field, ReadOnlySpan<byte> bytes)
+    {
+        switch (field.Type)
+        {
+            case "text":
+                return _text.GetString(bytes).TrimEnd('\0');
+            case "bytes":
+                return Convert.ToHexString(bytes);
+        }
+
+        Span<byte> ordered = stackalloc byte[8];
+        bytes.CopyTo(ordered);
+        if (_bigEndian != !BitConverter.IsLittleEndian)
+        {
+            ordered[..bytes.Length].Reverse();
+        }
+
+        return field.Type switch
+        {
+            "int8" => ((sbyte)ordered[0]).ToString(CultureInfo.InvariantCulture),
+            "uint8" => ordered[0].ToString(CultureInfo.InvariantCulture),
+            "int16" => BitConverter.ToInt16(ordered).ToString(CultureInfo.InvariantCulture),
+            "uint16" => BitConverter.ToUInt16(ordered).ToString(CultureInfo.InvariantCulture),
+            "int32" => BitConverter.ToInt32(ordered).ToString(CultureInfo.InvariantCulture),
+            "uint32" => BitConverter.ToUInt32(ordered).ToString(CultureInfo.InvariantCulture),
+            "int64" => BitConverter.ToInt64(ordered).ToString(CultureInfo.InvariantCulture),
+            "float32" => BitConverter.ToSingle(ordered).ToString("R", CultureInfo.InvariantCulture),
+            _ => BitConverter.ToDouble(ordered).ToString("R", CultureInfo.InvariantCulture),
+        };
+    }
+
+    private void Write(StructField field, string text, Span<byte> target)
+    {
+        if (field.Type is "text" or "bytes")
+        {
+            byte[] raw;
+            try
+            {
+                raw = field.Type == "text" ? _text.GetBytes(text) : text.Length == 0 ? [] : Convert.FromHexString(text);
+            }
+            catch (FormatException)
+            {
+                throw new FormatException($"'{text}' is not hexadecimal bytes for field '{field.Name}'.");
+            }
+
+            if (raw.Length > target.Length)
+            {
+                throw new FormatException($"'{field.Name}' holds {raw.Length} bytes; the field has {target.Length}.");
+            }
+
+            raw.CopyTo(target);
+            return;
+        }
+
+        try
+        {
+            var number = string.IsNullOrEmpty(text) ? "0" : text;
+            byte[] bytes = field.Type switch
+            {
+                "int8" => [(byte)sbyte.Parse(number, CultureInfo.InvariantCulture)],
+                "uint8" => [byte.Parse(number, CultureInfo.InvariantCulture)],
+                "int16" => BitConverter.GetBytes(short.Parse(number, CultureInfo.InvariantCulture)),
+                "uint16" => BitConverter.GetBytes(ushort.Parse(number, CultureInfo.InvariantCulture)),
+                "int32" => BitConverter.GetBytes(int.Parse(number, CultureInfo.InvariantCulture)),
+                "uint32" => BitConverter.GetBytes(uint.Parse(number, CultureInfo.InvariantCulture)),
+                "int64" => BitConverter.GetBytes(long.Parse(number, CultureInfo.InvariantCulture)),
+                "float32" => BitConverter.GetBytes(float.Parse(number, CultureInfo.InvariantCulture)),
+                _ => BitConverter.GetBytes(double.Parse(number, CultureInfo.InvariantCulture)),
+            };
+            if (_bigEndian == BitConverter.IsLittleEndian)
+            {
+                Array.Reverse(bytes);
+            }
+
+            bytes.CopyTo(target);
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            throw new FormatException($"'{text}' is not a valid {field.Type} for field '{field.Name}'.");
+        }
+    }
 }

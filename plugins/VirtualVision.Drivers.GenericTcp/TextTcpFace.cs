@@ -25,6 +25,36 @@ public sealed class TextTcpFaceOptions
 
     /// <summary>Client mode: wall-clock time between attempts.</summary>
     public int RetryDelayMs { get; set; } = 3000;
+
+    /// <summary>
+    /// "line" for text lines (the default), or "struct" for fixed-size binary records described by <see cref="Fields"/>,
+    /// shown and written as <c>name=value;name=value</c>.
+    /// </summary>
+    public string Framing { get; set; } = "line";
+
+    /// <summary>The record's fields in wire order, for struct framing.</summary>
+    public List<StructField> Fields { get; set; } = [];
+
+    /// <summary>Struct framing: true for big-endian numbers. Windows programs that send a struct as is use little-endian.</summary>
+    public bool BigEndian { get; set; }
+
+    /// <summary>Struct framing: the encoding of text fields, such as utf-8 or ks_c_5601-1987. Defaults to UTF-8.</summary>
+    public string TextEncoding { get; set; } = "utf-8";
+
+    /// <summary>Creates the framer these settings describe, checking struct fields.</summary>
+    /// <returns>A new framer for one connection.</returns>
+    /// <exception cref="ArgumentException">The struct fields are invalid.</exception>
+    public IMessageFramer<string> CreateFramer()
+    {
+        if (!string.Equals(Framing, "struct", StringComparison.OrdinalIgnoreCase))
+        {
+            return new LineMessageFramer(AppendCrLf);
+        }
+
+        // Korean equipment often sends text in code page 949; .NET offers it only once the code page provider is registered.
+        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+        return new StructMessageFramer(Fields, BigEndian, System.Text.Encoding.GetEncoding(TextEncoding));
+    }
 }
 
 /// <summary>
@@ -66,6 +96,9 @@ public sealed class TextTcpFace : IProtocolFace
     public Task StartAsync(IEngineGateway engine, CancellationToken cancellationToken)
     {
         _engine = engine;
+
+        // A wrong struct description fails here, where the host reports it as a face that could not start.
+        _ = _options.CreateFramer();
         if (string.Equals(_options.Mode, "client", StringComparison.OrdinalIgnoreCase))
         {
             BoundPort = _options.Port;
@@ -190,7 +223,7 @@ public sealed class TextTcpFace : IProtocolFace
     private async Task RunSessionAsync(IByteTransport transport, CancellationToken cancellationToken)
     {
         var peerId = Interlocked.Increment(ref _nextPeerId);
-        var framer = new LineMessageFramer(_options.AppendCrLf);
+        var framer = _options.CreateFramer();
         var outbound = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
         using var session = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var engine = _engine!;
@@ -205,7 +238,7 @@ public sealed class TextTcpFace : IProtocolFace
         using (transport)
         {
             engine.Post(() => _device.OnPeerConnected(peerId, transport.RemoteDescription, m => outbound.Writer.TryWrite(m), Close));
-            var writer = WriteLoopAsync(transport, framer, outbound, session);
+            var writer = WriteLoopAsync(transport, framer, outbound, session, (message, reason) => engine.Post(() => _device.OnSendRejected(message, reason)));
             try
             {
                 var buffer = new byte[4096];
@@ -240,13 +273,25 @@ public sealed class TextTcpFace : IProtocolFace
         engine.Post(() => _device.OnPeerDisconnected(peerId, closeReason));
     }
 
-    private static async Task WriteLoopAsync(IByteTransport transport, LineMessageFramer framer, Channel<string> outbound, CancellationTokenSource session)
+    private static async Task WriteLoopAsync(IByteTransport transport, IMessageFramer<string> framer, Channel<string> outbound, CancellationTokenSource session, Action<string, string> rejected)
     {
         try
         {
             await foreach (var message in outbound.Reader.ReadAllAsync(session.Token).ConfigureAwait(false))
             {
-                await transport.WriteAsync(framer.Encode(message), session.Token).ConfigureAwait(false);
+                byte[] bytes;
+                try
+                {
+                    bytes = framer.Encode(message);
+                }
+                catch (FormatException ex)
+                {
+                    // A message the framing cannot carry, such as an unknown struct field: reported, not sent.
+                    rejected(message, ex.Message);
+                    continue;
+                }
+
+                await transport.WriteAsync(bytes, session.Token).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or SocketException or ObjectDisposedException)

@@ -268,6 +268,7 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 | IO | `stuck-input` | 채널 번호 |
 | 텍스트 TCP | `drop-inbound` | |
 | 텍스트 TCP | `inbound-delay` | 추가 지연(ms) |
+| 텍스트 TCP | `disconnect-after-send` | 메시지를 보낸 뒤 연결을 끊기까지의 시간(ms, 기본 100). 상위 장비가 시퀀스 중간에 끊기는 상황 |
 
 공통 필드: `probability`(회당 확률), `count`(횟수, 없으면 무제한). 확률은 시드 기반이라 재현됩니다.
 
@@ -286,6 +287,18 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe serve samples/line-a/line-a.vvpro
 ### 방법 A: 프로토콜 그대로 (코드 수정 없음)
 
 실제 PLC에 접속하던 프로그램은 **IP와 포트만 바꾸면** 됩니다. 샘플 프로젝트 주소는 Modbus TCP `127.0.0.1:1502`, 텍스트 TCP `127.0.0.1:30000`입니다. Mitsubishi MC 프로토콜(SLMP)은 팔레트의 **PLC (Mitsubishi MELSEC)**를 쓰며 기본 포트는 `5000`입니다. 벤더별 현황은 [벤더 연결 방안](06-vendor-connection.md)을 참고하세요.
+
+**구조체(바이너리)로 주고받는 장비**: C 구조체를 그대로 보내는 프로그램(C#의 `[StructLayout(Sequential)]` 클래스 등)은 텍스트 TCP 접속 지점의 설정에 `"framing": "struct"`와 필드 목록을 적습니다. 시나리오와 로그에서는 메시지를 `이름=값;이름=값`으로 쓰고, 빠진 필드는 기본값이 됩니다. 받은 메시지도 같은 형식으로, 기본값과 다른 필드만 보여 줍니다.
+
+```json
+"faces": [ { "protocol": "text-tcp", "settings": { "mode": "client", "port": 5000, "framing": "struct", "fields": [
+  { "name": "messageIndex", "type": "int32" },
+  { "name": "index1", "type": "int32", "default": "-1" },
+  { "name": "recipeName", "type": "text", "length": 512 }
+] } } ]
+```
+
+필드 형식: `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `float32`, `float64`, `text`(바이트 길이 고정, 끝의 0 제거), `bytes`(16진수). 숫자는 기본이 리틀 엔디언이며 `"bigEndian": true`로 바꿉니다. 텍스트 인코딩은 `"textEncoding"`(기본 `utf-8`, 한글 코드 페이지는 `ks_c_5601-1987`)입니다.
 
 ### MX Component 프로그램 연결 (코드와 설정 수정 없음)
 
