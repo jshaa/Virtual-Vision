@@ -20,6 +20,9 @@ public sealed class HelpViewModel
     /// <summary>The release notes' document name.</summary>
     public const string ReleaseNotes = "release-notes";
 
+    /// <summary>The MX Component tutorial's document name.</summary>
+    public const string Tutorial = "09-tutorial-mx";
+
     private readonly ProductInfo _product;
     private readonly AppPaths _paths;
     private readonly ProductFiles _files;
@@ -76,6 +79,7 @@ public sealed class HelpViewModel
         AboutCommand = new RelayCommand(() => _actions.ShowAbout(this));
         UserGuideCommand = new RelayCommand(() => OpenDocument(UserGuide));
         ReleaseNotesCommand = new RelayCommand(() => OpenDocument(ReleaseNotes));
+        TutorialCommand = new RelayCommand(() => OpenDocument(Tutorial));
         ReportProblemCommand = new RelayCommand(ReportProblem);
         ExportDiagnosticsCommand = new RelayCommand(() => ExportDiagnostics());
         NoticesCommand = new RelayCommand(OpenNotices);
@@ -146,6 +150,9 @@ public sealed class HelpViewModel
 
     /// <summary>Opens the release notes.</summary>
     public IRelayCommand ReleaseNotesCommand { get; }
+
+    /// <summary>Opens the tutorial on testing an MX Component program without the equipment.</summary>
+    public IRelayCommand TutorialCommand { get; }
 
     /// <summary>Explains how to report a problem, then offers to create the diagnostics file.</summary>
     public IRelayCommand ReportProblemCommand { get; }

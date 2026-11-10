@@ -43,6 +43,7 @@
                 <Menu DockPanel.Dock="Right" Background="Transparent" VerticalAlignment="Top" Margin="0,2,0,0" DataContext="{Binding Help}">
                     <MenuItem Header="{l:T '도움말'}" Padding="8,4">
                         <MenuItem Header="{l:T '사용 안내서'}" Command="{Binding UserGuideCommand}" InputGestureText="F1" />
+                        <MenuItem Header="{l:T '따라 하기: MX Component 프로그램 시험'}" Command="{Binding TutorialCommand}" />
                         <MenuItem Header="{l:T '릴리스 노트'}" Command="{Binding ReleaseNotesCommand}" />
                         <MenuItem Header="{l:T '새 버전 확인...'}" Command="{Binding CheckUpdatesCommand}" />
                         <Separator />

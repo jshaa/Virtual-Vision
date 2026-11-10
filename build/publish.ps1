@@ -171,8 +171,8 @@ $hasMarkdown = $null -ne $mdPython
 $global:LASTEXITCODE = 0
 if (-not $hasMarkdown) { Write-Warning "Python's markdown package was not found; documents are shipped as .md files." }
 $documents = @{
-    ko = @{ '03-user-guide' = 'docs\03-user-guide.md'; 'release-notes' = 'docs\release-notes.md' }
-    en = @{ '03-user-guide' = 'docs\en\03-user-guide.md'; 'release-notes' = 'docs\en\release-notes.md'; 'README' = 'docs\en\README.md' }
+    ko = @{ '03-user-guide' = 'docs\03-user-guide.md'; 'release-notes' = 'docs\release-notes.md'; '09-tutorial-mx' = 'docs\09-tutorial-mx.md' }
+    en = @{ '03-user-guide' = 'docs\en\03-user-guide.md'; 'release-notes' = 'docs\en\release-notes.md'; 'README' = 'docs\en\README.md'; '09-tutorial-mx' = 'docs\en\09-tutorial-mx.md' }
 }
 foreach ($language in $documents.Keys) {
     $folder = Join-Path $package "docs\$language"

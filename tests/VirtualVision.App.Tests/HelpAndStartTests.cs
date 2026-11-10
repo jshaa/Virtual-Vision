@@ -244,6 +244,32 @@ public sealed class HelpAndStartTests
     }
 
     [Fact]
+    public void Tutorial_OpensFromTheHelpMenu_AndShipsInBothLanguages()
+    {
+        var (help, actions, _, install) = Help();
+        Directory.CreateDirectory(Path.Combine(install, "docs", "ko"));
+        File.WriteAllText(Path.Combine(install, "docs", "ko", HelpViewModel.Tutorial + ".html"), "ko");
+
+        using (Loc.Scope(Loc.Korean))
+        {
+            help.TutorialCommand.Execute(null);
+        }
+
+        Assert.Equal(Path.Combine(install, "docs", "ko", HelpViewModel.Tutorial + ".html"), Assert.Single(actions.Opened));
+
+        // The sources the package is built from.
+        var repository = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(repository, "VirtualVision.sln")))
+        {
+            repository = Path.GetDirectoryName(repository)!;
+        }
+
+        Assert.True(File.Exists(Path.Combine(repository, "docs", HelpViewModel.Tutorial + ".md")));
+        Assert.True(File.Exists(Path.Combine(repository, "docs", "en", HelpViewModel.Tutorial + ".md")));
+        Assert.Contains(HelpViewModel.Tutorial, File.ReadAllText(Path.Combine(repository, "build", "publish.ps1")), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void MissingDocument_SaysSo_InsteadOfFailing()
     {
         var (help, actions, _, _) = Help();

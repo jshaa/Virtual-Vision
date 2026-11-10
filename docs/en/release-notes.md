@@ -19,8 +19,11 @@ VirtualVision connects PLCs, cameras, motion controllers, IO and robot communica
 - Automatic scenario runs, tact time statistics, bottleneck analysis and HTML reports
 - Runs that reproduce exactly from the same seed, and long stability tests (`vv soak`)
 - Connecting existing programs: programs written for a real PLC connect by changing only the IP address and port, MX Component programs connect without being rebuilt (`vv mx install`), and gRPC (C# and Python samples)
+- Editing scenarios in a form instead of JSON (Scenario tab > Steps)
+- A connection check that finds why a program cannot connect (External programs tab)
+- JUnit results for CI (`--junit`) and Jenkins and GitHub Actions examples (`samples/ci`)
 
-See Help > User guide for details.
+See Help > User guide for details, and the Help menu's tutorial for testing MX Component programs.
 
 ## Known limits
 
