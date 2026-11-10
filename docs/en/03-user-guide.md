@@ -293,7 +293,7 @@ On screen, starting in manual or auto mode opens the same connection points.
 
 A program that talked to a real PLC needs **only its IP address and port changed**. The sample project uses Modbus TCP at `127.0.0.1:1502` and text TCP at `127.0.0.1:30000`. For the Mitsubishi MC protocol (SLMP), use **PLC (Mitsubishi MELSEC)** from the palette; its default port is `5000`.
 
-**Equipment that exchanges binary structs**: for programs that send a C struct as is (a C# `[StructLayout(Sequential)]` class, for example), give the text TCP connection point `"framing": "struct"` and the list of fields. Scenarios and logs write messages as `name=value;name=value`, and fields left out take their default. Received messages show in the same form, listing only fields away from their default.
+**Equipment that exchanges binary structs**: for programs that send a C struct as is (a C# `[StructLayout(Sequential)]` class, for example), give the text TCP connection point `"framing": "struct"` and the list of fields. Scenarios and logs write messages as `name=value;name=value`, and fields left out take their default. Received messages show in the same form. Numbers always show, except a field with a stated `default` holding that value; empty text is left out. A meaningful 0, such as message number 0, therefore still shows.
 
 ```json
 "faces": [ { "protocol": "text-tcp", "settings": { "mode": "client", "port": 5000, "framing": "struct", "fields": [

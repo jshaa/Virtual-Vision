@@ -107,10 +107,10 @@ public sealed class GenericTcpTests
     private static List<StructField> Record() =>
     [
         new() { Name = "messageIndex" },
-        new() { Name = "status" },
+        new() { Name = "status", Default = "0" },
         new() { Name = "index1", Default = "-1" },
         new() { Name = "recipeName", Type = "text", Length = 16 },
-        new() { Name = "defect" },
+        new() { Name = "defect", Default = "0" },
     ];
 
     [Fact]
@@ -127,8 +127,8 @@ public sealed class GenericTcpTests
         Assert.Equal(7, BitConverter.ToInt32(bytes, 8));
         Assert.Equal("AB", Encoding.UTF8.GetString(bytes, 12, 16).TrimEnd('\0'));
         Assert.Equal(["messageIndex=2;index1=7;recipeName=AB"], framer.Feed(bytes));
-        Assert.Equal(["index1=0"], framer.Feed(new byte[32]));
-        Assert.Equal([string.Empty], framer.Feed(framer.Encode(string.Empty)));
+        Assert.Equal(["messageIndex=0;index1=0"], framer.Feed(new byte[32]));
+        Assert.Equal(["messageIndex=0"], framer.Feed(framer.Encode(string.Empty)));
     }
 
     [Fact]
@@ -140,6 +140,36 @@ public sealed class GenericTcpTests
         Assert.Empty(framer.Feed(two.AsSpan(0, 20)));
         Assert.Equal(["messageIndex=1"], framer.Feed(two.AsSpan(20, 30)));
         Assert.Equal(["messageIndex=3;defect=5"], framer.Feed(two.AsSpan(50)));
+    }
+
+    [Fact]
+    public void StructFramer_ReadsA536ByteRecord_LikeTheOneAWindowsProgramSends()
+    {
+        var fields = new List<StructField>
+        {
+            new() { Name = "messageIndex" },
+            new() { Name = "status" },
+            new() { Name = "index1", Default = "-1" },
+            new() { Name = "recipeName", Type = "text", Length = 512 },
+            new() { Name = "defectResult", Default = "0" },
+            new() { Name = "reviewX", Default = "-1" },
+            new() { Name = "reviewY", Default = "-1" },
+        };
+        var framer = new StructMessageFramer(fields);
+        var record = new byte[536];
+        BitConverter.GetBytes(3).CopyTo(record, 0);
+        BitConverter.GetBytes(1).CopyTo(record, 4);
+        BitConverter.GetBytes(-1).CopyTo(record, 8);
+        BitConverter.GetBytes(-1).CopyTo(record, 528);
+        BitConverter.GetBytes(-1).CopyTo(record, 532);
+
+        Assert.Equal(536, framer.FrameLength);
+        Assert.Equal(["messageIndex=3;status=1"], framer.Feed(record));
+        Assert.Equal(record, framer.Encode("messageIndex=3;status=1"));
+
+        // A message number of 0 is a real message, so a number without a stated default always shows.
+        BitConverter.GetBytes(0).CopyTo(record, 0);
+        Assert.Equal(["messageIndex=0;status=1"], framer.Feed(record));
     }
 
     [Theory]

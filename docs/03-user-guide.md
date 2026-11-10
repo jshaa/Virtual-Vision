@@ -288,7 +288,7 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe serve samples/line-a/line-a.vvpro
 
 실제 PLC에 접속하던 프로그램은 **IP와 포트만 바꾸면** 됩니다. 샘플 프로젝트 주소는 Modbus TCP `127.0.0.1:1502`, 텍스트 TCP `127.0.0.1:30000`입니다. Mitsubishi MC 프로토콜(SLMP)은 팔레트의 **PLC (Mitsubishi MELSEC)**를 쓰며 기본 포트는 `5000`입니다. 벤더별 현황은 [벤더 연결 방안](06-vendor-connection.md)을 참고하세요.
 
-**구조체(바이너리)로 주고받는 장비**: C 구조체를 그대로 보내는 프로그램(C#의 `[StructLayout(Sequential)]` 클래스 등)은 텍스트 TCP 접속 지점의 설정에 `"framing": "struct"`와 필드 목록을 적습니다. 시나리오와 로그에서는 메시지를 `이름=값;이름=값`으로 쓰고, 빠진 필드는 기본값이 됩니다. 받은 메시지도 같은 형식으로, 기본값과 다른 필드만 보여 줍니다.
+**구조체(바이너리)로 주고받는 장비**: C 구조체를 그대로 보내는 프로그램(C#의 `[StructLayout(Sequential)]` 클래스 등)은 텍스트 TCP 접속 지점의 설정에 `"framing": "struct"`와 필드 목록을 적습니다. 시나리오와 로그에서는 메시지를 `이름=값;이름=값`으로 쓰고, 빠진 필드는 기본값이 됩니다. 받은 메시지도 같은 형식으로 보여 줍니다. 숫자 필드는 항상 보이고, `default`를 적은 필드만 그 값일 때 생략합니다. 빈 텍스트도 생략합니다. 그래서 메시지 번호 0처럼 의미 있는 0은 그대로 보입니다.
 
 ```json
 "faces": [ { "protocol": "text-tcp", "settings": { "mode": "client", "port": 5000, "framing": "struct", "fields": [

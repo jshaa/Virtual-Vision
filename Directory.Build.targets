@@ -11,6 +11,15 @@
     <None Include="plugin.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!--
+    Hosts build after every plugin (a build-order reference: nothing is referenced or copied through it). Without it a
+    parallel build could copy artifacts/plugins before a changed plugin finished compiling, and the host would keep
+    running the old plugin until its next build.
+  -->
+  <ItemGroup Condition="'$(IsVvHost)' == 'true'">
+    <ProjectReference Include="$(RepoRoot)plugins\*\*.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+  </ItemGroup>
+
   <!-- Hosts copy every built plugin next to the executable. -->
   <Target Name="CopyVvPlugins" AfterTargets="Build" Condition="'$(IsVvHost)' == 'true'">
     <ItemGroup>

@@ -141,14 +141,17 @@ public sealed class StructField
     /// <summary>Byte length of a text or bytes field. Ignored for numbers.</summary>
     public int Length { get; set; }
 
-    /// <summary>The value when a sent message leaves the field out, and the value left out when a received frame is shown. Defaults to 0 or empty.</summary>
+    /// <summary>
+    /// The value when a sent message leaves the field out (0 or empty when not stated). A received number is left out of
+    /// the text only when it equals a stated default, so fields such as a message number always show.
+    /// </summary>
     public string? Default { get; set; }
 }
 
 /// <summary>
 /// Frames a binary protocol of fixed-size records, such as a C struct sent as is (<c>[StructLayout(Sequential)]</c>), and
-/// shows each record as text: <c>name=value;name=value</c> in field order, leaving out fields at their default. Messages
-/// to send are written the same way; fields left out take their default. This keeps scenarios, traces and reports in
+/// shows each record as text: <c>name=value;name=value</c> in field order, leaving out empty text and numbers at a stated
+/// default. Messages to send are written the same way; fields left out take their default. This keeps scenarios, traces and reports in
 /// text while the wire carries the exact bytes the real equipment exchanges.
 /// </summary>
 public sealed class StructMessageFramer : IMessageFramer<string>
@@ -272,16 +275,20 @@ public sealed class StructMessageFramer : IMessageFramer<string>
         return string.Join(';', parts);
     }
 
-    private bool IsDefault(StructField field, string value)
+    /// <summary>
+    /// Whether a received value is left out of the text. A number is left out only at a default the layout states, so a
+    /// message number of 0 still shows; empty text and all-zero bytes are left out unless the layout states otherwise.
+    /// </summary>
+    private static bool IsDefault(StructField field, string value)
     {
         if (field.Type is "text" or "bytes")
         {
-            return value == (field.Default ?? string.Empty) || (field.Default is null && value.Trim('0').Length == 0 && field.Type == "bytes");
+            return field.Default is { } stated ? value == stated : value.Length == 0 || (field.Type == "bytes" && value.Trim('0').Length == 0);
         }
 
-        var expected = string.IsNullOrEmpty(field.Default) ? "0" : field.Default;
-        return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var actual)
-            && double.TryParse(expected, NumberStyles.Float, CultureInfo.InvariantCulture, out var standard)
+        return field.Default is { Length: > 0 } standardText
+            && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var actual)
+            && double.TryParse(standardText, NumberStyles.Float, CultureInfo.InvariantCulture, out var standard)
             && actual.Equals(standard);
     }
 
