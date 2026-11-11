@@ -269,6 +269,8 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 | 텍스트 TCP | `drop-inbound` | |
 | 텍스트 TCP | `inbound-delay` | 추가 지연(ms) |
 | 텍스트 TCP | `disconnect-after-send` | 메시지를 보낸 뒤 연결을 끊기까지의 시간(ms, 기본 100). 상위 장비가 시퀀스 중간에 끊기는 상황 |
+| 텍스트 TCP | `no-auto-reply` | 자동 응답을 보내지 않음. text: 받은 메시지(없으면 모든 자동 응답) |
+| 텍스트 TCP | `auto-reply-delay` | 자동 응답 지연(ms). text: 받은 메시지(없으면 모든 자동 응답) |
 
 공통 필드: `probability`(회당 확률), `count`(횟수, 없으면 무제한). 확률은 시드 기반이라 재현됩니다.
 
@@ -299,6 +301,14 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe serve samples/line-a/line-a.vvpro
 ```
 
 필드 형식: `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `float32`, `float64`, `text`(바이트 길이 고정, 끝의 0 제거), `bytes`(16진수). 숫자는 기본이 리틀 엔디언이며 `"bigEndian": true`로 바꿉니다. 텍스트 인코딩은 `"textEncoding"`(기본 `utf-8`, 한글 코드 페이지는 `ks_c_5601-1987`)입니다.
+
+**끝 표시 없이 단어만 보내는 장비**: `READY`처럼 줄바꿈 없이 보내고, 소켓에서 한 번 읽은 내용을 명령 하나로 처리하는 프로그램은 `"framing": "chunk"`를 적습니다. 한 번 읽은 바이트가 메시지 하나가 되고, 보낼 때도 끝 표시를 붙이지 않습니다. 두 메시지를 짧은 간격으로 보내면 상대 프로그램처럼 한 메시지로 붙어 보일 수 있습니다. 인코딩은 `"textEncoding"`으로 정합니다.
+
+**자동 응답**: 상대가 0.5초마다 `PING`을 보내고 `PONG`을 기다리는 경우처럼, 정해진 메시지에 장비가 스스로 답하게 하려면 장비 설정에 `"replies"`를 적습니다. 자동으로 답한 메시지는 시나리오로 전달되지 않습니다. 장애 `no-auto-reply`, `auto-reply-delay`로 응답 누락과 지연을 시험합니다.
+
+```json
+"settings": { "replies": [ { "when": "PING", "send": "PONG" } ] }
+```
 
 ### MX Component 프로그램 연결 (코드와 설정 수정 없음)
 

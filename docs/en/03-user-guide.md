@@ -274,6 +274,8 @@ Failure reasons and device messages are recorded in Korean, so that the same see
 | Text TCP | `drop-inbound` | |
 | Text TCP | `inbound-delay` | Extra delay (ms) |
 | Text TCP | `disconnect-after-send` | Time after sending a message before the connection drops (ms, 100 by default): the host going away mid-sequence |
+| Text TCP | `no-auto-reply` | An automatic reply is not sent. text: the received message (all automatic replies when absent) |
+| Text TCP | `auto-reply-delay` | Delay of an automatic reply (ms). text: the received message (all automatic replies when absent) |
 
 Common fields: `probability` (chance each time), `count` (number of times, unlimited when absent). Probabilities are seeded, so runs reproduce.
 
@@ -304,6 +306,14 @@ A program that talked to a real PLC needs **only its IP address and port changed
 ```
 
 Field types: `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `float32`, `float64`, `text` (fixed byte length, trailing zeros removed) and `bytes` (hexadecimal). Numbers are little-endian unless `"bigEndian": true`. Text uses `"textEncoding"` (`utf-8` by default; `ks_c_5601-1987` for the Korean code page).
+
+**Equipment that sends bare words**: for programs that send words such as `READY` with no line ending and handle each socket read as one command, write `"framing": "chunk"`. The bytes of one read become one message, and nothing is appended when sending. Two messages sent close together can arrive as one, just as the other program would see them. `"textEncoding"` sets the encoding.
+
+**Automatic replies**: to have the device answer certain messages by itself, such as a peer that sends `PING` every half second and expects `PONG`, add `"replies"` to the device settings. Messages answered this way do not reach the scenario. The faults `no-auto-reply` and `auto-reply-delay` test a missing or late answer.
+
+```json
+"settings": { "replies": [ { "when": "PING", "send": "PONG" } ] }
+```
 
 ### Connecting MX Component programs (no code or setting changes)
 

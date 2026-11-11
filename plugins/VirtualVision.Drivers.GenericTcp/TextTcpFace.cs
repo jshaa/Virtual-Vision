@@ -27,8 +27,9 @@ public sealed class TextTcpFaceOptions
     public int RetryDelayMs { get; set; } = 3000;
 
     /// <summary>
-    /// "line" for text lines (the default), or "struct" for fixed-size binary records described by <see cref="Fields"/>,
-    /// shown and written as <c>name=value;name=value</c>.
+    /// "line" for text lines (the default); "chunk" for programs without terminators, where each socket read is one
+    /// message and text is sent bare; or "struct" for fixed-size binary records described by <see cref="Fields"/>, shown
+    /// and written as <c>name=value;name=value</c>.
     /// </summary>
     public string Framing { get; set; } = "line";
 
@@ -38,22 +39,32 @@ public sealed class TextTcpFaceOptions
     /// <summary>Struct framing: true for big-endian numbers. Windows programs that send a struct as is use little-endian.</summary>
     public bool BigEndian { get; set; }
 
-    /// <summary>Struct framing: the encoding of text fields, such as utf-8 or ks_c_5601-1987. Defaults to UTF-8.</summary>
+    /// <summary>Struct and chunk framing: the text encoding, such as utf-8 or ks_c_5601-1987. Defaults to UTF-8.</summary>
     public string TextEncoding { get; set; } = "utf-8";
 
     /// <summary>Creates the framer these settings describe, checking struct fields.</summary>
     /// <returns>A new framer for one connection.</returns>
-    /// <exception cref="ArgumentException">The struct fields are invalid.</exception>
+    /// <exception cref="ArgumentException">The framing name, encoding or struct fields are invalid.</exception>
     public IMessageFramer<string> CreateFramer()
     {
-        if (!string.Equals(Framing, "struct", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrEmpty(Framing) || string.Equals(Framing, "line", StringComparison.OrdinalIgnoreCase))
         {
             return new LineMessageFramer(AppendCrLf);
         }
 
         // Korean equipment often sends text in code page 949; .NET offers it only once the code page provider is registered.
         System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
-        return new StructMessageFramer(Fields, BigEndian, System.Text.Encoding.GetEncoding(TextEncoding));
+        if (string.Equals(Framing, "chunk", StringComparison.OrdinalIgnoreCase))
+        {
+            return new ChunkMessageFramer(System.Text.Encoding.GetEncoding(TextEncoding));
+        }
+
+        if (string.Equals(Framing, "struct", StringComparison.OrdinalIgnoreCase))
+        {
+            return new StructMessageFramer(Fields, BigEndian, System.Text.Encoding.GetEncoding(TextEncoding));
+        }
+
+        throw new ArgumentException($"Unknown framing '{Framing}'. Use line, chunk or struct.", nameof(Framing));
     }
 }
 

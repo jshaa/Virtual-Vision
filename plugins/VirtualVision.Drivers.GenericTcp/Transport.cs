@@ -129,6 +129,29 @@ public sealed class LineMessageFramer : IMessageFramer<string>
     public byte[] Encode(string message) => Encoding.UTF8.GetBytes(AppendCrLf ? message + "\r\n" : message);
 }
 
+/// <summary>
+/// Treats whatever one socket read returns as one message, and sends text with no terminator. This matches programs
+/// that write bare words such as <c>READY</c> and handle each received buffer as one command. Two messages sent close
+/// together can arrive in one read and then show as one message, exactly as the real program would see them.
+/// </summary>
+public sealed class ChunkMessageFramer : IMessageFramer<string>
+{
+    private readonly Encoding _encoding;
+
+    /// <summary>Creates a framer.</summary>
+    /// <param name="encoding">The text encoding of the wire. UTF-8 when null.</param>
+    public ChunkMessageFramer(Encoding? encoding = null)
+    {
+        _encoding = encoding ?? Encoding.UTF8;
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> Feed(ReadOnlySpan<byte> data) => data.IsEmpty ? [] : [_encoding.GetString(data)];
+
+    /// <inheritdoc />
+    public byte[] Encode(string message) => _encoding.GetBytes(message);
+}
+
 /// <summary>One field of a fixed-size binary frame.</summary>
 public sealed class StructField
 {

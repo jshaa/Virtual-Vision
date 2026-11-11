@@ -519,6 +519,108 @@ public sealed class GenericTcpTests
     }
 
     [Fact]
+    public void AutoReplies_AnswerByThemselves_AndDoNotReachTheScenario()
+    {
+        using var engine = new SimulationEngine();
+        var host = new DeviceHost(engine);
+        var device = new TextTcpDevice("d", new TextTcpOptions { Replies = [new AutoReplyOptions { When = "PING", Send = "PONG" }] });
+        host.Add(device);
+        host.StartDevices();
+        var received = new List<string>();
+        device.MessageReceived += received.Add;
+        var sent = new List<(string, double)>();
+        device.OnPeerConnected(1, "fake", m => sent.Add((m, new SimDuration(engine.Now.Nanoseconds).TotalMilliseconds)), _ => { });
+
+        // A drop-inbound fault meant for the work messages is not used up by the heartbeat, and the reverse.
+        host.Faults("d").Arm(new FaultSpec("drop-inbound", Count: 1));
+        device.OnPeerMessage(1, "PING");
+        host.Faults("d").Arm(new FaultSpec("no-auto-reply", Count: 1));
+        device.OnPeerMessage(1, "PING");
+        device.OnPeerMessage(1, "WORK");
+        device.OnPeerMessage(1, "WORK");
+        host.Faults("d").Arm(new FaultSpec("auto-reply-delay", Count: 1, Magnitude: 40));
+        device.OnPeerMessage(1, "PING");
+        device.OnPeerMessage(1, "ping");
+        engine.RunUntil();
+
+        Assert.Equal([("PONG", 0.0), ("PONG", 40.0)], sent);
+        Assert.Equal(["WORK", "ping"], received);
+    }
+
+    [Fact]
+    public void AutoReplyFaults_WithText_AffectOnlyThatMessage()
+    {
+        using var engine = new SimulationEngine();
+        var host = new DeviceHost(engine);
+        var device = new TextTcpDevice("d", new TextTcpOptions
+        {
+            Replies = [new AutoReplyOptions { When = "PING", Send = "PONG" }, new AutoReplyOptions { When = "HELLO", Send = "HI" }],
+        });
+        host.Add(device);
+        host.StartDevices();
+        var sent = new List<string>();
+        device.OnPeerConnected(1, "fake", sent.Add, _ => { });
+
+        host.Faults("d").Arm(new FaultSpec("no-auto-reply", Count: 1, Text: "HELLO"));
+        device.OnPeerMessage(1, "PING");
+        device.OnPeerMessage(1, "HELLO");
+        device.OnPeerMessage(1, "HELLO");
+        engine.RunUntil();
+
+        Assert.Equal(["PONG", "HI"], sent);
+    }
+
+    [Fact]
+    public async Task AutoReply_AnswersOverARealSocket()
+    {
+        await using var h = await new Harness(new TextTcpOptions { Replies = [new AutoReplyOptions { When = "PING", Send = "PONG" }] }).Started();
+        using var client = await h.Dial();
+
+        await Tx(client, "PING");
+
+        Assert.Equal("PONG\r\n", await ReadSome(client));
+        lock (h.Received)
+        {
+            Assert.Empty(h.Received);
+        }
+    }
+
+    [Fact]
+    public void ChunkFramer_EachReadIsOneMessage_AndSendsBareText()
+    {
+        var framer = new ChunkMessageFramer();
+
+        Assert.Equal(["C_OK"], framer.Feed("C_OK"u8));
+        Assert.Equal(["INSPC_OK"], framer.Feed("INSPC_OK"u8));
+        Assert.Empty(framer.Feed([]));
+        Assert.Equal("READY"u8.ToArray(), framer.Encode("READY"));
+    }
+
+    [Theory]
+    [InlineData("chunk", typeof(ChunkMessageFramer))]
+    [InlineData("Line", typeof(LineMessageFramer))]
+    [InlineData("", typeof(LineMessageFramer))]
+    public void FramingName_PicksTheFramer(string framing, Type expected) =>
+        Assert.IsType(expected, new TextTcpFaceOptions { Framing = framing }.CreateFramer());
+
+    [Fact]
+    public void UnknownFramingName_FailsWhenTheFaceStarts() =>
+        Assert.Throws<ArgumentException>(() => new TextTcpFaceOptions { Framing = "lines" }.CreateFramer());
+
+    [Fact]
+    public async Task ChunkFraming_SendsWithoutTerminator_AndReceivesBareWords()
+    {
+        await using var h = await new Harness(faceOptions: new TextTcpFaceOptions { Port = 0, Framing = "chunk" }).Started();
+        using var client = await h.Dial();
+
+        await client.GetStream().WriteAsync(Encoding.ASCII.GetBytes("READY"));
+        await Eventually(() => { lock (h.Received) { return h.Received.Contains("READY"); } });
+        await h.OnAsync(() => h.Device.Send("C_OK"));
+
+        Assert.Equal("C_OK", await ReadSome(client));
+    }
+
+    [Fact]
     public void Macros_AreOfferedAsManualCommands()
     {
         using var engine = new SimulationEngine();

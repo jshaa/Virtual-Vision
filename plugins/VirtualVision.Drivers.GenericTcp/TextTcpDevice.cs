@@ -29,6 +29,16 @@ public sealed class HeartbeatSettings
     public string Pong { get; set; } = "PONG";
 }
 
+/// <summary>A message the device answers by itself, such as a peer's PING.</summary>
+public sealed class AutoReplyOptions
+{
+    /// <summary>The received text that triggers the reply, matched exactly.</summary>
+    public string When { get; set; } = string.Empty;
+
+    /// <summary>The text sent back.</summary>
+    public string Send { get; set; } = string.Empty;
+}
+
 /// <summary>Settings of a text TCP device.</summary>
 public sealed class TextTcpOptions
 {
@@ -37,12 +47,20 @@ public sealed class TextTcpOptions
 
     /// <summary>Heartbeat settings. Null disables the check.</summary>
     public HeartbeatSettings? Heartbeat { get; set; }
+
+    /// <summary>
+    /// Messages answered by the device itself, such as a heartbeat the peer sends every half second. Answered messages
+    /// do not reach the scenario.
+    /// </summary>
+    public List<AutoReplyOptions> Replies { get; set; } = [];
 }
 
 /// <summary>
 /// A device speaking a line-based text protocol, such as a vision-to-robot socket link. Only the oldest connected peer,
 /// the primary, drives the device and receives its output: replies always reach the same peer that sent the request.
-/// Supported faults: drop-inbound (the next messages are ignored) and inbound-delay (Magnitude = ms).
+/// Supported faults: drop-inbound (the next messages are ignored), inbound-delay (Magnitude = ms),
+/// disconnect-after-send (Magnitude = ms before closing), no-auto-reply (an automatic reply is not sent; Text limits it
+/// to one received message) and auto-reply-delay (Magnitude = ms; Text likewise).
 /// </summary>
 public sealed class TextTcpDevice : VirtualDeviceBase, IMessageChannel, IManualControl
 {
@@ -160,6 +178,12 @@ public sealed class TextTcpDevice : VirtualDeviceBase, IMessageChannel, IManualC
             return;
         }
 
+        if (_options.Replies.Find(r => r.When == message) is { } reply)
+        {
+            AutoReply(_peers[0], message, reply.Send);
+            return;
+        }
+
         if (Context.Faults.TryFire("drop-inbound", out _))
         {
             return;
@@ -243,6 +267,43 @@ public sealed class TextTcpDevice : VirtualDeviceBase, IMessageChannel, IManualC
     private void Accept(string message)
     {
         MessageReceived?.Invoke(message);
+    }
+
+    // Faults on automatic replies are separate from drop-inbound and inbound-delay, so a peer's steady heartbeat does
+    // not use up a fault meant for the scenario's messages, and the reverse.
+    private void AutoReply(Peer peer, string received, string reply)
+    {
+        if (Targets("no-auto-reply", received) && Context.Faults.TryFire("no-auto-reply", out _))
+        {
+            return;
+        }
+
+        if (Targets("auto-reply-delay", received) && Context.Faults.TryFire("auto-reply-delay", out var delay))
+        {
+            Context.Scheduler.After(SimDuration.FromMilliseconds(delay!.Magnitude), () =>
+            {
+                if (_peers.Contains(peer))
+                {
+                    SendTo(peer, reply);
+                }
+            });
+            return;
+        }
+
+        SendTo(peer, reply);
+    }
+
+    private bool Targets(string kind, string received)
+    {
+        foreach (var fault in Context.Faults.Armed)
+        {
+            if (fault.Kind == kind)
+            {
+                return string.IsNullOrEmpty(fault.Text) || fault.Text == received;
+            }
+        }
+
+        return false;
     }
 
     private void SendTo(Peer peer, string message)
