@@ -204,6 +204,8 @@ Exit codes: 0 success, 1 run or check failed, 2 input error, test period ended, 
 
 With `--junit results.xml` the result is also written in the JUnit format that CI servers such as Jenkins and GitHub Actions read. Example settings are in `samples/ci/`.
 
+With `--events events.jsonl` every event, including each message a device sent or received and each fault that fired, is written as one JSON object per line (simulation time, wall-clock time, device, kind, detail). Use it as evidence beside the tested program's own logs. Writing it does not change the trace hash.
+
 `soak` pass criteria options: `--max-failure-rate`, `--max-heap-growth-mb`, `--max-handle-growth`. The defaults are a failure rate of 0, 50 MB of heap and 200 handles.
 
 Command output follows the screen language setting.

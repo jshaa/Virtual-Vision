@@ -203,6 +203,8 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 
 `--junit 결과.xml`을 붙이면 Jenkins, GitHub Actions 같은 CI가 읽는 JUnit 형식으로도 결과를 씁니다. 설정 예제는 `samples/ci/`에 있습니다.
 
+`--events 이벤트.jsonl`을 붙이면 장비가 주고받은 메시지와 장애 발생 등 모든 이벤트를 한 줄에 하나씩 JSON으로 기록합니다(시뮬레이션 시각, 실제 시각, 장비, 종류, 내용). 시험 대상 프로그램의 로그와 시각을 맞춰 보는 증거로 씁니다. 기록해도 트레이스 해시는 바뀌지 않습니다.
+
 `soak` 합격 기준 옵션: `--max-failure-rate`, `--max-heap-growth-mb`, `--max-handle-growth`. 기본값은 실패율 0, 힙 50MB, 핸들 200개입니다.
 
 ## 4. 시나리오 작성

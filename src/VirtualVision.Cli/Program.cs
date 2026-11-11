@@ -17,11 +17,11 @@ public static class Program
 {
     private const string UsageKorean = """
         사용법:
-          vv run  <프로젝트.vvproj> <시나리오.json> [--cycles N] [--seed N] [--report 출력경로(확장자 제외)] [--junit 결과.xml]
-          vv soak <프로젝트.vvproj> <시나리오.json> [--cycles N] [--seed N] [--report 출력경로] [--junit 결과.xml]
+          vv run  <프로젝트.vvproj> <시나리오.json> [--cycles N] [--seed N] [--report 출력경로(확장자 제외)] [--junit 결과.xml] [--events 이벤트.jsonl]
+          vv soak <프로젝트.vvproj> <시나리오.json> [--cycles N] [--seed N] [--report 출력경로] [--junit 결과.xml] [--events 이벤트.jsonl]
                                                     [--max-failure-rate 0.01] [--max-heap-growth-mb 50] [--max-handle-growth 200]
           vv serve <프로젝트.vvproj> [--scenario 시나리오.json] [--port 50051] [--mode realtime|lockstep] [--rate 1]
-                                     [--cycles N] [--seed N] [--report 출력경로] [--junit 결과.xml]
+                                     [--cycles N] [--seed N] [--report 출력경로] [--junit 결과.xml] [--events 이벤트.jsonl]
           vv plugins
           vv plugins trust <플러그인 폴더>
           vv import <config.json> <출력폴더>
@@ -39,11 +39,11 @@ public static class Program
 
     private const string UsageEnglish = """
         Usage:
-          vv run  <project.vvproj> <scenario.json> [--cycles N] [--seed N] [--report output-path-without-extension] [--junit results.xml]
-          vv soak <project.vvproj> <scenario.json> [--cycles N] [--seed N] [--report output-path] [--junit results.xml]
+          vv run  <project.vvproj> <scenario.json> [--cycles N] [--seed N] [--report output-path-without-extension] [--junit results.xml] [--events events.jsonl]
+          vv soak <project.vvproj> <scenario.json> [--cycles N] [--seed N] [--report output-path] [--junit results.xml] [--events events.jsonl]
                                                   [--max-failure-rate 0.01] [--max-heap-growth-mb 50] [--max-handle-growth 200]
           vv serve <project.vvproj> [--scenario scenario.json] [--port 50051] [--mode realtime|lockstep] [--rate 1]
-                                    [--cycles N] [--seed N] [--report output-path] [--junit results.xml]
+                                    [--cycles N] [--seed N] [--report output-path] [--junit results.xml] [--events events.jsonl]
           vv plugins
           vv plugins trust <plugin-folder>
           vv import <config.json> <output-folder>
@@ -261,10 +261,15 @@ public static class Program
         return SimulationSession.Create(project, registry, options.Seed ?? scenarioSeed, Path.GetDirectoryName(Path.GetFullPath(path)));
     }
 
+    /// <summary>Starts writing every event to the file given with <c>--events</c>, if any.</summary>
+    private static EventLogWriter? OpenEventLog(Options options, SimulationSession session) =>
+        options.Events is { } path ? EventLogWriter.Open(session.Engine, path) : null;
+
     private static int Run(Options options)
     {
         var scenario = ScenarioDefinition.Load(options.Positional[1]);
         var session = OpenSession(options, scenario.Seed);
+        using var events = OpenEventLog(options, session);
         try
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -297,6 +302,7 @@ public static class Program
             MaxHandleGrowth = options.MaxHandleGrowth ?? 200,
         };
         var session = OpenSession(options, scenario.Seed);
+        using var events = OpenEventLog(options, session);
         try
         {
             var report = SoakRunner.Run(session, scenario, soakOptions, done => Console.Error.WriteLine(Loc.F("  진행: {0}/{1}", done, soakOptions.Cycles)));
@@ -333,6 +339,7 @@ public static class Program
         var session = OpenSession(options, scenario?.Seed);
         await using (session)
         {
+            using var events = OpenEventLog(options, session);
             foreach (var failure in await session.Host.StartFacesAsync())
             {
                 Console.Error.WriteLine(Loc.F("경고: {0}의 {1} 면을 시작하지 못했습니다: {2}", failure.DeviceId, failure.Protocol, failure.Reason));
@@ -704,6 +711,8 @@ public static class Program
 
         public string? JUnit { get; private set; }
 
+        public string? Events { get; private set; }
+
         public string? Mode { get; private set; }
 
         public int? Port { get; private set; }
@@ -747,6 +756,9 @@ public static class Program
                         break;
                     case "--junit":
                         options.JUnit = Value();
+                        break;
+                    case "--events":
+                        options.Events = Value();
                         break;
                     case "--scenario":
                         options.Scenario = Value();
