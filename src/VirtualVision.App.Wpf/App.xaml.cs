@@ -90,7 +90,7 @@ public partial class App : System.Windows.Application
             });
             var bridge = await GrpcBridgeHost.StartAsync(session, settings.BridgePort, limits);
             return (bridge, bridge.Address);
-        });
+        }, () => new VirtualVision.Infrastructure.Programs.Win32ProgramHost());
 
         var cad = new CadLibrary(Path.Combine(_paths.UserRoot, "cad-cache"), PythonCadConverter.Locate(_paths.UserRoot));
         var shell = new ShellViewModel(registry, controller, new WpfUserDialogs(), failures, cad, $"{edition.Name} · {product.Version}");

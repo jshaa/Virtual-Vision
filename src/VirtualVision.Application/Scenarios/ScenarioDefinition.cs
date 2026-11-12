@@ -21,6 +21,10 @@ namespace VirtualVision.Application.Scenarios;
 [JsonDerivedType(typeof(WaitSignalStep), "waitSignal")]
 [JsonDerivedType(typeof(FaultStep), "fault")]
 [JsonDerivedType(typeof(ParallelStep), "parallel")]
+[JsonDerivedType(typeof(LaunchStep), "launch")]
+[JsonDerivedType(typeof(UiStep), "ui")]
+[JsonDerivedType(typeof(WaitLogStep), "waitLog")]
+[JsonDerivedType(typeof(StopProgramStep), "stopProgram")]
 public abstract class ScenarioStep
 {
     /// <summary>Name shown in reports. Defaults to the position and type.</summary>
@@ -195,6 +199,78 @@ public sealed class ParallelStep : ScenarioStep
     public List<List<ScenarioStep>> Branches { get; set; } = [];
 }
 
+/// <summary>
+/// Base of steps that act on the program under test, started by a <see cref="LaunchStep"/>. These steps need real time:
+/// they run in <c>vv serve --mode realtime</c> and from the screen, not in <c>vv run</c>.
+/// </summary>
+public abstract class ProgramStep : ScenarioStep
+{
+    /// <summary>The name a launch step gave the program.</summary>
+    public string Program { get; set; } = string.Empty;
+}
+
+/// <summary>Starts the program under test and waits until it shows its main window.</summary>
+public sealed class LaunchStep : ProgramStep
+{
+    /// <summary>The executable, relative to the scenario file when not rooted.</summary>
+    public string Path { get; set; } = string.Empty;
+
+    /// <summary>Command-line arguments.</summary>
+    public string? Arguments { get; set; }
+
+    /// <summary>Working directory; the executable's folder when absent.</summary>
+    public string? WorkingDirectory { get; set; }
+}
+
+/// <summary>
+/// Operates a control of the program under test: "click" presses a button, "setText" replaces a field's text. A control
+/// is named "name:txtIp" (WinForms control name), "class:EDIT#2" (second control whose window class contains EDIT) or by
+/// its text, such as "Connect".
+/// </summary>
+public sealed class UiStep : ProgramStep
+{
+    /// <summary>"click" or "setText".</summary>
+    public string Action { get; set; } = "click";
+
+    /// <summary>The control.</summary>
+    public string Control { get; set; } = string.Empty;
+
+    /// <summary>The text for "setText".</summary>
+    public string? Text { get; set; }
+}
+
+/// <summary>
+/// Waits until the program under test writes a log line containing a text. Lines read by one step are not read again by
+/// the next, as with <see cref="WaitMessageStep"/>. The log is a control on screen or a file.
+/// </summary>
+public sealed class WaitLogStep : ProgramStep
+{
+    /// <summary>Text the line must contain.</summary>
+    public string Contains { get; set; } = string.Empty;
+
+    /// <summary>A text box or list box showing the log.</summary>
+    public string? Control { get; set; }
+
+    /// <summary>A log file, relative to the program's working directory when not rooted.</summary>
+    public string? File { get; set; }
+
+    /// <summary>The file's encoding, such as "ks_c_5601-1987" for Korean ANSI. UTF-8 when absent.</summary>
+    public string? Encoding { get; set; }
+}
+
+/// <summary>
+/// Closes the program under test as a user would and waits for it to end. Without <see cref="Force"/>, a program that does
+/// not close by itself fails the step and is left running.
+/// </summary>
+public sealed class StopProgramStep : ProgramStep
+{
+    /// <summary>Ends the process when it has not closed in time.</summary>
+    public bool Force { get; set; }
+
+    /// <summary>How long to wait for it to close.</summary>
+    public double WaitMs { get; set; } = 5000;
+}
+
 /// <summary>Timing rules of a cycle.</summary>
 public sealed class CycleOptions
 {
@@ -268,11 +344,20 @@ public sealed class ScenarioDefinition
     /// <summary>Optional in-band abort.</summary>
     public AbortCondition? AbortOn { get; set; }
 
+    /// <summary>The folder of the file this scenario was read from, for relative paths in steps. Not saved.</summary>
+    [JsonIgnore]
+    public string? BaseDirectory { get; set; }
+
     /// <summary>Reads a scenario file.</summary>
     /// <param name="path">The file to read.</param>
     /// <returns>The scenario.</returns>
     /// <exception cref="DefinitionException">The file is malformed.</exception>
-    public static ScenarioDefinition Load(string path) => Parse(File.ReadAllText(path), path);
+    public static ScenarioDefinition Load(string path)
+    {
+        var scenario = Parse(File.ReadAllText(path), path);
+        scenario.BaseDirectory = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path));
+        return scenario;
+    }
 
     /// <summary>Reads scenario text, upgrading it first if it was written by an earlier version.</summary>
     /// <param name="json">The scenario's JSON.</param>

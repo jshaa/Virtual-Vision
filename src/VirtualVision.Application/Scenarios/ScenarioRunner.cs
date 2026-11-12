@@ -2,6 +2,7 @@ using System.Globalization;
 using VirtualVision.Abstractions;
 using VirtualVision.Engine;
 using VirtualVision.Infrastructure.Localization;
+using VirtualVision.Infrastructure.Programs;
 
 namespace VirtualVision.Application.Scenarios;
 
@@ -58,8 +59,11 @@ public sealed class ScenarioRunner
     private readonly Dictionary<string, int> _pendingSignals = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<Action>> _signalWaiters = new(StringComparer.Ordinal);
     private readonly List<StepTiming> _stepTimings = [];
+    private readonly IProgramHost? _programs;
+    private readonly Dictionary<string, List<string>> _logInboxes = new(StringComparer.Ordinal);
 
     private int _cycleIndex;
+    private bool _inSetup;
     private SimTime _cycleStart;
     private ScheduleHandle _cycleTimeout;
     private bool _inCycle;
@@ -71,13 +75,18 @@ public sealed class ScenarioRunner
     /// <param name="host">The devices.</param>
     /// <param name="scenario">The scenario.</param>
     /// <param name="cycleCount">Overrides the scenario's cycle count.</param>
-    public ScenarioRunner(SimulationEngine engine, DeviceHost host, ScenarioDefinition scenario, int? cycleCount = null)
+    /// <param name="programs">Operates the program under test, for launch, ui, waitLog and stopProgram steps.</param>
+    public ScenarioRunner(SimulationEngine engine, DeviceHost host, ScenarioDefinition scenario, int? cycleCount = null, IProgramHost? programs = null)
     {
         _engine = engine;
         _host = host;
         _scenario = scenario;
         _cycleCount = cycleCount ?? scenario.Cycle.Count;
+        _programs = programs;
     }
+
+    /// <summary>How often a program step looks again at the program, in milliseconds.</summary>
+    public const double ProgramPollMs = 200;
 
     /// <summary>Raised on the engine thread after each cycle.</summary>
     public event Action<CycleResult>? CycleCompleted;
@@ -107,11 +116,18 @@ public sealed class ScenarioRunner
             }
         }
 
+        if (_programs is not null)
+        {
+            _programs.ExitedUnexpectedly += OnProgramExitedOffEngine;
+        }
+
         _engine.Publish(TraceSource, "run.start", _scenario.Name);
         if (_scenario.Setup.Count > 0)
         {
+            _inSetup = true;
             RunSequence(_scenario.Setup, setup: true, result =>
             {
+                _inSetup = false;
                 if (result.Status != CycleStatus.Ok)
                 {
                     Finish("초기화 실패: " + result.Failure);
@@ -175,6 +191,11 @@ public sealed class ScenarioRunner
 
         IsFinished = true;
         _currentActivity = "종료";
+        if (_programs is not null)
+        {
+            _programs.ExitedUnexpectedly -= OnProgramExitedOffEngine;
+        }
+
         _engine.Publish(TraceSource, "run.end", reason ?? string.Empty);
         Finished?.Invoke(reason);
     }
@@ -261,6 +282,11 @@ public sealed class ScenarioRunner
         foreach (var inbox in _inboxes.Values)
         {
             inbox.Clear();
+        }
+
+        foreach (var lines in _logInboxes.Values)
+        {
+            lines.Clear();
         }
 
         _pendingSignals.Clear();
@@ -414,8 +440,213 @@ public sealed class ScenarioRunner
             case ParallelStep s:
                 ExecuteParallel(s, run, unlimited);
                 break;
+            case LaunchStep s:
+                ExecuteLaunch(s, run);
+                break;
+            case UiStep s:
+                _engine.Publish(TraceSource, "program.ui", $"{s.Program} {s.Action} {s.Control}");
+                CallProgram(run, () =>
+                {
+                    if (string.Equals(s.Action, "setText", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _programs!.SetText(s.Program, s.Control, s.Text ?? string.Empty);
+                    }
+                    else
+                    {
+                        _programs!.Click(s.Program, s.Control);
+                    }
+
+                    return true;
+                }, _ => run.Succeed());
+                break;
+            case WaitLogStep s:
+                ExecuteWaitLog(s, run);
+                break;
+            case StopProgramStep s:
+                CallProgram(run, () => _programs!.Stop(s.Program, s.Force, (int)s.WaitMs), closed =>
+                {
+                    _engine.Publish(TraceSource, "program.stop", $"{s.Program} {(closed ? "closed" : s.Force ? "killed" : "still-running")}");
+                    if (closed || s.Force)
+                    {
+                        run.Succeed();
+                    }
+                    else
+                    {
+                        run.Complete(new StepOutcome(CycleStatus.Failed, $"{s.Program}: {Format(s.WaitMs)}ms 안에 닫히지 않았습니다."));
+                    }
+                });
+                break;
             default:
                 throw new NotSupportedException($"Unknown step type {step.GetType().Name}.");
+        }
+    }
+
+    // Program calls can block on a busy target window, so a real host is called off the engine thread and the answer comes
+    // back through the queue; a step that ended meanwhile (time limit, cycle abort) ignores it.
+    private void CallProgram<T>(StepRun run, Func<T> work, Action<T> then)
+    {
+        void Deliver(Exception? error, T result)
+        {
+            if (run.IsDone)
+            {
+                return;
+            }
+
+            if (error is not null)
+            {
+                var message = error is ProgramControlException ? error.Message : $"{error.GetType().Name}: {error.Message}";
+                run.Complete(new StepOutcome(CycleStatus.Failed, message));
+                return;
+            }
+
+            then(result);
+        }
+
+        if (!_programs!.CallsMayBlock)
+        {
+            T result;
+            try
+            {
+                result = work();
+            }
+            catch (Exception ex) when (ex is ProgramControlException or IOException or InvalidOperationException)
+            {
+                Deliver(ex, default!);
+                return;
+            }
+
+            Deliver(null, result);
+            return;
+        }
+
+        Task.Run(work).ContinueWith(
+            task => _engine.Post(() => Deliver(task.Exception?.InnerException, task.IsCompletedSuccessfully ? task.Result : default!)),
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default);
+    }
+
+    // One slot per step, so a long wait polls without piling up cleanups.
+    private PollSlot NewPollSlot(StepRun run)
+    {
+        var slot = new PollSlot();
+        run.OnCleanup(() => _engine.Cancel(slot.Handle));
+        return slot;
+    }
+
+    private void PollProgram(PollSlot slot, StepRun run, Action tick) =>
+        slot.Handle = _engine.Schedule(SimDuration.FromMilliseconds(ProgramPollMs), () =>
+        {
+            if (!run.IsDone)
+            {
+                tick();
+            }
+        });
+
+    private string ResolvePath(string path) =>
+        System.IO.Path.IsPathRooted(path) || _scenario.BaseDirectory is null ? path : System.IO.Path.Combine(_scenario.BaseDirectory, path);
+
+    private void ExecuteLaunch(LaunchStep s, StepRun run)
+    {
+        _engine.Publish(TraceSource, "program.launch", s.Program);
+        var path = ResolvePath(s.Path);
+        var directory = s.WorkingDirectory is { Length: > 0 } wd ? ResolvePath(wd) : null;
+        foreach (var key in _logInboxes.Keys.Where(k => k.StartsWith(s.Program + "|", StringComparison.Ordinal)).ToList())
+        {
+            _logInboxes.Remove(key);
+        }
+
+        var slot = NewPollSlot(run);
+        void WaitForWindow() => CallProgram(run, () => _programs!.GetState(s.Program), state =>
+        {
+            if (state.Exited)
+            {
+                run.Complete(new StepOutcome(CycleStatus.Failed, $"{s.Program}: 시작 중에 종료됨 (종료 코드 {state.ExitCode})"));
+            }
+            else if (state.HasWindow)
+            {
+                _engine.Publish(TraceSource, "program.ready", s.Program);
+                run.Succeed();
+            }
+            else
+            {
+                PollProgram(slot, run, WaitForWindow);
+            }
+        });
+
+        CallProgram(run, () => _programs!.Launch(s.Program, path, s.Arguments, directory), _ => WaitForWindow());
+    }
+
+    private void ExecuteWaitLog(WaitLogStep s, StepRun run)
+    {
+        var source = new LogSource(s.Control, s.File, s.Encoding);
+        var key = s.Program + "|" + source.Key;
+        if (!_logInboxes.TryGetValue(key, out var lines))
+        {
+            lines = [];
+            _logInboxes[key] = lines;
+        }
+
+        bool TryTake()
+        {
+            var index = lines.FindIndex(line => line.Contains(s.Contains, StringComparison.Ordinal));
+            if (index < 0)
+            {
+                return false;
+            }
+
+            _engine.Publish(TraceSource, "program.log", $"{s.Program} {lines[index]}");
+            lines.RemoveRange(0, index + 1);
+            return true;
+        }
+
+        var slot = NewPollSlot(run);
+        void Read() => CallProgram(run, () => (Lines: _programs!.ReadNewLogLines(s.Program, source), State: _programs.GetState(s.Program)), read =>
+        {
+            lines.AddRange(read.Lines);
+            if (TryTake())
+            {
+                run.Succeed();
+            }
+            else if (read.State.Exited)
+            {
+                run.Complete(new StepOutcome(CycleStatus.Failed, $"{s.Program}: 프로그램이 종료되어 로그 '{s.Contains}'를 기다릴 수 없습니다."));
+            }
+            else
+            {
+                PollProgram(slot, run, Read);
+            }
+        });
+
+        if (TryTake())
+        {
+            run.Succeed();
+            return;
+        }
+
+        Read();
+    }
+
+    private void OnProgramExitedOffEngine(string name, int exitCode) => _engine.Post(() => OnProgramExited(name, exitCode));
+
+    private void OnProgramExited(string name, int exitCode)
+    {
+        if (IsFinished)
+        {
+            return;
+        }
+
+        var failure = $"대상 프로그램 '{name}'이 예기치 않게 종료됨 (종료 코드 {exitCode})";
+        _engine.Publish(TraceSource, "program.exited", $"{name} {exitCode}", SimEventSeverity.Warning);
+        if (_inCycle)
+        {
+            EndCycle(CycleStatus.Failed, _currentActivity, failure);
+        }
+        else if (_inSetup)
+        {
+            _inSetup = false;
+            CancelActiveRuns();
+            Finish("초기화 실패: " + failure);
         }
     }
 
@@ -577,6 +808,11 @@ public sealed class ScenarioRunner
 
     private readonly record struct StepOutcome(CycleStatus Status, string? Failure);
 
+    private sealed class PollSlot
+    {
+        public ScheduleHandle Handle { get; set; }
+    }
+
     private readonly record struct SequenceResult(CycleStatus Status, string? FailedStep, string? Failure);
 
     /// <summary>Keeps messages that arrive before anything waits for them.</summary>
@@ -675,8 +911,9 @@ public static class ScenarioValidator
     /// <summary>Checks a scenario against the devices of a run.</summary>
     /// <param name="scenario">The scenario.</param>
     /// <param name="host">The devices.</param>
+    /// <param name="programs">Operates the program under test; null where program steps cannot run (simulation time).</param>
     /// <returns>Every problem found, empty when valid.</returns>
-    public static IReadOnlyList<string> Validate(ScenarioDefinition scenario, DeviceHost host)
+    public static IReadOnlyList<string> Validate(ScenarioDefinition scenario, DeviceHost host, IProgramHost? programs = null)
     {
         ArgumentNullException.ThrowIfNull(scenario);
         ArgumentNullException.ThrowIfNull(host);
@@ -703,7 +940,77 @@ public static class ScenarioValidator
             Capability<IMessageChannel>(abort.Device, "abortOn", host, errors);
         }
 
+        CheckPrograms(scenario, programs, errors);
         return errors;
+    }
+
+    private static IEnumerable<ScenarioStep> Flatten(IEnumerable<ScenarioStep> steps) =>
+        steps.SelectMany(step => step is ParallelStep parallel ? parallel.Branches.SelectMany(Flatten).Prepend(step) : [step]);
+
+    private static void CheckPrograms(ScenarioDefinition scenario, IProgramHost? programs, List<string> errors)
+    {
+        var steps = Flatten(scenario.Setup.Concat(scenario.Steps)).OfType<ProgramStep>().ToList();
+        if (steps.Count == 0)
+        {
+            return;
+        }
+
+        if (programs is null)
+        {
+            errors.Add(Loc.T("대상 프로그램 단계(launch, ui, waitLog, stopProgram)는 실시간 실행(vv serve --mode realtime 또는 화면의 실행)에서만 쓸 수 있습니다."));
+        }
+
+        var launched = steps.OfType<LaunchStep>().Select(s => s.Program).ToHashSet(StringComparer.Ordinal);
+        foreach (var step in steps)
+        {
+            var name = step.Id ?? step.GetType().Name;
+            if (string.IsNullOrWhiteSpace(step.Program))
+            {
+                errors.Add(Loc.F("{0}: program(프로그램 이름)이 없습니다.", name));
+                continue;
+            }
+
+            switch (step)
+            {
+                case LaunchStep s when string.IsNullOrWhiteSpace(s.Path):
+                    errors.Add(Loc.F("{0}: path(실행 파일)가 없습니다.", name));
+                    break;
+                case UiStep s:
+                    if (!string.Equals(s.Action, "click", StringComparison.OrdinalIgnoreCase) && !string.Equals(s.Action, "setText", StringComparison.OrdinalIgnoreCase))
+                    {
+                        errors.Add(Loc.F("{0}: action은 click 또는 setText여야 합니다: {1}", name, s.Action));
+                    }
+
+                    if (string.IsNullOrWhiteSpace(s.Control))
+                    {
+                        errors.Add(Loc.F("{0}: control(조작할 컨트롤)이 없습니다.", name));
+                    }
+
+                    if (string.Equals(s.Action, "setText", StringComparison.OrdinalIgnoreCase) && s.Text is null)
+                    {
+                        errors.Add(Loc.F("{0}: setText에는 text가 필요합니다.", name));
+                    }
+
+                    break;
+                case WaitLogStep s:
+                    if (string.IsNullOrEmpty(s.Contains))
+                    {
+                        errors.Add(Loc.F("{0}: contains(기다릴 문구)가 없습니다.", name));
+                    }
+
+                    if (string.IsNullOrEmpty(s.Control) == string.IsNullOrEmpty(s.File))
+                    {
+                        errors.Add(Loc.F("{0}: 로그 위치는 control과 file 중 하나만 지정합니다.", name));
+                    }
+
+                    break;
+            }
+
+            if (step is not LaunchStep && !launched.Contains(step.Program))
+            {
+                errors.Add(Loc.F("{0}: 프로그램 '{1}'을 시작하는 launch 단계가 없습니다.", name, step.Program));
+            }
+        }
     }
 
     private static void CheckAll(IEnumerable<ScenarioStep> steps, DeviceHost host, List<string> errors)

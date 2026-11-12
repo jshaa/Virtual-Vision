@@ -9,6 +9,7 @@ using VirtualVision.Engine;
 using VirtualVision.Infrastructure.Licensing;
 using VirtualVision.Infrastructure.Plugins;
 using VirtualVision.Infrastructure.Localization;
+using VirtualVision.Infrastructure.Programs;
 
 namespace VirtualVision.Cli;
 
@@ -346,6 +347,10 @@ public static class Program
             }
 
             var mode = string.Equals(options.Mode, "lockstep", StringComparison.OrdinalIgnoreCase) ? ClockMode.Lockstep : ClockMode.RealTime;
+
+            // Program steps need real time. Programs a scenario started are closed when the run ends.
+            using var programs = mode == ClockMode.RealTime && OperatingSystem.IsWindows() ? new Win32ProgramHost() : null;
+            session.Programs = programs;
             session.Engine.Start(mode, options.Rate ?? 1.0);
             await using var bridge = await GrpcBridgeHost.StartAsync(session, options.Port ?? 50051);
 

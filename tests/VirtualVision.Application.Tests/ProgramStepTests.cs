@@ -1,0 +1,282 @@
+using VirtualVision.Application.Projects;
+using VirtualVision.Application.Running;
+using VirtualVision.Application.Scenarios;
+using VirtualVision.Infrastructure.Programs;
+using Xunit;
+
+namespace VirtualVision.Application.Tests;
+
+/// <summary>The launch, ui, waitLog and stopProgram steps, against a program double that answers at once.</summary>
+public sealed class ProgramStepTests
+{
+    /// <summary>A program under test: shows its window after a few looks, writes a log line per button, may refuse to close.</summary>
+    private sealed class FakePrograms : IProgramHost
+    {
+        public List<string> Calls { get; } = [];
+
+        public Dictionary<string, List<string>> Logs { get; } = [];
+
+        public int LooksBeforeWindow { get; set; } = 3;
+
+        public bool RefusesToClose { get; set; }
+
+        public string? LaunchedPath { get; private set; }
+
+        private int _looks;
+        private bool _running;
+        private bool _exited;
+
+        public bool CallsMayBlock => false;
+
+        public IReadOnlyList<ProgramInfo> Running => _running ? [new ProgramInfo("app", 42, "app.exe")] : [];
+
+        public event Action<string, int>? ExitedUnexpectedly;
+
+        public int Launch(string name, string path, string? arguments, string? workingDirectory)
+        {
+            Calls.Add($"launch {name}");
+            LaunchedPath = path;
+            _running = true;
+            _exited = false;
+            _looks = 0;
+            return 42;
+        }
+
+        public ProgramState GetState(string name) =>
+            new(42, _running && ++_looks > LooksBeforeWindow, _exited, _exited ? 3 : null);
+
+        public void Click(string name, string control)
+        {
+            Calls.Add($"click {control}");
+            switch (control)
+            {
+                case "Missing":
+                    throw new ProgramControlException("컨트롤을 찾을 수 없습니다: Missing");
+                case "Crash":
+                    _running = false;
+                    _exited = true;
+                    ExitedUnexpectedly?.Invoke(name, 3);
+                    return;
+                default:
+                    Log("name:txtLog").Add($"[UI] {control} pressed");
+                    return;
+            }
+        }
+
+        public void SetText(string name, string control, string text) => Calls.Add($"set {control}={text}");
+
+        public IReadOnlyList<string> ReadNewLogLines(string name, LogSource source)
+        {
+            var lines = Log(source.Control ?? source.File!);
+            var copy = lines.ToList();
+            lines.Clear();
+            return copy;
+        }
+
+        public bool Stop(string name, bool force, int waitMs)
+        {
+            Calls.Add($"stop force={force}");
+            if (RefusesToClose && !force)
+            {
+                return false;
+            }
+
+            _running = false;
+            return !RefusesToClose;
+        }
+
+        public void Dispose()
+        {
+        }
+
+        public List<string> Log(string key)
+        {
+            if (!Logs.TryGetValue(key, out var lines))
+            {
+                lines = [];
+                Logs[key] = lines;
+            }
+
+            return lines;
+        }
+    }
+
+    private static ProjectDefinition Empty() => new() { Name = "p", Devices = [] };
+
+    private static ScenarioDefinition Scenario(List<ScenarioStep> setup, params ScenarioStep[] steps) => new()
+    {
+        Name = "programs",
+        Cycle = new CycleOptions { Count = 1, StepTimeoutMs = 5000, TimeoutMs = 20000, OnFailure = "stop" },
+        Setup = setup,
+        Steps = [.. steps],
+    };
+
+    private static (ScenarioRunResult Result, List<string> Trace) Run(ScenarioDefinition scenario, FakePrograms programs)
+    {
+        var session = SimulationSession.Create(Empty(), ScenarioTests.Registry());
+        session.Programs = programs;
+        var trace = new List<string>();
+        session.Engine.EventPublished += e => trace.Add($"{e.Kind} {e.Detail}");
+        try
+        {
+            return (session.RunToCompletion(scenario), trace);
+        }
+        finally
+        {
+            session.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+
+    private static LaunchStep Launch() => new() { Program = "app", Path = "app.exe" };
+
+    [Fact]
+    public void Launch_WaitsForTheWindow_ThenUiAndLogAndStopWork()
+    {
+        var programs = new FakePrograms();
+        var scenario = Scenario(
+            [Launch(), new UiStep { Program = "app", Action = "setText", Control = "name:txtIp", Text = "127.0.0.1" }],
+            new UiStep { Program = "app", Control = "Connect" },
+            new WaitLogStep { Program = "app", Control = "name:txtLog", Contains = "Connect pressed" },
+            new StopProgramStep { Program = "app" });
+
+        var (result, trace) = Run(scenario, programs);
+
+        Assert.Equal(1, result.Statistics.OkCycles);
+        Assert.Equal(["launch app", "set name:txtIp=127.0.0.1", "click Connect", "stop force=False"], programs.Calls);
+        Assert.Contains("program.ready app", trace);
+        Assert.Contains("program.log app [UI] Connect pressed", trace);
+        Assert.Contains("program.stop app closed", trace);
+    }
+
+    [Fact]
+    public void WaitLog_ConsumesLines_SoTheSameTextIsNeededTwiceForTwoSteps()
+    {
+        var programs = new FakePrograms();
+        programs.Log("app.log").AddRange(["start", "READY", "other"]);
+        var scenario = Scenario(
+            [Launch()],
+            new WaitLogStep { Program = "app", File = "app.log", Contains = "READY" },
+            new WaitLogStep { Program = "app", File = "app.log", Contains = "READY", TimeoutMs = 1000 });
+
+        var (result, _) = Run(scenario, programs);
+
+        Assert.Equal(0, result.Statistics.OkCycles);
+        Assert.Contains("1000ms", result.Failures[0].Failure, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StopProgram_FailsWhenTheProgramDoesNotCloseByItself()
+    {
+        var programs = new FakePrograms { RefusesToClose = true };
+        var (result, trace) = Run(Scenario([Launch()], new StopProgramStep { Program = "app", WaitMs = 2000 }), programs);
+
+        Assert.Equal("app: 2000ms 안에 닫히지 않았습니다.", result.Failures[0].Failure);
+        Assert.Contains("program.stop app still-running", trace);
+    }
+
+    [Fact]
+    public void ForcedStop_Succeeds_EvenWhenTheProcessHadToBeEnded()
+    {
+        var programs = new FakePrograms { RefusesToClose = true };
+        var (result, _) = Run(Scenario([Launch()], new StopProgramStep { Program = "app", Force = true }), programs);
+
+        Assert.Equal(1, result.Statistics.OkCycles);
+    }
+
+    [Fact]
+    public void ProgramExitingDuringACycle_FailsThatCycle()
+    {
+        var programs = new FakePrograms();
+        var scenario = Scenario(
+            [Launch()],
+            new UiStep { Program = "app", Control = "Crash" },
+            new DelayStep { Ms = 1000 });
+
+        var (result, trace) = Run(scenario, programs);
+
+        Assert.Equal("대상 프로그램 'app'이 예기치 않게 종료됨 (종료 코드 3)", result.Failures[0].Failure);
+        Assert.Contains("program.exited app 3", trace);
+    }
+
+    [Fact]
+    public void AControlThatCannotBeFound_FailsTheStepWithTheHostsMessage()
+    {
+        var (result, _) = Run(Scenario([Launch()], new UiStep { Program = "app", Control = "Missing" }), new FakePrograms());
+
+        Assert.Equal("컨트롤을 찾을 수 없습니다: Missing", result.Failures[0].Failure);
+    }
+
+    [Fact]
+    public void ProgramThatNeverShowsAWindow_TimesOutTheLaunch()
+    {
+        var programs = new FakePrograms { LooksBeforeWindow = int.MaxValue };
+        var launch = Launch();
+        launch.TimeoutMs = 3000;
+        var (result, _) = Run(Scenario([launch], new DelayStep { Ms = 1 }), programs);
+
+        Assert.StartsWith("초기화 실패", result.StoppedEarly, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LaunchPath_IsRelativeToTheScenarioFile()
+    {
+        var programs = new FakePrograms();
+        var scenario = Scenario([Launch()], new DelayStep { Ms = 1 });
+        scenario.BaseDirectory = Path.Combine(Path.GetTempPath(), "scenarios");
+
+        Run(scenario, programs);
+
+        Assert.Equal(Path.Combine(Path.GetTempPath(), "scenarios", "app.exe"), programs.LaunchedPath);
+    }
+
+    [Fact]
+    public void Validator_RefusesProgramSteps_WithoutAProgramHost_AndChecksTheirFields()
+    {
+        var session = SimulationSession.Create(Empty(), ScenarioTests.Registry());
+        try
+        {
+            var scenario = Scenario(
+                [],
+                new UiStep { Program = "ghost", Action = "type", Control = "" },
+                new WaitLogStep { Program = "ghost", Contains = "x", Control = "a", File = "b" });
+
+            var errors = ScenarioValidator.Validate(scenario, session.Host);
+
+            Assert.Contains(errors, e => e.Contains("실시간", StringComparison.Ordinal));
+            Assert.Contains(errors, e => e.Contains("click 또는 setText", StringComparison.Ordinal));
+            Assert.Contains(errors, e => e.Contains("control(", StringComparison.Ordinal));
+            Assert.Contains(errors, e => e.Contains("하나만", StringComparison.Ordinal));
+            Assert.Equal(2, errors.Count(e => e.Contains("'ghost'", StringComparison.Ordinal)));
+            Assert.DoesNotContain(ScenarioValidator.Validate(Scenario([Launch()], new StopProgramStep { Program = "app" }), session.Host, new FakePrograms()), e => e.Length > 0);
+        }
+        finally
+        {
+            session.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+
+    [Fact]
+    public void ProgramSteps_RoundTripThroughTheScenarioFormat()
+    {
+        const string json = """
+            {
+              "schema": "vv.scenario/1",
+              "name": "p",
+              "setup": [ { "type": "launch", "program": "app", "path": "app.exe", "arguments": "/auto" } ],
+              "steps": [
+                { "type": "ui", "program": "app", "action": "setText", "control": "name:txtIp", "text": "127.0.0.1" },
+                { "type": "waitLog", "program": "app", "file": "log.txt", "encoding": "ks_c_5601-1987", "contains": "OK" },
+                { "type": "stopProgram", "program": "app", "force": true }
+              ]
+            }
+            """;
+
+        var scenario = ScenarioDefinition.Parse(json, "p.json");
+
+        var launch = Assert.IsType<LaunchStep>(scenario.Setup[0]);
+        Assert.Equal("/auto", launch.Arguments);
+        Assert.Equal("127.0.0.1", Assert.IsType<UiStep>(scenario.Steps[0]).Text);
+        Assert.Equal("ks_c_5601-1987", Assert.IsType<WaitLogStep>(scenario.Steps[1]).Encoding);
+        Assert.True(Assert.IsType<StopProgramStep>(scenario.Steps[2]).Force);
+    }
+}

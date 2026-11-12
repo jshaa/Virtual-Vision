@@ -243,8 +243,29 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 | `waitSignal` | `name` | 외부 프로그램의 `Report.Signal` 대기 |
 | `fault` | `device`, `kind`, `probability`, `count`, `magnitude`, `text`, `onlyInCycle` | 오류 주입 |
 | `parallel` | `branches` | 동시 실행. 첫 실패가 나머지를 취소 |
+| `launch` | `program`, `path`, `arguments`, `workingDirectory` | 시험 대상 프로그램 실행. 주 창이 뜨면 완료 |
+| `ui` | `program`, `action`(click, setText), `control`, `text` | 대상 프로그램의 버튼 클릭, 입력란 채우기 |
+| `waitLog` | `program`, `contains`, `control` 또는 `file`, `encoding` | 대상 프로그램 로그에 문구가 나올 때까지 대기 |
+| `stopProgram` | `program`, `force`, `waitMs` | 대상 프로그램을 사용자처럼 닫음. `force` 없이 안 닫히면 실패 |
 
 공통 필드: `id`(리포트 이름), `timeoutMs`, `startsCycle`.
+
+**대상 프로그램 단계**: `launch`, `ui`, `waitLog`, `stopProgram`은 시험하는 프로그램(고객의 비전·제어 프로그램)을 실행하고 조작합니다. 프로그램을 고치지 않고 창 메시지로 조작하므로 WinForms, MFC 등 표준 Windows 컨트롤을 쓰는 프로그램에 쓸 수 있습니다. 실제 프로세스를 다루므로 **실시간 실행**(`vv serve --mode realtime`, 화면의 실시간 실행)에서만 쓸 수 있고, `vv run`에서는 거부됩니다. 같은 시드라도 결과가 같다는 보장에서 빠집니다.
+
+- `control`: `name:txtIp`(WinForms 컨트롤 이름, 가장 안정적), `class:EDIT#2`(창 클래스에 EDIT가 든 두 번째 컨트롤), 또는 버튼 글자(`연결`, `text:연결`. `&` 단축키 표시는 무시).
+- `path`, `workingDirectory`가 상대 경로면 시나리오 파일 기준입니다. `waitLog`의 `file`은 프로그램 작업 폴더 기준이며, 한글 ANSI 로그는 `"encoding": "ks_c_5601-1987"`을 씁니다.
+- `waitLog`는 `waitMessage`처럼 읽은 줄을 소비합니다. 같은 문구를 두 번 기다리면 로그에도 두 번 나와야 합니다. 화면 로그가 오래된 줄을 지워도 새 줄만 찾습니다.
+- 사이클 중 대상 프로그램이 스스로 종료되면(크래시) 그 사이클은 "대상 프로그램 '이름'이 예기치 않게 종료됨 (종료 코드 n)"으로 실패합니다.
+- 실행이 끝나면 시나리오가 띄운 프로그램을 닫습니다(닫기 요청 후 3초 안에 안 닫히면 강제 종료).
+
+```json
+"setup": [
+  { "type": "launch", "program": "tracking", "path": "app/tracking_test_2D.exe", "timeoutMs": 60000 },
+  { "type": "ui", "program": "tracking", "action": "setText", "control": "name:txtRobotIp", "text": "127.0.0.1" },
+  { "type": "ui", "program": "tracking", "control": "STRING 연결" },
+  { "type": "waitLog", "program": "tracking", "control": "name:txtLog", "contains": "SESSION=LOCKED" }
+]
+```
 
 `startsCycle: true`는 제품 대기 같은 시작 트리거에 씁니다. 제한 시간 없이 기다리고, **사이클 타임은 이 단계가 끝난 뒤부터** 잽니다.
 

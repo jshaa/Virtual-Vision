@@ -5,6 +5,7 @@ using VirtualVision.Application.Scenarios;
 using VirtualVision.Engine;
 using VirtualVision.Infrastructure.Plugins;
 using VirtualVision.Infrastructure.Localization;
+using VirtualVision.Infrastructure.Programs;
 
 namespace VirtualVision.Application.Running;
 
@@ -49,6 +50,12 @@ public sealed class SimulationSession : IAsyncDisposable
 
     /// <summary>The scenario currently or most recently run.</summary>
     public ScenarioRunner? CurrentRunner { get; private set; }
+
+    /// <summary>
+    /// Operates the program under test for launch, ui, waitLog and stopProgram steps. Set only where the engine runs in
+    /// real time; left null, scenarios with those steps are refused.
+    /// </summary>
+    public IProgramHost? Programs { get; set; }
 
     /// <summary>Builds the devices of a project.</summary>
     /// <param name="project">The project.</param>
@@ -98,13 +105,13 @@ public sealed class SimulationSession : IAsyncDisposable
     public ScenarioRunner StartScenario(ScenarioDefinition scenario, int? cycleCount = null, Action<ScenarioRunner>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(scenario);
-        var errors = ScenarioValidator.Validate(scenario, Host);
+        var errors = ScenarioValidator.Validate(scenario, Host, Programs);
         if (errors.Count > 0)
         {
             throw new DefinitionException(scenario.Name, errors);
         }
 
-        CurrentRunner = new ScenarioRunner(Engine, Host, scenario, cycleCount);
+        CurrentRunner = new ScenarioRunner(Engine, Host, scenario, cycleCount, Programs);
         configure?.Invoke(CurrentRunner);
         CurrentRunner.Start();
         return CurrentRunner;

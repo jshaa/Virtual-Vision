@@ -1,0 +1,462 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Text;
+
+namespace VirtualVision.Infrastructure.Programs;
+
+/// <summary>
+/// Operates target programs through window messages, as a person at the keyboard would, without changing them. Works with
+/// WinForms, MFC and other programs built on standard Windows controls, 32-bit or 64-bit. Messages it records in the trace
+/// are Korean and never translated, like the rest of the trace.
+/// </summary>
+[SupportedOSPlatform("windows")]
+public sealed class Win32ProgramHost : IProgramHost
+{
+    private const uint CallTimeoutMs = 3000;
+    private const int ControlNameChars = 512;
+    private static readonly Lazy<uint> GetControlNameMessage = new(() => NativeMethods.RegisterWindowMessage("WM_GETCONTROLNAME"));
+
+    private readonly object _gate = new();
+    private readonly Dictionary<string, Entry> _programs = new(StringComparer.Ordinal);
+
+    static Win32ProgramHost() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+
+    /// <inheritdoc />
+    public bool CallsMayBlock => true;
+
+    /// <inheritdoc />
+    public IReadOnlyList<ProgramInfo> Running
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _programs.Values.Where(e => !HasExited(e.Process)).Select(e => new ProgramInfo(e.Name, e.Process.Id, e.Path)).ToList();
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public event Action<string, int>? ExitedUnexpectedly;
+
+    /// <inheritdoc />
+    public int Launch(string name, string path, string? arguments, string? workingDirectory)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        if (Find(name) is not null)
+        {
+            Stop(name, force: true, waitMs: 3000);
+        }
+
+        var fullPath = Path.GetFullPath(path);
+        if (!File.Exists(fullPath))
+        {
+            throw new ProgramControlException($"실행 파일이 없습니다: {fullPath}");
+        }
+
+        var directory = string.IsNullOrEmpty(workingDirectory) ? Path.GetDirectoryName(fullPath)! : Path.GetFullPath(workingDirectory);
+        Process process;
+        try
+        {
+            process = Process.Start(new ProcessStartInfo(fullPath)
+            {
+                Arguments = arguments ?? string.Empty,
+                WorkingDirectory = directory,
+                UseShellExecute = false,
+            }) ?? throw new ProgramControlException($"프로그램을 시작하지 못했습니다: {fullPath}");
+        }
+        catch (Win32Exception ex)
+        {
+            throw new ProgramControlException($"프로그램을 시작하지 못했습니다: {fullPath} ({ex.Message})", ex);
+        }
+
+        var entry = new Entry(name, process, fullPath, directory);
+        lock (_gate)
+        {
+            _programs[name] = entry;
+        }
+
+        process.EnableRaisingEvents = true;
+        process.Exited += (_, _) =>
+        {
+            if (!entry.Stopping)
+            {
+                ExitedUnexpectedly?.Invoke(name, ExitCode(process));
+            }
+        };
+        return process.Id;
+    }
+
+    /// <inheritdoc />
+    public ProgramState GetState(string name)
+    {
+        if (Find(name) is not { } entry)
+        {
+            return default;
+        }
+
+        var process = entry.Process;
+        if (HasExited(process))
+        {
+            return new ProgramState(process.Id, false, true, ExitCode(process));
+        }
+
+        process.Refresh();
+        return new ProgramState(process.Id, process.MainWindowHandle != IntPtr.Zero, false, null);
+    }
+
+    /// <inheritdoc />
+    public void Click(string name, string control)
+    {
+        var window = FindControl(Require(name), control);
+        if (!NativeMethods.IsWindowEnabled(window))
+        {
+            throw new ProgramControlException($"비활성화된 컨트롤입니다: {control}");
+        }
+
+        // Posted, not sent: a click handler that opens a modal dialog would otherwise hold this call until it closes.
+        if (!NativeMethods.PostMessage(window, NativeMethods.BmClick, IntPtr.Zero, IntPtr.Zero))
+        {
+            throw new ProgramControlException($"클릭을 보낼 수 없습니다: {control}");
+        }
+    }
+
+    /// <inheritdoc />
+    public void SetText(string name, string control, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var window = FindControl(Require(name), control);
+        if (NativeMethods.SendMessageTimeout(window, NativeMethods.WmSetText, IntPtr.Zero, text, NativeMethods.SmtoAbortIfHung, CallTimeoutMs, out _) == IntPtr.Zero)
+        {
+            throw new ProgramControlException($"입력에 응답하지 않습니다: {control}");
+        }
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> ReadNewLogLines(string name, LogSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var entry = Require(name);
+        if (source.Control is { } control)
+        {
+            var lines = ReadLines(FindControl(entry, control), control);
+            lock (_gate)
+            {
+                var previous = entry.Screens.GetValueOrDefault(source.Key, []);
+                entry.Screens[source.Key] = lines;
+                return LogFollower.NewLines(previous, lines);
+            }
+        }
+
+        if (string.IsNullOrEmpty(source.File))
+        {
+            throw new ProgramControlException("로그 위치(control 또는 file)가 없습니다.");
+        }
+
+        FileLogFollower follower;
+        lock (_gate)
+        {
+            if (!entry.Files.TryGetValue(source.Key, out follower!))
+            {
+                var path = Path.IsPathRooted(source.File) ? source.File : Path.Combine(entry.WorkingDirectory, source.File);
+                follower = new FileLogFollower(path, ResolveEncoding(source.Encoding));
+                entry.Files[source.Key] = follower;
+            }
+        }
+
+        try
+        {
+            return follower.ReadNew();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new ProgramControlException($"로그 파일을 읽을 수 없습니다: {source.File} ({ex.Message})", ex);
+        }
+    }
+
+    /// <inheritdoc />
+    public bool Stop(string name, bool force, int waitMs)
+    {
+        if (Find(name) is not { } entry)
+        {
+            return true;
+        }
+
+        entry.Stopping = true;
+        var process = entry.Process;
+        if (!HasExited(process))
+        {
+            process.CloseMainWindow();
+            if (!process.WaitForExit(Math.Max(0, waitMs)))
+            {
+                if (!force)
+                {
+                    entry.Stopping = false; // Still running: an unexpected exit later is reported again.
+                    return false;
+                }
+
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                    process.WaitForExit(3000);
+                }
+                catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+                {
+                    // Already gone.
+                }
+
+                Forget(entry);
+                return false;
+            }
+        }
+
+        Forget(entry);
+        return true;
+    }
+
+    /// <summary>Ends every program still running.</summary>
+    public void Dispose()
+    {
+        List<string> names;
+        lock (_gate)
+        {
+            names = [.. _programs.Keys];
+        }
+
+        foreach (var name in names)
+        {
+            Stop(name, force: true, waitMs: 3000);
+        }
+    }
+
+    /// <summary>The visible top-level windows of a started program, main window first, for screenshots.</summary>
+    /// <param name="name">The program.</param>
+    /// <returns>The windows; empty when the program is not running.</returns>
+    public IReadOnlyList<IntPtr> Windows(string name)
+    {
+        if (Find(name) is not { } entry || HasExited(entry.Process))
+        {
+            return [];
+        }
+
+        entry.Process.Refresh();
+        var main = entry.Process.MainWindowHandle;
+        var windows = NativeMethods.TopWindows(entry.Process.Id);
+        windows.Sort((a, b) => (b == main).CompareTo(a == main));
+        return windows;
+    }
+
+    private static bool HasExited(Process process)
+    {
+        try
+        {
+            return process.HasExited;
+        }
+        catch (InvalidOperationException)
+        {
+            return true;
+        }
+    }
+
+    private static int ExitCode(Process process)
+    {
+        try
+        {
+            return process.ExitCode;
+        }
+        catch (InvalidOperationException)
+        {
+            return -1;
+        }
+    }
+
+    private static Encoding ResolveEncoding(string? name)
+    {
+        if (string.IsNullOrEmpty(name))
+        {
+            return new UTF8Encoding(false);
+        }
+
+        try
+        {
+            return Encoding.GetEncoding(name);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ProgramControlException($"알 수 없는 인코딩입니다: {name}", ex);
+        }
+    }
+
+    private static string Normalize(string text) => text.Replace("&", string.Empty, StringComparison.Ordinal).Trim();
+
+    private static string Text(IntPtr window, string control)
+    {
+        if (NativeMethods.SendMessageTimeout(window, NativeMethods.WmGetTextLength, IntPtr.Zero, IntPtr.Zero, NativeMethods.SmtoAbortIfHung, CallTimeoutMs, out var length) == IntPtr.Zero)
+        {
+            throw new ProgramControlException($"응답하지 않습니다: {control}");
+        }
+
+        var text = new StringBuilder((int)length + 1);
+        NativeMethods.SendMessageTimeout(window, NativeMethods.WmGetText, text.Capacity, text, NativeMethods.SmtoAbortIfHung, CallTimeoutMs, out _);
+        return text.ToString();
+    }
+
+    private static IReadOnlyList<string> ReadLines(IntPtr window, string control)
+    {
+        if (!NativeMethods.ClassName(window).Contains("LISTBOX", StringComparison.OrdinalIgnoreCase))
+        {
+            return LogFollower.SplitLines(Text(window, control));
+        }
+
+        if (NativeMethods.SendMessageTimeout(window, NativeMethods.LbGetCount, IntPtr.Zero, IntPtr.Zero, NativeMethods.SmtoAbortIfHung, CallTimeoutMs, out var count) == IntPtr.Zero)
+        {
+            throw new ProgramControlException($"응답하지 않습니다: {control}");
+        }
+
+        var lines = new List<string>((int)count);
+        for (var i = 0; i < (int)count; i++)
+        {
+            NativeMethods.SendMessageTimeout(window, NativeMethods.LbGetTextLen, i, IntPtr.Zero, NativeMethods.SmtoAbortIfHung, CallTimeoutMs, out var length);
+            var item = new StringBuilder(Math.Max(1, (int)length + 1));
+            NativeMethods.SendMessageTimeout(window, NativeMethods.LbGetText, i, item, NativeMethods.SmtoAbortIfHung, CallTimeoutMs, out _);
+            lines.Add(item.ToString());
+        }
+
+        return lines;
+    }
+
+    // WinForms answers this registered message with Control.Name, the name a programmer gave the control in the designer.
+    // The answer is written into a buffer in the target's memory, so the buffer is allocated there.
+    private static string ControlName(IntPtr window, int processId)
+    {
+        var process = NativeMethods.OpenProcess(NativeMethods.ProcessVmOperation | NativeMethods.ProcessVmRead | NativeMethods.ProcessVmWrite, false, processId);
+        if (process == IntPtr.Zero)
+        {
+            return string.Empty;
+        }
+
+        var bytes = (UIntPtr)(ControlNameChars * 2);
+        var buffer = NativeMethods.VirtualAllocEx(process, IntPtr.Zero, bytes, NativeMethods.MemCommit | NativeMethods.MemReserve, NativeMethods.PageReadWrite);
+        try
+        {
+            if (buffer == IntPtr.Zero ||
+                NativeMethods.SendMessageTimeout(window, GetControlNameMessage.Value, ControlNameChars, buffer, NativeMethods.SmtoAbortIfHung, CallTimeoutMs, out var written) == IntPtr.Zero ||
+                (long)written <= 0)
+            {
+                return string.Empty;
+            }
+
+            var copy = new byte[ControlNameChars * 2];
+            if (!NativeMethods.ReadProcessMemory(process, buffer, copy, bytes, out _))
+            {
+                return string.Empty;
+            }
+
+            var text = Encoding.Unicode.GetString(copy);
+            var end = text.IndexOf('\0', StringComparison.Ordinal);
+            return end >= 0 ? text[..end] : text;
+        }
+        finally
+        {
+            if (buffer != IntPtr.Zero)
+            {
+                NativeMethods.VirtualFreeEx(process, buffer, UIntPtr.Zero, NativeMethods.MemRelease);
+            }
+
+            NativeMethods.CloseHandle(process);
+        }
+    }
+
+    private static IntPtr FindControl(Entry entry, string selector)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(selector);
+        if (HasExited(entry.Process))
+        {
+            throw new ProgramControlException($"프로그램이 종료되어 조작할 수 없습니다: {entry.Name}");
+        }
+
+        var tops = NativeMethods.TopWindows(entry.Process.Id);
+        var candidates = tops.SelectMany(top => NativeMethods.Children(top).Prepend(top)).Where(NativeMethods.IsWindowVisible).ToList();
+
+        if (selector.StartsWith("name:", StringComparison.Ordinal))
+        {
+            var wanted = selector["name:".Length..];
+            foreach (var window in candidates)
+            {
+                if (string.Equals(ControlName(window, entry.Process.Id), wanted, StringComparison.Ordinal))
+                {
+                    return window;
+                }
+            }
+        }
+        else if (selector.StartsWith("class:", StringComparison.Ordinal))
+        {
+            var spec = selector["class:".Length..];
+            var hash = spec.LastIndexOf('#');
+            var className = hash >= 0 ? spec[..hash] : spec;
+            var index = hash >= 0 && int.TryParse(spec[(hash + 1)..], out var n) ? n : 1;
+            var matches = candidates.Where(w => NativeMethods.ClassName(w).Contains(className, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (index >= 1 && index <= matches.Count)
+            {
+                return matches[index - 1];
+            }
+        }
+        else
+        {
+            var wanted = Normalize(selector.StartsWith("text:", StringComparison.Ordinal) ? selector["text:".Length..] : selector);
+            foreach (var window in candidates)
+            {
+                if (string.Equals(Normalize(Text(window, selector)), wanted, StringComparison.Ordinal))
+                {
+                    return window;
+                }
+            }
+        }
+
+        throw new ProgramControlException($"컨트롤을 찾을 수 없습니다: {selector}");
+    }
+
+    private Entry Require(string name) =>
+        Find(name) ?? throw new ProgramControlException($"시작하지 않은 프로그램입니다: {name}");
+
+    private Entry? Find(string name)
+    {
+        lock (_gate)
+        {
+            return _programs.GetValueOrDefault(name);
+        }
+    }
+
+    private void Forget(Entry entry)
+    {
+        lock (_gate)
+        {
+            if (_programs.TryGetValue(entry.Name, out var current) && ReferenceEquals(current, entry))
+            {
+                _programs.Remove(entry.Name);
+            }
+        }
+
+        entry.Process.Dispose();
+    }
+
+    private sealed class Entry(string name, Process process, string path, string workingDirectory)
+    {
+        public string Name { get; } = name;
+
+        public Process Process { get; } = process;
+
+        public string Path { get; } = path;
+
+        public string WorkingDirectory { get; } = workingDirectory;
+
+        public volatile bool Stopping;
+
+        public Dictionary<string, IReadOnlyList<string>> Screens { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, FileLogFollower> Files { get; } = new(StringComparer.Ordinal);
+    }
+}

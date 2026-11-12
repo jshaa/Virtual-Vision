@@ -10,5 +10,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\VirtualVision.Infrastructure\VirtualVision.Infrastructure.csproj" />
+    <!-- Built first so the program-host tests can start it; not referenced as a library. -->
+    <ProjectReference Include="..\VirtualVision.TestTarget\VirtualVision.TestTarget.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
 </Project>

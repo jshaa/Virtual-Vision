@@ -45,6 +45,10 @@ public sealed partial class ScenarioEditorViewModel : ObservableObject
         ["waitSignal"] = Loc.T("외부 신호 기다리기"),
         ["fault"] = Loc.T("고장 주입"),
         ["parallel"] = Loc.T("동시 실행"),
+        ["launch"] = Loc.T("대상 프로그램 실행"),
+        ["ui"] = Loc.T("대상 프로그램 조작"),
+        ["waitLog"] = Loc.T("대상 프로그램 로그 기다리기"),
+        ["stopProgram"] = Loc.T("대상 프로그램 닫기"),
     };
 
     private readonly Func<IReadOnlyList<string>> _devices;
@@ -375,6 +379,17 @@ public sealed partial class StepFieldViewModel : ObservableObject
         ["Text"] = Loc.T("텍스트"),
         ["OnlyInCycle"] = Loc.T("이 사이클에서만 (1부터, 비우면 매번)"),
         ["Branches"] = Loc.T("동시에 실행할 가지"),
+        ["Program"] = Loc.T("대상 프로그램 이름"),
+        ["Path"] = Loc.T("실행 파일 (시나리오 파일 기준)"),
+        ["Arguments"] = Loc.T("실행 인자"),
+        ["WorkingDirectory"] = Loc.T("작업 폴더 (비우면 실행 파일 폴더)"),
+        ["Action"] = Loc.T("동작 (click 또는 setText)"),
+        ["Control"] = Loc.T("컨트롤 (name:이름, class:EDIT#1, 또는 버튼 글자)"),
+        ["Contains"] = Loc.T("기다릴 문구"),
+        ["File"] = Loc.T("로그 파일 (작업 폴더 기준)"),
+        ["Encoding"] = Loc.T("로그 파일 인코딩 (비우면 UTF-8)"),
+        ["Force"] = Loc.T("안 닫히면 강제 종료"),
+        ["WaitMs"] = Loc.T("닫힐 때까지 기다릴 시간 (ms)"),
 
         // Where one name means different things on different objects.
         ["CycleOptions.Count"] = Loc.T("사이클 수"),
@@ -383,10 +398,12 @@ public sealed partial class StepFieldViewModel : ObservableObject
         ["WaitSignalStep.Name"] = Loc.T("신호 이름"),
         ["SendStep.Payload"] = Loc.T("보낼 내용"),
         ["InjectStep.Payload"] = Loc.T("받은 것으로 할 내용"),
+        ["UiStep.Text"] = Loc.T("입력할 텍스트 (setText)"),
+        ["WaitLogStep.Control"] = Loc.T("로그를 보여 주는 컨트롤 (file과 둘 중 하나)"),
     };
 
     /// <summary>Common settings shown first and last, around a step's own.</summary>
-    private static readonly string[] First = ["Id", "Device"];
+    private static readonly string[] First = ["Id", "Device", "Program"];
     private static readonly string[] Last = ["TimeoutMs", "StartsCycle"];
 
     private readonly object _target;

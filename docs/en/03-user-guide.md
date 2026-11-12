@@ -246,8 +246,29 @@ On the **Scenario** tab, **Steps** builds a scenario without writing JSON. Start
 | `waitSignal` | `name` | Waits for `Report.Signal` from an external program |
 | `fault` | `device`, `kind`, `probability`, `count`, `magnitude`, `text`, `onlyInCycle` | Injects a fault |
 | `parallel` | `branches` | Runs branches together. The first failure cancels the rest |
+| `launch` | `program`, `path`, `arguments`, `workingDirectory` | Starts the program under test. Done once its main window shows |
+| `ui` | `program`, `action` (click, setText), `control`, `text` | Presses a button or fills a field of the program under test |
+| `waitLog` | `program`, `contains`, `control` or `file`, `encoding` | Waits until the program under test logs a line containing the text |
+| `stopProgram` | `program`, `force`, `waitMs` | Closes the program under test as a user would. Fails if it does not close and `force` is not set |
 
 Common fields: `id` (name in reports), `timeoutMs`, `startsCycle`.
+
+**Program steps**: `launch`, `ui`, `waitLog` and `stopProgram` start and operate the program being tested (the customer's vision or control program). They work through window messages without changing the program, so they suit programs built on standard Windows controls, such as WinForms and MFC. They handle a real process, so they run only in **real time** (`vv serve --mode realtime`, or a real-time run from the screen); `vv run` refuses them. Runs that use them are outside the same-seed, same-result guarantee.
+
+- `control`: `name:txtIp` (WinForms control name, the most stable), `class:EDIT#2` (the second control whose window class contains EDIT), or a button's text (`Connect`, `text:Connect`; the `&` mnemonic is ignored).
+- Relative `path` and `workingDirectory` are relative to the scenario file. The `file` of `waitLog` is relative to the program's working folder; use `"encoding": "ks_c_5601-1987"` for Korean ANSI logs.
+- Like `waitMessage`, `waitLog` consumes the lines it reads: waiting for the same text twice needs it twice in the log. An on-screen log that drops old lines is still followed correctly.
+- If the program under test ends by itself during a cycle (a crash), that cycle fails with the exit code.
+- When the run ends, programs the scenario started are closed (a close request, then ended after 3 seconds).
+
+```json
+"setup": [
+  { "type": "launch", "program": "tracking", "path": "app/tracking_test_2D.exe", "timeoutMs": 60000 },
+  { "type": "ui", "program": "tracking", "action": "setText", "control": "name:txtRobotIp", "text": "127.0.0.1" },
+  { "type": "ui", "program": "tracking", "control": "STRING 연결" },
+  { "type": "waitLog", "program": "tracking", "control": "name:txtLog", "contains": "SESSION=LOCKED" }
+]
+```
 
 Use `startsCycle: true` for a start trigger such as waiting for a part. It waits without a time limit, and **cycle time is measured from the end of this step**.
 

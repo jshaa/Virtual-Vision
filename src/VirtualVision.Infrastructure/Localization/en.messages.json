@@ -36,5 +36,22 @@
   "사용자 중단": "Aborted by the user",
   "처리 중": "Busy",
   "대기": "Idle",
-  "MELSOFT 접속 감지: MX Component, GX Works는 MC 프로토콜이 아닌 전용 프로토콜을 사용합니다. MX Component 프로그램은 `vv mx install`로 연결하세요.": "MELSOFT connection detected: MX Component and GX Works use their own protocol, not the MC protocol. Connect MX Component programs with `vv mx install`."
+  "MELSOFT 접속 감지: MX Component, GX Works는 MC 프로토콜이 아닌 전용 프로토콜을 사용합니다. MX Component 프로그램은 `vv mx install`로 연결하세요.": "MELSOFT connection detected: MX Component and GX Works use their own protocol, not the MC protocol. Connect MX Component programs with `vv mx install`.",
+  "{0}: {1}ms 안에 닫히지 않았습니다.": "{0}: did not close within {1} ms.",
+  "{0}: 시작 중에 종료됨 (종료 코드 {1})": "{0}: exited while starting (exit code {1})",
+  "{0}: 프로그램이 종료되어 로그 '{1}'를 기다릴 수 없습니다.": "{0}: the program has exited, so log '{1}' cannot be awaited.",
+  "대상 프로그램 '{0}'이 예기치 않게 종료됨 (종료 코드 {1})": "Program under test '{0}' exited unexpectedly (exit code {1})",
+  "실행 파일이 없습니다: {0}": "Executable not found: {0}",
+  "프로그램을 시작하지 못했습니다: {0} ({1})": "Could not start the program: {0} ({1})",
+  "프로그램을 시작하지 못했습니다: {0}": "Could not start the program: {0}",
+  "비활성화된 컨트롤입니다: {0}": "The control is disabled: {0}",
+  "클릭을 보낼 수 없습니다: {0}": "Cannot send a click: {0}",
+  "입력에 응답하지 않습니다: {0}": "Does not respond to input: {0}",
+  "로그 위치(control 또는 file)가 없습니다.": "No log location (control or file) is given.",
+  "로그 파일을 읽을 수 없습니다: {0} ({1})": "Cannot read the log file: {0} ({1})",
+  "알 수 없는 인코딩입니다: {0}": "Unknown encoding: {0}",
+  "응답하지 않습니다: {0}": "Not responding: {0}",
+  "프로그램이 종료되어 조작할 수 없습니다: {0}": "The program has exited and cannot be operated: {0}",
+  "컨트롤을 찾을 수 없습니다: {0}": "Control not found: {0}",
+  "시작하지 않은 프로그램입니다: {0}": "No program was started under this name: {0}"
 }

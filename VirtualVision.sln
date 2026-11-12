@@ -63,6 +63,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VirtualVision.LicenseTool",
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VirtualVision.LoadTest", "tools\perf\VirtualVision.LoadTest\VirtualVision.LoadTest.csproj", "{18A685A3-435D-44A3-9796-27493FCF96DA}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VirtualVision.TestTarget", "tests\VirtualVision.TestTarget\VirtualVision.TestTarget.csproj", "{0B1A39E1-E61E-4F1D-AE53-D3D10E188219}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -349,6 +351,18 @@ Global
 		{18A685A3-435D-44A3-9796-27493FCF96DA}.Release|x64.Build.0 = Release|Any CPU
 		{18A685A3-435D-44A3-9796-27493FCF96DA}.Release|x86.ActiveCfg = Release|Any CPU
 		{18A685A3-435D-44A3-9796-27493FCF96DA}.Release|x86.Build.0 = Release|Any CPU
+		{0B1A39E1-E61E-4F1D-AE53-D3D10E188219}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0B1A39E1-E61E-4F1D-AE53-D3D10E188219}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0B1A39E1-E61E-4F1D-AE53-D3D10E188219}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{0B1A39E1-E61E-4F1D-AE53-D3D10E188219}.Debug|x64.Build.0 = Debug|Any CPU
+		{0B1A39E1-E61E-4F1D-AE53-D3D10E188219}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{0B1A39E1-E61E-4F1D-AE53-D3D10E188219}.Debug|x86.Build.0 = Debug|Any CPU
+		{0B1A39E1-E61E-4F1D-AE53-D3D10E188219}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0B1A39E1-E61E-4F1D-AE53-D3D10E188219}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0B1A39E1-E61E-4F1D-AE53-D3D10E188219}.Release|x64.ActiveCfg = Release|Any CPU
+		{0B1A39E1-E61E-4F1D-AE53-D3D10E188219}.Release|x64.Build.0 = Release|Any CPU
+		{0B1A39E1-E61E-4F1D-AE53-D3D10E188219}.Release|x86.ActiveCfg = Release|Any CPU
+		{0B1A39E1-E61E-4F1D-AE53-D3D10E188219}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -379,5 +393,6 @@ Global
 		{28762DB5-B9D2-4FC4-A0B7-1DB7666C32B7} = {07D57EEB-2F50-60C4-C011-FE4FA775C9A8}
 		{F6B9610F-713E-4C18-B2B8-8C6F066BAB40} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
 		{18A685A3-435D-44A3-9796-27493FCF96DA} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
+		{0B1A39E1-E61E-4F1D-AE53-D3D10E188219} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 EndGlobal
