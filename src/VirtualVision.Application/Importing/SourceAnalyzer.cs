@@ -758,14 +758,16 @@ public static partial class SourceAnalyzer
 
     private static readonly (string Pattern, string Family, string Support, bool Supported)[] Families =
     [
-        ("^cdio", "Contec DIO (API-DIO)", "io.virtual + VirtualVision cdio.dll", true),
+        ("^cdio", "Contec DIO (API-DIO)", "vv cdio install + io.virtual", true),
         ("^Act(Utl|Prog)Type|MXComponent|ActMulti", "MELSEC MX Component", "vv mx install", true),
         ("^mc2xxstd|^ssc", "Mitsubishi SSCNET motion", "-", false),
         ("^AXL|^AXT|Ajinextek", "Ajinextek motion (AXL)", "-", false),
         ("FLImaging", "FLImaging vision", "-", false),
         ("Cognex|VisionPro|ViDi", "Cognex VisionPro / ViDi", "-", false),
         ("DALSA|Sapera", "Teledyne DALSA Sapera", "-", false),
-        ("realsense", "Intel RealSense", "-", false),
+        // The .NET wrapper is replaced by VirtualVision's; a program calling librealsense (realsense2.dll) itself is not covered.
+        ("^Intel\\.RealSense$", "Intel RealSense (.NET wrapper)", "vv realsense install --frames <images>", true),
+        ("realsense", "Intel RealSense (librealsense)", "-", false),
         ("Basler|Pylon", "Basler pylon", "-", false),
         ("PhoXi|Photoneo", "Photoneo PhoXi", "-", false),
         ("onnxruntime", "ONNX Runtime (not hardware)", "-", true),
