@@ -132,7 +132,7 @@ public static partial class SourceAnalyzer
             foreach (var variable in field.Declaration.Variables)
             {
                 var initial = variable.Initializer?.Value is PrefixUnaryExpressionSyntax or LiteralExpressionSyntax ? variable.Initializer.Value.ToString() : null;
-                fields.Add(new StructFieldFinding(FieldName(variable.Identifier.Text), type, type == "text" ? size : 0, initial is null or "0" or "false" ? null : initial));
+                fields.Add(new StructFieldFinding(FieldName(variable.Identifier.Text), type, type == "text" ? size : 0, type == "text" ? null : initial is null or "false" ? "0" : initial));
             }
         }
 

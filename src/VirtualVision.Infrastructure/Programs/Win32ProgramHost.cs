@@ -179,7 +179,11 @@ public sealed class Win32ProgramHost : IProgramHost
         }
 
         process.Refresh();
-        return new ProgramState(process.Id, process.MainWindowHandle != IntPtr.Zero, false, null);
+        // Windows does not always name a main window (a form without a title, for one), so any visible top-level window
+        // counts, except a message box (#32770): a startup error box is not the program being ready.
+        var hasWindow = process.MainWindowHandle != IntPtr.Zero ||
+            NativeMethods.TopWindows(process.Id).Any(w => NativeMethods.ClassName(w) != "#32770");
+        return new ProgramState(process.Id, hasWindow, false, null);
     }
 
     /// <inheritdoc />

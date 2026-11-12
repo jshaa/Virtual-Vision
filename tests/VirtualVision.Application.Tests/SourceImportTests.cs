@@ -142,7 +142,7 @@ public sealed class SourceImportTests
         Assert.Equal("6000", peer.Port.Value);
         Assert.Equal("struct", peer.Framing);
         Assert.Equal(
-            [new StructFieldFinding("index", "int32", 0, "-1"), new StructFieldFinding("name", "text", 16, null), new StructFieldFinding("resultCode", "int16", 0, null)],
+            [new StructFieldFinding("index", "int32", 0, "-1"), new StructFieldFinding("name", "text", 16, null), new StructFieldFinding("resultCode", "int16", 0, "0")],
             peer.Fields);
     }
 
