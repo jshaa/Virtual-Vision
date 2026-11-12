@@ -157,6 +157,9 @@ public sealed class WaitMessageStep : DeviceStep
 
     /// <summary>When set, the step checks the opposite: no such message for this long, or it fails.</summary>
     public double? AbsentForMs { get; set; }
+
+    /// <summary>When set, any message starting with this text completes the step, for messages carrying values.</summary>
+    public string? StartsWith { get; set; }
 }
 
 /// <summary>Simulates a message from a device's peer, so that a scenario can run without external programs.</summary>

@@ -256,7 +256,7 @@ On the **Scenario** tab, **Steps** builds a scenario without writing JSON. Start
 | `setIo` | `device`, `channel`, `output`, `level` | Sets an IO output |
 | `waitIo` | `device`, `channel`, `output`, `level` | Waits for an IO level |
 | `send` | `device`, `payload` | Sends text |
-| `waitMessage` | `device`, `equals`, `alsoCompletedBy` (optional), `absentForMs` (optional) | Waits for text. Messages that arrived earlier are not missed. With `absentForMs`, passes only if it does not arrive for that long |
+| `waitMessage` | `device`, `equals` or `startsWith`, `alsoCompletedBy` (optional), `absentForMs` (optional) | Waits for text. Messages that arrived earlier are not missed. `startsWith` takes a message beginning with that text (for example `CALC_DATA,...` carrying values). With `absentForMs`, passes only if it does not arrive for that long |
 | `inject` | `device`, `payload` | Simulates a message from the other side |
 | `waitSignal` | `name` | Waits for `Report.Signal` from an external program |
 | `fault` | `device`, `kind`, `probability`, `count`, `magnitude`, `text`, `onlyInCycle` | Injects a fault |

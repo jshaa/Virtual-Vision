@@ -796,9 +796,10 @@ public sealed class ScenarioRunner
         {
             void Refuse()
             {
-                if (inbox.TryTake(s.EqualsText, null))
+                var prefix = s.StartsWith is { Length: > 0 } p ? p : null;
+                if (prefix is null ? inbox.TryTake(s.EqualsText, null) : inbox.TryTakeStartingWith(prefix))
                 {
-                    run.Complete(new StepOutcome(CycleStatus.Failed, $"{s.Device}: 오면 안 되는 메시지가 왔습니다: {s.EqualsText}"));
+                    run.Complete(new StepOutcome(CycleStatus.Failed, $"{s.Device}: 오면 안 되는 메시지가 왔습니다: {prefix ?? s.EqualsText}"));
                 }
             }
 
@@ -817,7 +818,7 @@ public sealed class ScenarioRunner
 
         bool TryComplete()
         {
-            var taken = inbox.TryTake(s.EqualsText, s.AlsoCompletedBy);
+            var taken = s.StartsWith is { Length: > 0 } prefix ? inbox.TryTakeStartingWith(prefix) : inbox.TryTake(s.EqualsText, s.AlsoCompletedBy);
             if (taken)
             {
                 run.Succeed();
@@ -910,6 +911,19 @@ public sealed class ScenarioRunner
         }
 
         public void Clear() => _messages.Clear();
+
+        /// <summary>Takes the first message starting with a text, and those before it.</summary>
+        public bool TryTakeStartingWith(string prefix)
+        {
+            var index = _messages.FindIndex(m => m.StartsWith(prefix, StringComparison.Ordinal));
+            if (index < 0)
+            {
+                return false;
+            }
+
+            _messages.RemoveRange(0, index + 1);
+            return true;
+        }
 
         /// <summary>Takes the wanted message, or reports an "also completed by" message without consuming it.</summary>
         public bool TryTake(string wanted, string? alternative)

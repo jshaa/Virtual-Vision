@@ -280,6 +280,26 @@ public sealed class ProgramStepTests
     }
 
     [Fact]
+    public void WaitMessage_StartsWith_TakesAMessageCarryingValues()
+    {
+        var project = new ProjectDefinition { Name = "p", Devices = [new DeviceDefinition { Id = "cmd", Type = "tcp.text" }] };
+        var session = SimulationSession.Create(project, ScenarioTests.Registry());
+        try
+        {
+            var scenario = Scenario(
+                [],
+                new InjectStep { Device = "cmd", Payload = "CALC_DATA,12.500,-3.250,0.000,90.000" },
+                new WaitMessageStep { Device = "cmd", StartsWith = "CALC_DATA" });
+
+            Assert.Equal(1, session.RunToCompletion(scenario).Statistics.OkCycles);
+        }
+        finally
+        {
+            session.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+
+    [Fact]
     public void Validator_RefusesProgramSteps_WithoutAProgramHost_AndChecksTheirFields()
     {
         var session = SimulationSession.Create(Empty(), ScenarioTests.Registry());

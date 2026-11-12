@@ -253,7 +253,7 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 | `setIo` | `device`, `channel`, `output`, `level` | IO 출력 |
 | `waitIo` | `device`, `channel`, `output`, `level` | IO 대기 |
 | `send` | `device`, `payload` | 텍스트 송신 |
-| `waitMessage` | `device`, `equals`, `alsoCompletedBy`(선택), `absentForMs`(선택) | 텍스트 대기. 먼저 도착한 메시지도 놓치지 않음. `absentForMs`를 주면 그 시간 동안 오지 않아야 통과 |
+| `waitMessage` | `device`, `equals` 또는 `startsWith`, `alsoCompletedBy`(선택), `absentForMs`(선택) | 텍스트 대기. 먼저 도착한 메시지도 놓치지 않음. `startsWith`는 그 글자로 시작하는 메시지(예: 값이 붙는 `CALC_DATA,...`)를 받음. `absentForMs`를 주면 그 시간 동안 오지 않아야 통과 |
 | `inject` | `device`, `payload` | 상대방 메시지 시뮬레이션 |
 | `waitSignal` | `name` | 외부 프로그램의 `Report.Signal` 대기 |
 | `fault` | `device`, `kind`, `probability`, `count`, `magnitude`, `text`, `onlyInCycle` | 오류 주입 |
