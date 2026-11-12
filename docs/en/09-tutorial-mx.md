@@ -2,7 +2,7 @@
 
 Connect an equipment program that drives a Mitsubishi PLC through MX Component (C#, VB.NET and so on) to a virtual PLC without changing it, check how it behaves before the machine is built, and repeat the same test automatically after every change. It takes about 30 minutes.
 
-**You need**: the VirtualVision release version with a paid or trial license (`vv mx install` and `vv serve` are paid features), the equipment program to test, and the PLC devices it uses (M, D and so on).
+**You need**: the VirtualVision release version with a paid or trial license (connecting MX Component and `vv serve` are paid features), the equipment program to test, and the PLC devices it uses (M, D and so on).
 
 ## 1. Make a virtual PLC
 
@@ -27,17 +27,11 @@ Connect an equipment program that drives a Mitsubishi PLC through MX Component (
 
 ## 2. Point the program at the virtual PLC
 
-1. At a command prompt, route MX Component calls to the virtual PLC. The program is not rebuilt.
+1. In VirtualVision, select **Manual** and **▶ Start**. While it runs, MX Component calls are routed to the virtual PLC automatically (shown in the status bar). The program is not rebuilt and there is nothing to install.
+2. Run the equipment program as usual. Values it writes show under the PLC's **Current state**, and values you set by hand are what it reads.
+3. If it cannot connect, select **Check connections** on the **External programs** tab at the bottom. It shows port clashes, MX Component routed somewhere else and similar problems, with what to do.
 
-```bash
-vv mx install --endpoint 127.0.0.1:5000
-```
-
-2. In VirtualVision, select **Manual** and **▶ Start**.
-3. Run the equipment program as usual. Values it writes show under the PLC's **Current state**, and values you set by hand are what it reads.
-4. If it cannot connect, select **Check connections** on the **External programs** tab at the bottom. It shows port clashes, MX Component routed somewhere else and similar problems, with what to do.
-
-Run `vv mx uninstall` to go back to the real PLC. MX Component itself is not changed.
+**■ Stop** removes the connection, and MX Component calls go to the real PLC again. MX Component itself is not changed. If the equipment program runs as administrator it does not see the automatic connection; connect it with `vv mx install --all-users` from an administrator command prompt, and remove that with `vv mx uninstall --all-users` when finished.
 
 ## 3. Write a test scenario
 

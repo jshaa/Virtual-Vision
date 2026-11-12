@@ -131,7 +131,9 @@ public sealed class ConnectionCheckTests
         var here = ConnectionCheck.Run([plc], false, network, MxRoutes.Parse(true, "[default]\nendpoint=127.0.0.1:5000\n[station]\n2=127.0.0.1:5000\n"))[^1];
 
         Assert.Equal(ConnectionLevel.Info, notInstalled.Level);
-        Assert.Contains("vv mx install", notInstalled.Advice, StringComparison.Ordinal);
+        // Nothing to install: a run connects MX Component programs by itself.
+        Assert.Contains("자동", notInstalled.Advice, StringComparison.Ordinal);
+        Assert.DoesNotContain("vv mx install", notInstalled.Advice, StringComparison.Ordinal);
         Assert.Equal(ConnectionLevel.Warning, elsewhere.Level);
         Assert.Contains("--endpoint 127.0.0.1:5000", elsewhere.Advice, StringComparison.Ordinal);
         Assert.Equal(ConnectionLevel.Ok, here.Level);

@@ -2,7 +2,7 @@
 
 VirtualVision connects PLCs, cameras, motion controllers, IO and robot communication virtually, so a smart factory line's logic, layout, tact time and stability can be checked before the line is built.
 
-- **Connect real programs as they are**: over Modbus TCP, the Mitsubishi MC protocol or text TCP, or through gRPC (C#, C++, Python). MX Component programs connect without being rebuilt, with `vv mx install`.
+- **Connect real programs as they are**: over Modbus TCP, the Mitsubishi MC protocol or text TCP, or through gRPC (C#, C++, Python). MX Component programs connect without being rebuilt, automatically while a run is active.
 - **Repeatable runs**: the same seed gives the same trace hash. 28 hours of line operation run in under 2 seconds.
 - **Layout at real size**: whatever unit a CAD file uses, it is placed at its real size (1000 mm = 100 cm = 1 m). The 2D editor and the 3D view share one model.
 

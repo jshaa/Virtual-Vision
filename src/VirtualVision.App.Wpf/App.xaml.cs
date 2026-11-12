@@ -90,7 +90,22 @@ public partial class App : System.Windows.Application
             });
             var bridge = await GrpcBridgeHost.StartAsync(session, settings.BridgePort, limits);
             return (bridge, bridge.Address);
-        }, () => new VirtualVision.Infrastructure.Programs.Win32ProgramHost());
+        }, () => new VirtualVision.Infrastructure.Programs.Win32ProgramHost(), session => ConnectMx(session, edition, text =>
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (shellForBridge is not null)
+                {
+                    shellForBridge.StatusText = text;
+                }
+            });
+        }));
+
+        // A connection a crashed run left behind would send MX Component programs to a PLC that is not there.
+        if (MxConnection.RecoverLeftover() is { } recovered)
+        {
+            _log.Information("MX Component: {Message}", recovered);
+        }
 
         var cad = new CadLibrary(Path.Combine(_paths.UserRoot, "cad-cache"), PythonCadConverter.Locate(_paths.UserRoot));
         var shell = new ShellViewModel(registry, controller, new WpfUserDialogs(), failures, cad, $"{edition.Name} · {product.Version}");
@@ -201,6 +216,33 @@ public partial class App : System.Windows.Application
         {
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => OfferRecovery(shell, recovery));
         }
+    }
+
+    /// <summary>
+    /// Connects MX Component programs to the run's virtual MELSEC PLC while the run lasts, when the edition includes it.
+    /// What happened is shown in the status bar and logged.
+    /// </summary>
+    private IDisposable? ConnectMx(SimulationSession session, ProductEdition edition, Action<string> show)
+    {
+        if (MxConnection.Endpoints(session).Count == 0)
+        {
+            return null;
+        }
+
+        if (edition.Check(ProductFeatures.MxComponent) is { } refused)
+        {
+            show(Loc.T("MX Component 자동 연결 안 함: ") + refused);
+            return null;
+        }
+
+        var connection = MxConnection.Begin(session);
+        if (connection is { Message.Length: > 0 })
+        {
+            _log.Information("MX Component: {Message}", connection.Message);
+            show(connection.Message);
+        }
+
+        return connection;
     }
 
     /// <summary>

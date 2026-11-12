@@ -29,18 +29,29 @@ public sealed class RunController : IAsyncDisposable
     private readonly DriverRegistry _registry;
     private readonly Func<SimulationSession, Task<(IAsyncDisposable Bridge, string Address)>>? _bridgeFactory;
     private readonly Func<IProgramHost>? _programsFactory;
+    private readonly Func<SimulationSession, IDisposable?>? _attach;
     private IAsyncDisposable? _bridge;
     private IProgramHost? _programs;
+    private IDisposable? _attached;
 
     /// <summary>Creates a controller.</summary>
     /// <param name="registry">The available drivers.</param>
     /// <param name="bridgeFactory">Starts the external program API for a session. Null runs without it.</param>
     /// <param name="programsFactory">Creates what operates the program under test in real-time runs. Null refuses program steps.</param>
-    public RunController(DriverRegistry registry, Func<SimulationSession, Task<(IAsyncDisposable Bridge, string Address)>>? bridgeFactory = null, Func<IProgramHost>? programsFactory = null)
+    /// <param name="attach">
+    /// Sets up something outside the simulation once the run's faces listen, such as connecting MX Component programs to
+    /// the virtual PLC; what it returns is disposed when the run has stopped and its programs are closed.
+    /// </param>
+    public RunController(
+        DriverRegistry registry,
+        Func<SimulationSession, Task<(IAsyncDisposable Bridge, string Address)>>? bridgeFactory = null,
+        Func<IProgramHost>? programsFactory = null,
+        Func<SimulationSession, IDisposable?>? attach = null)
     {
         _registry = registry;
         _bridgeFactory = bridgeFactory;
         _programsFactory = programsFactory;
+        _attach = attach;
     }
 
     /// <summary>The current session, while a run is active.</summary>
@@ -69,6 +80,7 @@ public sealed class RunController : IAsyncDisposable
         if (mode != ClockMode.AsFastAsPossible)
         {
             failures = await session.Host.StartFacesAsync().ConfigureAwait(false);
+            _attached = _attach?.Invoke(session);
         }
 
         if (mode == ClockMode.RealTime && _programsFactory is not null)
@@ -116,6 +128,10 @@ public sealed class RunController : IAsyncDisposable
         // Programs a scenario started are closed with the run, so none is left behind.
         _programs?.Dispose();
         _programs = null;
+
+        // Last, once no program of the run is left to use it.
+        _attached?.Dispose();
+        _attached = null;
     }
 
     /// <summary>Holds simulation time.</summary>

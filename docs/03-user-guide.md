@@ -24,7 +24,7 @@
 | gRPC 외부 프로그램 동시 연결 | 1개 | 제한 없음 |
 | STEP, IGES 가져오기 | ○ | ○ |
 | 화면 없이 실행 (`vv run`, `vv soak`, `vv serve`): 자동 회귀 테스트, CI | ✗ | ○ |
-| MX Component 프로그램 연결 (`vv mx install`) | ✗ | ○ |
+| MX Component 프로그램 연결 (실행 중 자동 연결, `vv mx install`) | ✗ | ○ |
 
 라이선스를 받는 순서:
 
@@ -398,19 +398,20 @@ vv realsense uninstall <프로그램 폴더>
 
 MX Component(`ActUtlType`, `ActProgType`, 64비트 `ActUtlType64`, `ActProgType64`)를 쓰는 프로그램은 다시 빌드하지 않고 가상 PLC에 연결합니다. 같은 인터페이스를 가진 대체 DLL이 MC 프로토콜로 가상 PLC에 접속합니다.
 
-1. 가상 PLC를 실행합니다. 예제: `vv serve samples/mx/mx-demo.vvproj` (포트 5000)
-2. 대체 DLL을 등록합니다. 기본은 현재 사용자에게만 적용되며 관리자 권한이 필요 없습니다.
+**설치할 것이 없습니다.** 프로젝트에 가상 MELSEC PLC가 있으면 실행(앱의 **▶ 시작** 또는 `vv serve`)하는 동안 MX Component 호출이 그 PLC로 가고, 실행이 끝나면 원래대로 돌아갑니다.
 
-```bash
-vv mx install --station 1=127.0.0.1:5000
-```
+1. 가상 PLC가 있는 프로젝트를 실행합니다. 예제: `vv serve samples/mx/mx-demo.vvproj` (포트 5000). "이번 실행 동안 MX Component 호출을 가상 PLC 127.0.0.1:5000(으)로 연결했습니다"가 표시됩니다.
+2. 고객 프로그램을 그대로 실행합니다. `Open()`이 가상 PLC에 연결됩니다.
+3. 실행을 끝내면 연결이 해제됩니다. MX Component 자체 등록은 건드리지 않으므로 원래대로 동작합니다.
 
-3. 고객 프로그램을 그대로 실행합니다. `Open()`이 가상 PLC에 연결됩니다.
-4. 끝나면 되돌립니다. MX Component 자체 등록은 건드리지 않으므로 해제하면 원래대로 동작합니다. 복사한 DLL도 지우고, 연결 설정 `mxshim.ini`만 남깁니다.
+동작 방식: 현재 사용자 단위로 등록(관리자 권한 불필요)하고, 실행이 끝나면 등록과 복사한 DLL을 지우고 `mxshim.ini`를 실행 전 내용으로 되돌립니다. VirtualVision이 비정상 종료해 연결이 남으면 다음에 실행하거나 앱을 시작할 때 해제됩니다. `vv mx install`로 직접 연결해 둔 상태면 그대로 두고 해제하지 않습니다. 자동 연결을 끄려면 `vv serve`에 `--no-mx`를 붙입니다.
 
-```bash
-vv mx uninstall
-```
+`vv mx install`은 다음 경우에만 씁니다.
+
+| 경우 | 명령 |
+|---|---|
+| 관리자 권한으로 실행되는 고객 프로그램 (사용자 단위 등록이 보이지 않음) | 관리자 권한 명령창에서 `vv mx install --all-users` |
+| 실행과 상관없이 계속 연결해 두거나, 국번·호스트별 연결 대상을 직접 정할 때 | `vv mx install --station 1=127.0.0.1:5000`, 끝나면 `vv mx uninstall` |
 
 | 항목 | 내용 |
 |---|---|
@@ -421,7 +422,7 @@ vv mx uninstall
 | 미지원 (`0xF0000007` 반환, 기록) | 버퍼 메모리(`ReadBuffer`, `U\G`), FX/FY/FD, LTN 등 롱 타이머, 직접 지정(`J\`), `CheckDeviceString`, `GetCpuListOnEther` |
 | 그 밖의 차이 | `SetCpuStatus`는 가상 PLC가 원격 RUN/STOP을 지원하지 않아 CPU 오류 코드를 돌려줍니다. 시계는 PC 시계 기준입니다. FX의 8진수 X/Y는 지원하지 않습니다 |
 
-**생산 PC에 설치하지 마세요.** 등록되어 있는 동안 그 PC의 모든 MX Component 프로그램이 실제 PLC 대신 가상 PLC에 연결됩니다.
+**생산 PC에서 실행하지 마세요.** 연결되어 있는 동안(실행 중, 또는 `vv mx install` 후) 그 PC의 모든 MX Component 프로그램이 실제 PLC 대신 가상 PLC에 연결됩니다.
 
 [sdk/cpp/modbus_client.cpp](../sdk/cpp/modbus_client.cpp)는 라이브러리 없이 Winsock만 쓰는 C++ 예제입니다. Visual Studio 개발자 프롬프트에서 빌드합니다.
 

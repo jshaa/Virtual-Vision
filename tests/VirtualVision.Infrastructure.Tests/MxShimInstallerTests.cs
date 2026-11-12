@@ -6,7 +6,7 @@ namespace VirtualVision.Infrastructure.Tests;
 public sealed class MxShimInstallerTests
 {
     /// <summary>A registry in memory: (view, key) to values. Key names compare without case, as in Windows.</summary>
-    private sealed class FakeRegistry : IClassRegistry
+    internal sealed class FakeRegistry : IClassRegistry
     {
         public Dictionary<(ClassView, string), Dictionary<string, string>> Keys { get; } = [];
 
@@ -57,7 +57,7 @@ public sealed class MxShimInstallerTests
     }
 
     /// <summary>What MX Component itself registers, as read from a PC with it installed.</summary>
-    private static FakeRegistry WithProduct()
+    internal static FakeRegistry WithProduct()
     {
         var registry = new FakeRegistry();
         registry.Set(ClassView.X86, @"CLSID\{63885648-1785-41A4-82D5-C578D29E4DA8}\InprocServer32", null, @"C:\Program Files (x86)\MELSOFT\ACT\Control\ActUtlType.dll");

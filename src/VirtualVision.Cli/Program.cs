@@ -24,7 +24,7 @@ public static class Program
                                                     [--max-failure-rate 0.01] [--max-heap-growth-mb 50] [--max-handle-growth 200]
           vv serve <프로젝트.vvproj> [--scenario 시나리오.json] [--port 50051] [--mode realtime|lockstep] [--rate 1]
                                      [--cycles N] [--seed N] [--report 출력경로] [--junit 결과.xml] [--events 이벤트.jsonl]
-                                     [--repeat N] [--evidence 폴더] [--watch 프로세스이름]...
+                                     [--repeat N] [--evidence 폴더] [--watch 프로세스이름]... [--no-mx]
           vv plugins
           vv plugins trust <플러그인 폴더>
           vv import <config.json> <출력폴더>
@@ -55,7 +55,7 @@ public static class Program
                                                   [--max-failure-rate 0.01] [--max-heap-growth-mb 50] [--max-handle-growth 200]
           vv serve <project.vvproj> [--scenario scenario.json] [--port 50051] [--mode realtime|lockstep] [--rate 1]
                                     [--cycles N] [--seed N] [--report output-path] [--junit results.xml] [--events events.jsonl]
-                                    [--repeat N] [--evidence folder] [--watch process-name]...
+                                    [--repeat N] [--evidence folder] [--watch process-name]... [--no-mx]
           vv plugins
           vv plugins trust <plugin-folder>
           vv import <config.json> <output-folder>
@@ -504,6 +504,41 @@ public static class Program
     private sealed record ServeOutcome(RepeatRun Run, int ExitCode);
 
     /// <summary>
+    /// Connects MX Component programs to the run's virtual MELSEC PLC (per user, removed when the run ends), unless --no-mx
+    /// was given or the edition does not include it. A connection left by a run that crashed is removed first.
+    /// </summary>
+    private static VirtualVision.Infrastructure.Mx.MxAutoConnect? ConnectMx(Options options, SimulationSession session, bool announce)
+    {
+        if (options.NoMx || MxConnection.Endpoints(session).Count == 0)
+        {
+            return null;
+        }
+
+        if (MxConnection.RecoverLeftover() is { } recovered)
+        {
+            Console.WriteLine(recovered);
+        }
+
+        if (Edition().Check(ProductFeatures.MxComponent) is { } refused)
+        {
+            if (announce)
+            {
+                Console.WriteLine(Loc.T("MX Component 자동 연결 안 함: ") + refused);
+            }
+
+            return null;
+        }
+
+        var connection = MxConnection.Begin(session);
+        if (announce && connection is { Message.Length: > 0 })
+        {
+            Console.WriteLine(connection.Message);
+        }
+
+        return connection;
+    }
+
+    /// <summary>
     /// One real-time run: devices, faces, the program host and the gRPC bridge, then the scenario (or, without one, until
     /// Ctrl+C). Evidence is collected when --evidence was given.
     /// </summary>
@@ -519,6 +554,10 @@ public static class Program
             }
 
             var mode = string.Equals(options.Mode, "lockstep", StringComparison.OrdinalIgnoreCase) ? ClockMode.Lockstep : ClockMode.RealTime;
+
+            // MX Component programs reach the virtual PLC for this run, and no longer once it ends. Declared before the
+            // program host, so the programs are closed first.
+            using var mx = ConnectMx(options, session, announce);
 
             // Program steps need real time. Programs a scenario started are closed when the run ends.
             using var programs = mode == ClockMode.RealTime && OperatingSystem.IsWindows() ? new Win32ProgramHost() : null;
@@ -839,9 +878,7 @@ public static class Program
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static int MxCommand(Options options)
     {
-        var target = options.AllUsers
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "VirtualVision", "mxshim")
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VirtualVision", "mxshim");
+        var target = VirtualVision.Infrastructure.Mx.MxShimFiles.TargetFolder(options.AllUsers);
         var installer = new VirtualVision.Infrastructure.Mx.MxShimInstaller(new VirtualVision.Infrastructure.Mx.WindowsClassRegistry(options.AllUsers));
         switch (options.Positional[0])
         {
@@ -851,24 +888,20 @@ public static class Program
                     return refused;
                 }
 
-                var source = FindShim();
+                var source = VirtualVision.Infrastructure.Mx.MxShimFiles.FindSource();
                 if (source is null)
                 {
                     return Fail(Loc.T("MX 대체 DLL을 찾을 수 없습니다. 개발 환경이면 tools/mxshim/build.ps1로 먼저 빌드하세요."));
                 }
 
-                foreach (var arch in new[] { "x86", "x64" })
+                if (!options.AllUsers && VirtualVision.Infrastructure.Mx.MxAutoConnect.IsHeldByRun(target) && !VirtualVision.Infrastructure.Mx.MxAutoConnect.IsLeftBehind(target))
                 {
-                    Directory.CreateDirectory(Path.Combine(target, arch));
-                    var dll = Path.Combine(target, arch, VirtualVision.Infrastructure.Mx.MxShimInstaller.DllName);
-                    try
-                    {
-                        File.Copy(Path.Combine(source, arch, VirtualVision.Infrastructure.Mx.MxShimInstaller.DllName), dll, overwrite: true);
-                    }
-                    catch (IOException) when (File.Exists(dll))
-                    {
-                        return Fail(Loc.F("{0}을(를) 사용 중인 프로그램이 있어 바꿀 수 없습니다. MX Component를 쓰는 프로그램을 종료한 뒤 다시 실행하세요.", dll));
-                    }
+                    return Fail(Loc.T("실행 중인 VirtualVision이 MX Component를 자동으로 연결해 두었습니다. 실행이 끝난 뒤 다시 시도하세요."));
+                }
+
+                if (VirtualVision.Infrastructure.Mx.MxShimFiles.Deploy(source, target) is { } busy)
+                {
+                    return Fail(Loc.F("{0}을(를) 사용 중인 프로그램이 있어 바꿀 수 없습니다. MX Component를 쓰는 프로그램을 종료한 뒤 다시 실행하세요.", busy));
                 }
 
                 var settings = Path.Combine(target, "mxshim.ini");
@@ -877,7 +910,7 @@ public static class Program
                     VirtualVision.Infrastructure.Mx.MxShimInstaller.WriteSettings(settings, options.Endpoint ?? "127.0.0.1:5000", options.Stations);
                 }
 
-                var problems = installer.Install(Path.Combine(target, "x86", VirtualVision.Infrastructure.Mx.MxShimInstaller.DllName), Path.Combine(target, "x64", VirtualVision.Infrastructure.Mx.MxShimInstaller.DllName));
+                var problems = installer.Install(VirtualVision.Infrastructure.Mx.MxShimFiles.DllIn(target, "x86"), VirtualVision.Infrastructure.Mx.MxShimFiles.DllIn(target, "x64"));
                 if (problems.Count > 0)
                 {
                     return Fail(string.Join(Environment.NewLine, problems));
@@ -897,20 +930,13 @@ public static class Program
                 Console.WriteLine(Loc.T("연결을 해제했습니다. MX Component 호출은 다시 실제 제품으로 갑니다."));
 
                 // The DLL copies go too. mxshim.ini stays, so a later install keeps the routes.
-                foreach (var arch in new[] { "x86", "x64" })
+                foreach (var left in VirtualVision.Infrastructure.Mx.MxShimFiles.Remove(target))
                 {
-                    try
-                    {
-                        Directory.Delete(Path.Combine(target, arch), recursive: true);
-                    }
-                    catch (DirectoryNotFoundException)
-                    {
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                        Console.WriteLine(Loc.F("{0}은(는) 사용 중이라 남겨 두었습니다. 등록은 해제되었으므로 새로 시작하는 프로그램은 사용하지 않습니다.", Path.Combine(target, arch)));
-                    }
+                    Console.WriteLine(Loc.F("{0}은(는) 사용 중이라 남겨 두었습니다. 등록은 해제되었으므로 새로 시작하는 프로그램은 사용하지 않습니다.", left));
                 }
+
+                // A run's automatic connection is gone with the registration.
+                File.Delete(Path.Combine(target, VirtualVision.Infrastructure.Mx.MxAutoConnect.MarkerName));
 
                 return 0;
             case "status":
@@ -921,6 +947,15 @@ public static class Program
                 }
 
                 Console.WriteLine(Loc.F("연결 설정: {0}", Path.Combine(target, "mxshim.ini")));
+                if (VirtualVision.Infrastructure.Mx.MxAutoConnect.IsLeftBehind(target))
+                {
+                    Console.WriteLine(Loc.T("정상적으로 끝나지 않은 실행이 남긴 자동 연결입니다. 다음 실행 때 해제되며, 바로 해제하려면 vv mx uninstall을 실행하세요."));
+                }
+                else if (VirtualVision.Infrastructure.Mx.MxAutoConnect.IsHeldByRun(target))
+                {
+                    Console.WriteLine(Loc.T("실행 중인 VirtualVision이 자동으로 연결한 상태이며, 실행이 끝나면 해제됩니다."));
+                }
+
                 Console.WriteLine(Loc.F("호출 기록: {0}", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VirtualVision", "logs", "mxshim-*.log")));
                 return 0;
             default:
@@ -929,23 +964,6 @@ public static class Program
     }
 
     /// <summary>The built DLLs: next to vv.exe in a release, or in artifacts/mxshim in a source tree.</summary>
-    private static string? FindShim()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            foreach (var candidate in new[] { Path.Combine(dir.FullName, "mxshim"), Path.Combine(dir.FullName, "artifacts", "mxshim") })
-            {
-                if (File.Exists(Path.Combine(candidate, "x86", VirtualVision.Infrastructure.Mx.MxShimInstaller.DllName))
-                    && File.Exists(Path.Combine(candidate, "x64", VirtualVision.Infrastructure.Mx.MxShimInstaller.DllName)))
-                {
-                    return candidate;
-                }
-            }
-        }
-
-        return null;
-    }
-
     /// <summary>The customer's license commands. Issuing licenses is in the separate vendor tool, vvlic.</summary>
     private static int LicenseCommand(Options options)
     {
@@ -1050,6 +1068,8 @@ public static class Program
 
         public string? Frames { get; private set; }
 
+        public bool NoMx { get; private set; }
+
         public Dictionary<string, string> Settings { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public List<string> Watch { get; } = [];
@@ -1131,6 +1151,9 @@ public static class Program
                         break;
                     case "--frames":
                         options.Frames = Value();
+                        break;
+                    case "--no-mx":
+                        options.NoMx = true;
                         break;
                     case "--set":
                         var setting = Value().Split('=', 2);

@@ -24,7 +24,7 @@ The release version runs as the **free edition** without a license, with no end 
 | External programs connected over gRPC at once | 1 | no limit |
 | STEP and IGES import | yes | yes |
 | Running without the screen (`vv run`, `vv soak`, `vv serve`): automated regression tests, CI | no | yes |
-| Connecting MX Component programs (`vv mx install`) | no | yes |
+| Connecting MX Component programs (automatic while running, `vv mx install`) | no | yes |
 
 To get a license:
 
@@ -403,19 +403,20 @@ The program sees one camera (`deviceName`, `serial`). Color frames are the files
 
 Programs that use MX Component (`ActUtlType`, `ActProgType`, 64-bit `ActUtlType64`, `ActProgType64`) connect to the virtual PLC without being rebuilt. A replacement DLL with the same interfaces connects to the virtual PLC over the MC protocol.
 
-1. Start the virtual PLC. Example: `vv serve samples/mx/mx-demo.vvproj` (port 5000)
-2. Register the replacement DLL. By default it applies to the current user only and needs no administrator rights.
+**Nothing to install.** When the project has a virtual MELSEC PLC, MX Component calls go to that PLC while it runs (**▶ Start** in the app, or `vv serve`), and back to the real product when the run ends.
 
-```bash
-vv mx install --station 1=127.0.0.1:5000
-```
+1. Run a project with a virtual PLC. Example: `vv serve samples/mx/mx-demo.vvproj` (port 5000). It says "MX Component calls go to the virtual PLC 127.0.0.1:5000 during this run".
+2. Run the customer program as it is. `Open()` connects to the virtual PLC.
+3. When the run ends, the connection is removed. MX Component's own registration is never touched, so it works as before.
 
-3. Run the customer program as it is. `Open()` connects to the virtual PLC.
-4. Undo it when finished. MX Component's own registration is never touched, so after uninstalling everything works as before. The copied DLL is removed too; only the connection settings `mxshim.ini` remain.
+How it works: the replacement is registered for the current user (no administrator rights); when the run ends the registration and the copied DLLs are removed and `mxshim.ini` is put back as it was. A connection left by VirtualVision ending abnormally is removed by the next run or when the app starts. A connection made by hand with `vv mx install` is left as it is. To turn automatic connection off, add `--no-mx` to `vv serve`.
 
-```bash
-vv mx uninstall
-```
+`vv mx install` is needed only in these cases:
+
+| Case | Command |
+|---|---|
+| A customer program that runs as administrator (it does not see per-user registrations) | `vv mx install --all-users` from an administrator command prompt |
+| Staying connected regardless of runs, or setting routes per station or host yourself | `vv mx install --station 1=127.0.0.1:5000`, then `vv mx uninstall` |
 
 | Item | Details |
 |---|---|
@@ -426,7 +427,7 @@ vv mx uninstall
 | Not supported (returns `0xF0000007`, logged) | Buffer memory (`ReadBuffer`, `U\G`), FX/FY/FD, long timers such as LTN, direct addressing (`J\`), `CheckDeviceString`, `GetCpuListOnEther` |
 | Other differences | `SetCpuStatus` returns a CPU error code because the virtual PLC does not support remote RUN/STOP. The clock follows the PC clock. Octal X/Y of the FX series is not supported |
 
-**Do not install this on a production PC.** While it is registered, every MX Component program on that PC connects to the virtual PLC instead of the real one.
+**Do not run this on a production PC.** While connected (during a run, or after `vv mx install`), every MX Component program on that PC connects to the virtual PLC instead of the real one.
 
 `sdk/cpp/modbus_client.cpp` is a C++ example that uses only Winsock, no libraries. Build it in a Visual Studio developer prompt.
 

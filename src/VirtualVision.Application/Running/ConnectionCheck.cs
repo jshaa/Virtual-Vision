@@ -283,8 +283,8 @@ public static class ConnectionCheck
         var target = plc with { Protocol = "mx-component" };
         if (!mx.Installed)
         {
-            return new ConnectionFinding(target, ConnectionLevel.Info, Loc.T("MX Component 연결 안 됨"),
-                Loc.T("MX Component를 쓰는 프로그램을 이 가상 PLC에 연결하려면 vv mx install을 실행하세요."));
+            return new ConnectionFinding(target, ConnectionLevel.Info, Loc.T("MX Component: 실행하면 연결"),
+                Loc.T("실행하는 동안 MX Component를 쓰는 프로그램을 이 가상 PLC에 자동으로 연결하고, 실행이 끝나면 해제합니다."));
         }
 
         var served = targets.Where(t => t.Protocol == "mc-protocol").Select(t => t.Port).ToHashSet();

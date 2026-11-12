@@ -720,5 +720,17 @@
   "원래 있던 Intel.RealSense.dll은 {0}으로 보관했고, 제거하면 되돌립니다.": "The original Intel.RealSense.dll was kept as {0} and is put back on uninstall.",
   "VirtualVision Intel.RealSense.dll 설치됨, 이미지: {0}": "VirtualVision Intel.RealSense.dll installed, images: {0}",
   "폴더: {0}": "Folder: {0}",
-  "--set은 키=값 형식입니다. 예: --set holdMs=2000": "--set takes key=value, for example --set holdMs=2000"
+  "--set은 키=값 형식입니다. 예: --set holdMs=2000": "--set takes key=value, for example --set holdMs=2000",
+  "MX Component 호출은 이미 가상 PLC로 연결되어 있어 그대로 둡니다. 연결 설정: {0}": "MX Component calls already go to a virtual PLC; that is left as it is. Routes: {0}",
+  "다른 프로그램이 MX Component 클래스의 연결을 바꿔 두어 자동으로 연결하지 않았습니다. vv mx status로 확인하세요.": "Another program has redirected the MX Component classes, so they were not connected automatically. Check with vv mx status.",
+  "MX 대체 DLL을 찾을 수 없어 MX Component 프로그램은 자동으로 연결하지 않았습니다.": "The MX replacement DLL was not found, so MX Component programs were not connected automatically.",
+  "{0}을(를) 사용 중인 프로그램이 있어 MX Component를 자동으로 연결하지 못했습니다. MX Component를 쓰는 프로그램을 종료한 뒤 다시 실행하세요.": "A program is using {0}, so MX Component could not be connected automatically. Close the programs that use MX Component and run again.",
+  "이번 실행 동안 MX Component 호출을 가상 PLC {0}(으)로 연결했습니다. 실행이 끝나면 해제합니다.": "MX Component calls go to the virtual PLC {0} during this run, and no longer once it ends.",
+  "지난 실행이 정상적으로 끝나지 않아 남아 있던 MX Component 자동 연결을 해제했습니다.": "A previous run did not end normally; the MX Component connection it left was removed.",
+  "MX Component 자동 연결 안 함: ": "MX Component not connected automatically: ",
+  "실행 중인 VirtualVision이 MX Component를 자동으로 연결해 두었습니다. 실행이 끝난 뒤 다시 시도하세요.": "A running VirtualVision has connected MX Component automatically. Try again after that run ends.",
+  "실행 중인 VirtualVision이 자동으로 연결한 상태이며, 실행이 끝나면 해제됩니다.": "Connected automatically by a running VirtualVision; removed when that run ends.",
+  "MX Component: 실행하면 연결": "MX Component: connected when running",
+  "실행하는 동안 MX Component를 쓰는 프로그램을 이 가상 PLC에 자동으로 연결하고, 실행이 끝나면 해제합니다.": "While running, programs that use MX Component are connected to this virtual PLC automatically, and disconnected when the run ends.",
+  "정상적으로 끝나지 않은 실행이 남긴 자동 연결입니다. 다음 실행 때 해제되며, 바로 해제하려면 vv mx uninstall을 실행하세요.": "Left by a run that did not end normally. It is removed by the next run; to remove it now, run vv mx uninstall."
 }

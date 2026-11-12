@@ -14,7 +14,7 @@
 | 장비 | 고객 프로그램의 방식 | 연결 방법 | 상태 | 고객 쪽 변경 |
 |---|---|---|---|---|
 | Mitsubishi PLC, IO | 소켓으로 직접 SLMP/MC 통신 | MC 프로토콜 서버 | **완료** | IP, 포트 설정만 |
-| Mitsubishi PLC, IO | MX Component (`ActUtlType` 등) | COM 호환 대체 | **완료** | `vv mx install` 1회 |
+| Mitsubishi PLC, IO | MX Component (`ActUtlType` 등) | COM 호환 대체 | **완료** | 없음 (실행하는 동안 자동 연결, 관리자 권한 프로그램만 `vv mx install --all-users`) |
 | Mitsubishi 모션 | PLC와 D/M으로 핸드셰이크 (RD77 등) | MC 서버 + 디바이스-축 연결 | 미착수 | IP, 포트 설정만 |
 | Mitsubishi 모션 | PC 보드 전용 DLL | 같은 이름의 DLL로 대체 | 조사 필요 | DLL 배치 |
 | Contec IO | API-DIO (`CDIO.dll`) | 같은 이름의 DLL로 대체 | **완료** (주요 함수 20개) | `vv cdio install <프로그램 폴더>` |
