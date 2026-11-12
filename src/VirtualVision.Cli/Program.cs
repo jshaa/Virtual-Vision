@@ -28,6 +28,7 @@ public static class Program
           vv plugins
           vv plugins trust <플러그인 폴더>
           vv import <config.json> <출력폴더>
+          vv import-source <소스폴더> <출력폴더>
           vv cad setup
           vv cad inspect <파일> [--unit mm|cm|inch|ft|m] [--up plusZ|plusY|plusX|minusZ|minusY|minusX]
           vv mx install [--all-users] [--endpoint 127.0.0.1:5000] [--station 번호=host:port]...
@@ -52,6 +53,7 @@ public static class Program
           vv plugins
           vv plugins trust <plugin-folder>
           vv import <config.json> <output-folder>
+          vv import-source <source-folder> <output-folder>
           vv cad setup
           vv cad inspect <file> [--unit mm|cm|inch|ft|m] [--up plusZ|plusY|plusX|minusZ|minusY|minusX]
           vv mx install [--all-users] [--endpoint 127.0.0.1:5000] [--station number=host:port]...
@@ -127,6 +129,8 @@ public static class Program
                 return TrustPlugin(options.Positional[1]);
             case "import" when options.Positional.Count == 2:
                 return Import(options);
+            case "import-source" when options.Positional.Count == 2:
+                return ImportSource(options);
             case "cad" when options.Positional.Count >= 1:
                 return CadCommand(options).GetAwaiter().GetResult();
             case "license" when options.Positional.Count >= 1:
@@ -586,6 +590,17 @@ public static class Program
             write(path);
             Console.WriteLine(Loc.F("JUnit 결과: {0}", path));
         }
+    }
+
+    /// <summary>Drafts a project and scenarios from the C# source of a program under test. The source is only read.</summary>
+    private static int ImportSource(Options options)
+    {
+        var result = VirtualVision.Application.Importing.SourceImport.Import(options.Positional[0], options.Positional[1]);
+        Console.WriteLine(Loc.F("프로젝트: {0}", result.Project));
+        Console.WriteLine(Loc.F("시나리오 {0}개: {1}", result.Scenarios.Count, Path.GetDirectoryName(result.Scenarios[0])));
+        Console.WriteLine(Loc.F("보고서: {0}", result.Report));
+        Console.WriteLine(Loc.F("확인할 항목 {0}개가 보고서에 있습니다. 판정 기준은 직접 넣어야 합니다.", result.ToCheck));
+        return 0;
     }
 
     /// <summary>Approves a plugin in the machine-wide folder, exactly as its files are now.</summary>

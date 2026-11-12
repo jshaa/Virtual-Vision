@@ -194,6 +194,17 @@ vv soak samples/line-a/line-a.vvproj samples/line-a/pick-and-place.scenario.json
 | `vv serve` | Waits in real time (or `--mode lockstep`) for external programs |
 | `vv plugins` | Lists the loaded plugins. `vv plugins trust <folder>` approves an additional plugin (administrator) |
 | `vv import` | Converts a `config.json` from the previous version into a project and scenario |
+| `vv import-source <source-folder> <output-folder>` | Reads the C# source of the program under test and drafts a project, normal and fault scenarios and a report (`import-report.md`). On screen: [Import from source] |
+
+**Import from source**: the program's (C#) source folder is only read; nothing is built or run. It looks for:
+
+- TCP connections: one text TCP device per piece of equipment the program connects to. Ports are followed through constants, method arguments, the initial text of input fields and INI defaults, and the report shows the path.
+- Framing: line by line (line) or one read per message (chunk).
+- Messages: what the program sends and what it waits for. What it waits for becomes the device panel's buttons (macros). A heartbeat such as PING/PONG becomes an automatic reply.
+- Screens: control names (`name:...` selectors) and the button whose click opens the connection. IP fields get a step that sets them to 127.0.0.1.
+- Equipment libraries: what VirtualVision can stand in for (Contec DIO, MX Component) and what it cannot (motion boards, camera SDKs).
+
+The fault scenarios are drafts that cause, one at a time per device, a disconnect, a dropped message, a delay, a split or merged packet and a missing automatic reply. **No pass criteria are generated**: what the program must do under each fault is the tester's decision, so fix the report's 'check' and 'likely' items and add `waitLog` or `waitMessage` checks before running. The output folder must be outside the source folder.
 | `vv cad` | Installs the CAD converter, checks a file's dimensions |
 | `vv mx` | Connects MX Component programs to the virtual PLC, disconnects them, shows the status |
 | `vv license` | Shows the PC ID (`id`), the license state (`status`), installs a received license file (`install`). On the screen: Help > Install license |

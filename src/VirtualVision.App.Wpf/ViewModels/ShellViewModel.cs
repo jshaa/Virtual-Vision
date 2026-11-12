@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VirtualVision.Abstractions;
 using VirtualVision.Application.Cad;
+using VirtualVision.Application.Importing;
 using VirtualVision.Application.Projects;
 using VirtualVision.Application.Running;
 using VirtualVision.Application.Scenarios;
@@ -200,6 +201,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         SaveProjectCommand = new RelayCommand(() => SaveProject());
         SaveProjectAsCommand = new RelayCommand(() => SaveProjectAs());
         ImportLegacyCommand = new RelayCommand(ImportLegacy);
+        ImportSourceCommand = new RelayCommand(ImportSource);
         UndoCommand = new RelayCommand(() => _editor.Undo(), () => CanEditLayout && _editor.CanUndo);
         RedoCommand = new RelayCommand(() => _editor.Redo(), () => CanEditLayout && _editor.CanRedo);
         DeleteSelectedCommand = new RelayCommand(DeleteSelected, () => CanEditLayout && Devices.Any(d => d.IsSelected));
@@ -354,6 +356,9 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     /// <summary>Imports a legacy config.json.</summary>
     public IRelayCommand ImportLegacyCommand { get; }
+
+    /// <summary>Drafts a project and scenarios from the C# source of a program under test.</summary>
+    public IRelayCommand ImportSourceCommand { get; }
 
     /// <summary>Undoes the last edit.</summary>
     public IRelayCommand UndoCommand { get; }
@@ -1077,6 +1082,40 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
             StatusText = Loc.T("가져옴: 디바이스와 시나리오가 준비되었습니다. 저장해 두세요.");
         }
         catch (Exception ex) when (ex is DefinitionException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            _dialogs.ShowError(Loc.T("가져올 수 없습니다"), ex.Message);
+        }
+    }
+
+    private void ImportSource()
+    {
+        if (!ConfirmDiscardChanges())
+        {
+            return;
+        }
+
+        var project = _dialogs.PickFileToOpen(Loc.T("시험할 프로그램의 프로젝트 선택"), Loc.T("C# 프로젝트 또는 솔루션 (*.csproj;*.sln)|*.csproj;*.sln"));
+        if (project is null)
+        {
+            return;
+        }
+
+        var target = _dialogs.PickFileToSave(Loc.T("만들 VirtualVision 프로젝트 저장 위치 (원본 폴더 밖)"), Loc.T("VirtualVision 프로젝트 (*.vvproj)|*.vvproj"), Path.GetFileNameWithoutExtension(project) + ProjectStore.Extension);
+        if (target is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = SourceImport.Import(Path.GetDirectoryName(project)!, Path.GetDirectoryName(target)!);
+            if (OpenProjectFile(result.Project))
+            {
+                LoadScenarioFile(result.Scenarios[0]);
+                StatusText = Loc.F("소스에서 가져옴: 확인할 항목 {0}개. 보고서: {1}", result.ToCheck, result.Report);
+            }
+        }
+        catch (Exception ex) when (ex is DefinitionException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             _dialogs.ShowError(Loc.T("가져올 수 없습니다"), ex.Message);
         }

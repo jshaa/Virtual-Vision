@@ -7,6 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Source of a program under test, read by the source import test; not part of this assembly. -->
+    <Compile Remove="Fixtures\**" />
     <None Include="Formats\**\*" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />

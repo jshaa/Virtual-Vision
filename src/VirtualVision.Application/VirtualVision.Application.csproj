@@ -9,6 +9,10 @@
     <None Include="..\..\tools\cad\requirements.txt" Link="tools\cad\requirements.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Reads the C# source of a program under test to draft a project and scenarios (vv import-source). -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\VirtualVision.Engine\VirtualVision.Engine.csproj" />
     <ProjectReference Include="..\VirtualVision.Infrastructure\VirtualVision.Infrastructure.csproj" />
   </ItemGroup>

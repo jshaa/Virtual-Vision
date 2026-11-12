@@ -72,6 +72,7 @@
                 <Button Content="{l:T '저장'}" Command="{Binding SaveProjectCommand}" ToolTip="Ctrl+S" />
                 <Button Content="{l:T '다른 이름으로'}" Command="{Binding SaveProjectAsCommand}" />
                 <Button Content="{l:T '가져오기'}" Command="{Binding ImportLegacyCommand}" ToolTip="{l:T '이전 버전의 config.json을 프로젝트로 변환합니다'}" />
+                <Button Content="{l:T '소스에서 가져오기'}" Command="{Binding ImportSourceCommand}" ToolTip="{l:T '시험할 프로그램의 C# 소스를 읽어 장치, 시나리오 초안과 보고서를 만듭니다. 원본은 바꾸지 않습니다'}" />
                 <Separator Margin="6,2" Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" />
                 <Button Content="{l:T '실행 취소'}" Command="{Binding UndoCommand}" ToolTip="Ctrl+Z" />
                 <Button Content="{l:T '다시 실행'}" Command="{Binding RedoCommand}" ToolTip="Ctrl+Y" />
