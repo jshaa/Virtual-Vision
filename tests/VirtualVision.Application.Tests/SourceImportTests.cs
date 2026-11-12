@@ -97,11 +97,10 @@ public sealed class SourceImportTests
             Assert.Contains(normal.Steps, s => s is SendStep { Device: "cmd", Payload: "START" });
             Assert.DoesNotContain(normal.Steps, s => s is WaitMessageStep { EqualsText: "PING" });
 
-            project.Devices.RemoveAll(d => d.Id == "dio");
             var session = SimulationSession.Create(project, ScenarioTests.Registry());
             try
             {
-                foreach (var file in result.Scenarios.Where(f => !f.Contains("dio", StringComparison.Ordinal)))
+                foreach (var file in result.Scenarios)
                 {
                     Assert.Empty(ScenarioValidator.Validate(ScenarioDefinition.Load(file), session.Host));
                 }

@@ -355,6 +355,25 @@ Field types: `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `fl
 "settings": { "replies": [ { "when": "PING", "send": "PONG" } ] }
 ```
 
+### Connecting Contec DIO programs (no code change)
+
+A program that drives an IO board through CONTEC API-DIO (`cdio.dll`) can use a virtual IO bank instead of the board. Put VirtualVision's `cdio.dll` in **a copy of the program's folder**. Windows uses a DLL in the program's folder first, so nothing outside it changes (no registry, no system DLL). A `cdio.dll` already in the folder is kept as `cdio.dll.vv-original` and put back on uninstall.
+
+```bash
+vv cdio install <program-folder> [--endpoint 127.0.0.1:50300]
+vv cdio status <program-folder>
+vv cdio uninstall <program-folder>
+```
+
+In the project, give an `io.virtual` device a `cdio` face. The name the program passes to `DioInit` must match `deviceName` (`*` accepts any).
+
+```json
+{ "id": "dio", "type": "io.virtual", "settings": { "inputs": 16, "outputs": 16 },
+  "faces": [ { "protocol": "cdio", "settings": { "port": 50300, "deviceName": "DIO000" } } ] }
+```
+
+Change what the program reads with `setIo` (`output: false`) in the scenario, and wait for what it writes with `waitIo` (`output: true`). Bits and ports count from 0, eight bits to a port. The 32-bit or 64-bit DLL is chosen from the program's executable, or with `--arch`. In a development checkout, build the DLLs first with `tools/cdio/build.ps1`.
+
 ### Connecting MX Component programs (no code or setting changes)
 
 Programs that use MX Component (`ActUtlType`, `ActProgType`, 64-bit `ActUtlType64`, `ActProgType64`) connect to the virtual PLC without being rebuilt. A replacement DLL with the same interfaces connects to the virtual PLC over the MC protocol.

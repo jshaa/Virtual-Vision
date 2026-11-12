@@ -34,6 +34,9 @@ public static class Program
           vv mx install [--all-users] [--endpoint 127.0.0.1:5000] [--station 번호=host:port]...
           vv mx uninstall [--all-users]
           vv mx status [--all-users]
+          vv cdio install <프로그램폴더> [--endpoint 127.0.0.1:50300] [--arch x86|x64]
+          vv cdio uninstall <프로그램폴더>
+          vv cdio status <프로그램폴더>
           vv version
           vv diag [출력.zip] [--project 프로젝트.vvproj]
           vv license id
@@ -59,6 +62,9 @@ public static class Program
           vv mx install [--all-users] [--endpoint 127.0.0.1:5000] [--station number=host:port]...
           vv mx uninstall [--all-users]
           vv mx status [--all-users]
+          vv cdio install <program-folder> [--endpoint 127.0.0.1:50300] [--arch x86|x64]
+          vv cdio uninstall <program-folder>
+          vv cdio status <program-folder>
           vv version
           vv diag [output.zip] [--project project.vvproj]
           vv license id
@@ -137,6 +143,8 @@ public static class Program
                 return LicenseCommand(options);
             case "mx" when options.Positional.Count == 1 && OperatingSystem.IsWindows():
                 return MxCommand(options);
+            case "cdio" when options.Positional.Count == 2:
+                return CdioCommand(options);
             default:
                 return Fail(Usage);
         }
@@ -592,6 +600,51 @@ public static class Program
         }
     }
 
+    /// <summary>
+    /// Puts VirtualVision's cdio.dll next to a program that drives a CONTEC DIO board (use a copy of the program), takes it
+    /// out, or reports how a folder stands. Nothing outside the folder changes.
+    /// </summary>
+    private static int CdioCommand(Options options)
+    {
+        var folder = Path.GetFullPath(options.Positional[1]);
+        if (!Directory.Exists(folder))
+        {
+            return Fail(Loc.F("폴더가 없습니다: {0}", folder));
+        }
+
+        VirtualVision.Infrastructure.Dio.CdioStatus status;
+        switch (options.Positional[0])
+        {
+            case "install":
+                var arch = options.Arch ?? VirtualVision.Infrastructure.Dio.CdioInstaller.DetectArchitecture(folder);
+                var source = VirtualVision.Infrastructure.Dio.CdioInstaller.FindSource(arch);
+                if (source is null)
+                {
+                    return Fail(Loc.F("{0}용 cdio.dll을 찾을 수 없습니다. 개발 환경이면 tools/cdio/build.ps1로 먼저 빌드하세요.", arch));
+                }
+
+                status = VirtualVision.Infrastructure.Dio.CdioInstaller.Install(folder, source, options.Endpoint ?? VirtualVision.Infrastructure.Dio.CdioInstaller.DefaultEndpoint);
+                Console.WriteLine(Loc.F("설치했습니다 ({0}): 프로그램이 cdio.dll 대신 {1}의 가상 IO에 연결합니다.", arch, status.Endpoint));
+                if (status.OriginalKept)
+                {
+                    Console.WriteLine(Loc.F("원래 있던 cdio.dll은 {0}으로 보관했고, 제거하면 되돌립니다.", VirtualVision.Infrastructure.Dio.CdioInstaller.BackupName));
+                }
+
+                return 0;
+            case "uninstall":
+                status = VirtualVision.Infrastructure.Dio.CdioInstaller.Uninstall(folder);
+                Console.WriteLine(status.Installed ? Loc.T("제거하지 못했습니다.") : Loc.T("제거했습니다."));
+                return status.Installed ? 1 : 0;
+            case "status":
+                status = VirtualVision.Infrastructure.Dio.CdioInstaller.Status(folder);
+                Console.WriteLine(Loc.F("폴더: {0} ({1})", status.Folder, status.Architecture));
+                Console.WriteLine(status.Installed ? Loc.F("VirtualVision cdio.dll 설치됨, 연결: {0}", status.Endpoint ?? VirtualVision.Infrastructure.Dio.CdioInstaller.DefaultEndpoint) : Loc.T("설치되어 있지 않습니다."));
+                return 0;
+            default:
+                return Fail(Usage);
+        }
+    }
+
     /// <summary>Drafts a project and scenarios from the C# source of a program under test. The source is only read.</summary>
     private static int ImportSource(Options options)
     {
@@ -917,6 +970,8 @@ public static class Program
 
         public int? Repeat { get; private set; }
 
+        public string? Arch { get; private set; }
+
         public string? Evidence { get; private set; }
 
         public List<string> Watch { get; } = [];
@@ -983,6 +1038,9 @@ public static class Program
                         }
 
                         options.Stations[number] = station[1];
+                        break;
+                    case "--arch":
+                        options.Arch = Value() is "x86" or "x64" ? args[i] : throw new ArgumentException(Loc.T("--arch는 x86 또는 x64입니다."));
                         break;
                     case "--repeat":
                         options.Repeat = int.Parse(Value(), CultureInfo.InvariantCulture);

@@ -96,11 +96,53 @@ Project:   http://www.helix-toolkit.org/
 Copyright: Copyright (C) Helix Toolkit 2023
 Text:      LICENSE (in the package)
 ------------------------------------------------------------------------
+Microsoft.Bcl.AsyncInterfaces 1.1.0
+License:   MIT
+Project:   https://github.com/dotnet/corefx
+Copyright: © Microsoft Corporation. All rights reserved.
+Text:      https://licenses.nuget.org/MIT
+------------------------------------------------------------------------
+Microsoft.CodeAnalysis.Common 4.14.0
+License:   MIT
+Project:   https://github.com/dotnet/roslyn
+Copyright: © Microsoft Corporation. All rights reserved.
+Text:      https://licenses.nuget.org/MIT
+------------------------------------------------------------------------
+Microsoft.CodeAnalysis.CSharp 4.14.0
+License:   MIT
+Project:   https://github.com/dotnet/roslyn
+Copyright: © Microsoft Corporation. All rights reserved.
+Text:      https://licenses.nuget.org/MIT
+------------------------------------------------------------------------
+Microsoft.Diagnostics.NETCore.Client 0.2.410101
+License:   MIT
+Project:   https://github.com/dotnet/diagnostics
+Copyright: © Microsoft Corporation. All rights reserved.
+Text:      https://licenses.nuget.org/MIT
+------------------------------------------------------------------------
+Microsoft.Diagnostics.Runtime 3.1.512801
+License:   MIT
+Project:   https://github.com/Microsoft/clrmd
+Copyright: © Microsoft Corporation. All rights reserved.
+Text:      https://licenses.nuget.org/MIT
+------------------------------------------------------------------------
+Microsoft.Extensions.Configuration.Abstractions 2.1.1
+License:   see URL
+Project:   https://asp.net/
+Copyright: © Microsoft Corporation. All rights reserved.
+Text:      https://raw.githubusercontent.com/aspnet/Home/2.0.0/LICENSE.txt
+------------------------------------------------------------------------
 Microsoft.Extensions.Configuration.Abstractions 8.0.0
 License:   MIT
 Project:   https://dot.net/
 Copyright: © Microsoft Corporation. All rights reserved.
 Text:      https://licenses.nuget.org/MIT
+------------------------------------------------------------------------
+Microsoft.Extensions.Configuration.Binder 2.1.1
+License:   see URL
+Project:   https://asp.net/
+Copyright: © Microsoft Corporation. All rights reserved.
+Text:      https://raw.githubusercontent.com/aspnet/Home/2.0.0/LICENSE.txt
 ------------------------------------------------------------------------
 Microsoft.Extensions.Configuration.Binder 8.0.0
 License:   MIT
@@ -108,11 +150,23 @@ Project:   https://dot.net/
 Copyright: © Microsoft Corporation. All rights reserved.
 Text:      https://licenses.nuget.org/MIT
 ------------------------------------------------------------------------
+Microsoft.Extensions.Configuration 2.1.1
+License:   see URL
+Project:   https://asp.net/
+Copyright: © Microsoft Corporation. All rights reserved.
+Text:      https://raw.githubusercontent.com/aspnet/Home/2.0.0/LICENSE.txt
+------------------------------------------------------------------------
 Microsoft.Extensions.Configuration 8.0.0
 License:   MIT
 Project:   https://dot.net/
 Copyright: © Microsoft Corporation. All rights reserved.
 Text:      https://licenses.nuget.org/MIT
+------------------------------------------------------------------------
+Microsoft.Extensions.DependencyInjection.Abstractions 2.1.1
+License:   see URL
+Project:   https://asp.net/
+Copyright: © Microsoft Corporation. All rights reserved.
+Text:      https://raw.githubusercontent.com/aspnet/Home/2.0.0/LICENSE.txt
 ------------------------------------------------------------------------
 Microsoft.Extensions.DependencyInjection.Abstractions 8.0.2
 License:   MIT
@@ -144,11 +198,23 @@ Project:   https://dot.net/
 Copyright: © Microsoft Corporation. All rights reserved.
 Text:      https://licenses.nuget.org/MIT
 ------------------------------------------------------------------------
+Microsoft.Extensions.Logging.Abstractions 2.1.1
+License:   see URL
+Project:   https://asp.net/
+Copyright: © Microsoft Corporation. All rights reserved.
+Text:      https://raw.githubusercontent.com/aspnet/Home/2.0.0/LICENSE.txt
+------------------------------------------------------------------------
 Microsoft.Extensions.Logging.Abstractions 8.0.2
 License:   MIT
 Project:   https://dot.net/
 Copyright: © Microsoft Corporation. All rights reserved.
 Text:      https://licenses.nuget.org/MIT
+------------------------------------------------------------------------
+Microsoft.Extensions.Logging 2.1.1
+License:   see URL
+Project:   https://asp.net/
+Copyright: © Microsoft Corporation. All rights reserved.
+Text:      https://raw.githubusercontent.com/aspnet/Home/2.0.0/LICENSE.txt
 ------------------------------------------------------------------------
 Microsoft.Extensions.Logging 8.0.1
 License:   MIT
@@ -162,11 +228,23 @@ Project:   https://dot.net/
 Copyright: © Microsoft Corporation. All rights reserved.
 Text:      https://licenses.nuget.org/MIT
 ------------------------------------------------------------------------
+Microsoft.Extensions.Options 2.1.1
+License:   see URL
+Project:   https://asp.net/
+Copyright: © Microsoft Corporation. All rights reserved.
+Text:      https://raw.githubusercontent.com/aspnet/Home/2.0.0/LICENSE.txt
+------------------------------------------------------------------------
 Microsoft.Extensions.Options 8.0.2
 License:   MIT
 Project:   https://dot.net/
 Copyright: © Microsoft Corporation. All rights reserved.
 Text:      https://licenses.nuget.org/MIT
+------------------------------------------------------------------------
+Microsoft.Extensions.Primitives 2.1.1
+License:   see URL
+Project:   https://asp.net/
+Copyright: © Microsoft Corporation. All rights reserved.
+Text:      https://raw.githubusercontent.com/aspnet/Home/2.0.0/LICENSE.txt
 ------------------------------------------------------------------------
 Microsoft.Extensions.Primitives 8.0.0
 License:   MIT

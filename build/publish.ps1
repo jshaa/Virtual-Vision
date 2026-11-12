@@ -22,6 +22,8 @@ param(
     [switch]$SkipCad,
     # Build without the MX Component replacement, for example until the Mitsubishi terms review is done.
     [switch]$SkipMx,
+    # Build without the CONTEC API-DIO stand-in (cdio.dll).
+    [switch]$SkipCdio,
     # Package even though the terms (legal/test-terms or, for release, legal/terms) are drafts. Never hand such a package to anyone.
     [switch]$AllowDraftTerms,
     # Also build an MSI installer (installer/VirtualVision.Installer.wixproj): Program Files, Start menu, .vvproj files,
@@ -93,6 +95,17 @@ if (-not $SkipMx) {
     }
 }
 
+$cdioSource = Join-Path $root 'artifacts\cdio'
+if (-not $SkipCdio) {
+    foreach ($arch in 'x86', 'x64') {
+        if (-not (Test-Path (Join-Path $cdioSource "$arch\cdio.dll"))) {
+            Step 'Building the CONTEC API-DIO stand-in (needs Visual Studio with C++)'
+            Run 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'tools\cdio\build.ps1'))
+            break
+        }
+    }
+}
+
 # No debug symbols, API documentation files or resource folders for languages the product does not offer.
 $stamp = @('-p:DebugType=none', '-p:GenerateDocumentationFile=false', '-p:SatelliteResourceLanguages=en%3Bko', "-p:VvChannel=$Channel", "-p:VvBuildNumber=$BuildNumber", "-p:VvTestDays=$TestDays")
 if ($TestExpires -ne '') { $stamp += "-p:VvTestExpires=$TestExpires" }
@@ -132,6 +145,14 @@ if (-not $SkipMx) {
     foreach ($arch in 'x86', 'x64') {
         New-Item -ItemType Directory -Force (Join-Path $package "mxshim\$arch") | Out-Null
         Copy-Item (Join-Path $mxSource "$arch\VirtualVision.MxShim.dll") (Join-Path $package "mxshim\$arch") -Force
+    }
+}
+
+if (-not $SkipCdio) {
+    Step 'Copying the CONTEC API-DIO stand-in'
+    foreach ($arch in 'x86', 'x64') {
+        New-Item -ItemType Directory -Force (Join-Path $package "cdio\$arch") | Out-Null
+        Copy-Item (Join-Path $cdioSource "$arch\cdio.dll") (Join-Path $package "cdio\$arch") -Force
     }
 }
 

@@ -106,6 +106,12 @@ public sealed class VirtualIoDevice : VirtualDeviceBase, IDigitalIo, IManualCont
         }
     }
 
+    /// <summary>Records a program opening or closing the board through cdio.dll. Called by the face on the engine thread.</summary>
+    /// <param name="client">The program's address.</param>
+    /// <param name="connected">True when it opened the board.</param>
+    public void OnCdioClient(string client, bool connected) =>
+        Context.Events.Publish(connected ? "cdio.open" : "cdio.close", client);
+
     /// <inheritdoc />
     public override DeviceSnapshot CaptureSnapshot()
     {
@@ -152,5 +158,22 @@ public sealed class VirtualIoDriver : IDriver
     }
 
     /// <inheritdoc />
-    public IReadOnlyList<IProtocolFace> CreateFaces(IVirtualDevice device, DeviceConfig config) => [];
+    public IReadOnlyList<IProtocolFace> CreateFaces(IVirtualDevice device, DeviceConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        var faces = new List<IProtocolFace>();
+        foreach (var face in config.Faces)
+        {
+            if (face.Protocol == "cdio")
+            {
+                faces.Add(new CdioFace((VirtualIoDevice)device, face.Bind<CdioFaceOptions>()));
+            }
+            else
+            {
+                throw new ArgumentException($"Unknown protocol '{face.Protocol}' for an IO bank. Use cdio.");
+            }
+        }
+
+        return faces;
+    }
 }

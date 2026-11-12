@@ -17,7 +17,7 @@
 | Mitsubishi PLC, IO | MX Component (`ActUtlType` 등) | COM 호환 대체 | **완료** | `vv mx install` 1회 |
 | Mitsubishi 모션 | PLC와 D/M으로 핸드셰이크 (RD77 등) | MC 서버 + 디바이스-축 연결 | 미착수 | IP, 포트 설정만 |
 | Mitsubishi 모션 | PC 보드 전용 DLL | 같은 이름의 DLL로 대체 | 조사 필요 | DLL 배치 |
-| Contec IO | API-DIO (`CDIO.dll`) | 같은 이름의 DLL로 대체 | 미착수 (유력) | 실행 파일 옆에 DLL 배치 |
+| Contec IO | API-DIO (`CDIO.dll`) | 같은 이름의 DLL로 대체 | **완료** (주요 함수 20개) | `vv cdio install <프로그램 폴더>` |
 | Contec 모션 | API-SMC | 같은 이름의 DLL로 대체 | SDK 필요 | DLL 배치 |
 | Contec PLC | 모델 확인 필요 | Modbus TCP면 이미 가능 | 확인 필요 | IP, 포트 설정만 |
 | Basler 카메라 | pylon SDK | pylon 내장 에뮬레이터 | **동작 확인**, 연동 미구현 | 환경 변수 1개 |
@@ -75,7 +75,11 @@ Mitsubishi 서보는 대개 PC가 직접 제어하지 않습니다. 구성에 �
 
 ## 3. Contec
 
-**API-DIO:** 이 PC의 `CDIO.dll`을 확인한 결과 `Dio`로 시작하는 함수가 108개입니다. DLL 이름으로 링크하므로 **고객 실행 파일 옆에 같은 이름의 DLL을 두면** 설치나 레지스트리 변경 없이 대체할 수 있습니다. 먼저 자주 쓰는 함수(`DioInit`, `DioExit`, `DioInpBit`, `DioOutBit`, `DioInpByte`, `DioOutByte`, `DioGetErrorString` 등)부터 구현하고, 구현하지 않은 함수는 오류 코드를 돌려주며 호출 내역을 남기는 방식을 제안합니다.
+**API-DIO: 완료.** 이 PC의 `CDIO.dll`을 확인한 결과 `Dio`로 시작하는 함수가 108개입니다. DLL 이름으로 링크하므로 **고객 실행 파일 옆에 같은 이름의 DLL을 두면** 설치나 레지스트리 변경 없이 대체할 수 있고, 이렇게 구현했습니다(`src/native/VirtualVision.Cdio`, `vv cdio install`). DLL은 `io.virtual` 장치의 `cdio` 통신면에 TCP로 붙고, 프로그램의 입력은 가상 IO의 입력(시나리오 `setIo output:false`), 프로그램이 쓴 출력은 가상 IO의 출력(`waitIo output:true`)이 됩니다.
+
+구현한 함수: `DioInit`, `DioExit`, `DioResetDevice`, `DioGetErrorString`, `DioInpBit`, `DioInpByte`, `DioOutBit`, `DioOutByte`, `DioEchoBackBit`, `DioEchoBackByte`, `DioInpMultiBit`, `DioOutMultiBit`, `DioInpMultiByte`, `DioOutMultiByte`, `DioGetMaxPorts`, `DioSet/GetDigitalFilter`, `DioSet/GetIoDirection`, `DioQueryDeviceName`. 나머지 함수(인터럽트, 트리거 통지, 카운터, SR 계열 등)는 아직 없어, 그 함수를 부르는 프로그램은 호출하는 순간 진입점을 찾지 못합니다.
+
+실증: tracking_test_2D 사본에 설치해, 프로그램이 [IO 트리거]로 보드를 열고 입력 비트 0을 폴링하며, `PICKING_READY` 뒤 VirtualVision이 올린 센서 입력을 감지하는 것을 5회 연속 확인했습니다(2026-11-12).
 
 **API-SMC(모션):** 이 PC에 SDK가 없어 함수 목록을 확인하지 못했습니다. 같은 방식이 가능할 것으로 보이나, SDK나 고객 코드가 필요합니다.
 

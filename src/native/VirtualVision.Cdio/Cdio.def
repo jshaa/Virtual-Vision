@@ -1,0 +1,23 @@
+LIBRARY cdio
+EXPORTS
+    DioInit
+    DioExit
+    DioResetDevice
+    DioGetErrorString
+    DioInpBit
+    DioInpByte
+    DioEchoBackBit
+    DioEchoBackByte
+    DioOutBit
+    DioOutByte
+    DioInpMultiBit
+    DioOutMultiBit
+    DioInpMultiByte
+    DioOutMultiByte
+    DioGetMaxPorts
+    DioSetDigitalFilter
+    DioGetDigitalFilter
+    DioSetIoDirection
+    DioGetIoDirection
+    DioQueryDeviceName
+    VvCdioVersion

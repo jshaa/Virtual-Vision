@@ -694,5 +694,15 @@
   "C# 프로젝트 또는 솔루션 (*.csproj;*.sln)|*.csproj;*.sln": "C# project or solution (*.csproj;*.sln)|*.csproj;*.sln",
   "만들 VirtualVision 프로젝트 저장 위치 (원본 폴더 밖)": "Where to save the VirtualVision project (outside the source folder)",
   "VirtualVision 프로젝트 (*.vvproj)|*.vvproj": "VirtualVision project (*.vvproj)|*.vvproj",
-  "소스에서 가져옴: 확인할 항목 {0}개. 보고서: {1}": "Imported from source: {0} items to check. Report: {1}"
+  "소스에서 가져옴: 확인할 항목 {0}개. 보고서: {1}": "Imported from source: {0} items to check. Report: {1}",
+  "폴더가 없습니다: {0}": "Folder not found: {0}",
+  "{0}용 cdio.dll을 찾을 수 없습니다. 개발 환경이면 tools/cdio/build.ps1로 먼저 빌드하세요.": "cdio.dll for {0} was not found. In a development checkout, build it first with tools/cdio/build.ps1.",
+  "설치했습니다 ({0}): 프로그램이 cdio.dll 대신 {1}의 가상 IO에 연결합니다.": "Installed ({0}): the program now reaches the virtual IO at {1} instead of the board.",
+  "원래 있던 cdio.dll은 {0}으로 보관했고, 제거하면 되돌립니다.": "The cdio.dll that was there is kept as {0} and is put back on uninstall.",
+  "제거하지 못했습니다.": "Could not remove it.",
+  "제거했습니다.": "Removed.",
+  "폴더: {0} ({1})": "Folder: {0} ({1})",
+  "VirtualVision cdio.dll 설치됨, 연결: {0}": "VirtualVision cdio.dll installed, connecting to {0}",
+  "설치되어 있지 않습니다.": "Not installed.",
+  "--arch는 x86 또는 x64입니다.": "--arch is x86 or x64."
 }

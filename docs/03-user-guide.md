@@ -350,6 +350,25 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe serve samples/line-a/line-a.vvpro
 "settings": { "replies": [ { "when": "PING", "send": "PONG" } ] }
 ```
 
+### Contec DIO 프로그램 연결 (코드 수정 없음)
+
+CONTEC API-DIO(`cdio.dll`)로 IO 보드를 다루는 프로그램은 보드 없이 가상 IO에 연결할 수 있습니다. **프로그램 사본 폴더**에 VirtualVision의 `cdio.dll`을 넣습니다. Windows는 프로그램 폴더의 DLL을 먼저 쓰므로, 폴더 밖(레지스트리, 시스템 DLL)은 바뀌지 않습니다. 폴더에 원래 `cdio.dll`이 있었으면 `cdio.dll.vv-original`로 보관했다가 제거할 때 되돌립니다.
+
+```bash
+vv cdio install <프로그램 폴더> [--endpoint 127.0.0.1:50300]
+vv cdio status <프로그램 폴더>
+vv cdio uninstall <프로그램 폴더>
+```
+
+프로젝트에는 `io.virtual` 장치에 `cdio` 통신면을 둡니다. 프로그램이 `DioInit`에 넘기는 이름이 `deviceName`과 같아야 합니다(`*`이면 아무 이름이나).
+
+```json
+{ "id": "dio", "type": "io.virtual", "settings": { "inputs": 16, "outputs": 16 },
+  "faces": [ { "protocol": "cdio", "settings": { "port": 50300, "deviceName": "DIO000" } } ] }
+```
+
+프로그램이 읽는 입력은 시나리오의 `setIo`(`output: false`)로 바꾸고, 프로그램이 쓴 출력은 `waitIo`(`output: true`)로 기다립니다. 비트·포트 번호는 0부터, 포트 하나에 8비트입니다. 32비트·64비트는 프로그램 실행 파일을 보고 고르며 `--arch`로 지정할 수도 있습니다. 개발 환경에서는 `tools/cdio/build.ps1`로 DLL을 먼저 빌드하세요.
+
 ### MX Component 프로그램 연결 (코드와 설정 수정 없음)
 
 MX Component(`ActUtlType`, `ActProgType`, 64비트 `ActUtlType64`, `ActProgType64`)를 쓰는 프로그램은 다시 빌드하지 않고 가상 PLC에 연결합니다. 같은 인터페이스를 가진 대체 DLL이 MC 프로토콜로 가상 PLC에 접속합니다.
