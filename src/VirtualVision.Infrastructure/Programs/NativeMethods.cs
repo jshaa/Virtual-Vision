@@ -96,6 +96,10 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsHungAppWindow(IntPtr window);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool PrintWindow(IntPtr window, IntPtr deviceContext, uint flags);
 
     [DllImport("user32.dll")]

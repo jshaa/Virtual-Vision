@@ -27,6 +27,8 @@
     <EmbeddedResource Include="Localization\en.messages.json" LogicalName="VirtualVision.Localization.en.messages.json" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Reads the managed stacks of a program under test when a cycle fails (evidence). -->
+    <PackageReference Include="Microsoft.Diagnostics.Runtime" />
     <PackageReference Include="Serilog" />
     <PackageReference Include="Serilog.Sinks.File" />
   </ItemGroup>

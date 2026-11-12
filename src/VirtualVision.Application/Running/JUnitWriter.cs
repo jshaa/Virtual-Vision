@@ -34,6 +34,27 @@ public static class JUnitWriter
         Save(path, Suite(report.Run, report.WallSeconds, [verdict]));
     }
 
+    /// <summary>Writes a repeated scenario, one test per run.</summary>
+    /// <param name="path">The XML file.</param>
+    /// <param name="scenarioName">The scenario.</param>
+    /// <param name="runs">The runs.</param>
+    public static void Write(string path, string scenarioName, IReadOnlyList<RepeatRun> runs)
+    {
+        ArgumentNullException.ThrowIfNull(runs);
+        var cases = runs.Select(r => new Case(
+            "run." + r.Index.ToString("D2", CultureInfo.InvariantCulture),
+            r.Passed ? null : $"{r.FailedStep}: {Loc.TranslateText(r.Failure)}",
+            r.Folder)).ToList();
+        var failed = runs.Count(r => !r.Passed);
+        var properties = new List<(string, string)>
+        {
+            ("runs", runs.Count.ToString(CultureInfo.InvariantCulture)),
+            ("failedRuns", failed.ToString(CultureInfo.InvariantCulture)),
+            ("failureRate", (runs.Count == 0 ? 0 : (double)failed / runs.Count).ToString("0.####", CultureInfo.InvariantCulture)),
+        };
+        Save(path, new SuiteData(scenarioName, runs.Sum(r => r.WallSeconds), cases, properties));
+    }
+
     private static SuiteData Suite(ScenarioRunResult result, double wallSeconds, IReadOnlyList<Case> extra)
     {
         var s = result.Statistics;

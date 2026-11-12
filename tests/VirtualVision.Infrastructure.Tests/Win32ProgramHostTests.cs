@@ -144,6 +144,31 @@ public sealed class Win32ProgramHostTests : IDisposable
     }
 
     [Fact]
+    public void Evidence_ReadsTheManagedStacks_PhotographsTheWindow_AndSamplesResources()
+    {
+        using var host = Started();
+        var pid = host.GetState("t").ProcessId;
+
+        var stacks = ProcessEvidence.ManagedStacks(pid, maxFrames: 500);
+        var pictures = ProcessEvidence.SaveScreenshots(host.Windows("t"), _folder, "screen");
+        var sample = ProcessEvidence.Sample(pid);
+
+        Assert.True(stacks.Contains("VirtualVision.TestTarget.Program.Main", StringComparison.Ordinal), stacks);
+        var png = File.ReadAllBytes(Assert.Single(pictures));
+        Assert.Equal([0x89, 0x50, 0x4E, 0x47], png[..4]);
+        var width = (png[16] << 24) | (png[17] << 16) | (png[18] << 8) | png[19];
+        Assert.True(width >= 300, $"width {width}");
+        Assert.True(sample is { Threads: > 0, Handles: > 0, WorkingSetMb: > 1 });
+    }
+
+    [Fact]
+    public void Evidence_OfAProgramThatIsGone_SaysSo_InsteadOfFailing()
+    {
+        Assert.Null(ProcessEvidence.Sample(int.MaxValue - 1));
+        Assert.Contains("Stacks not available", ProcessEvidence.ManagedStacks(int.MaxValue - 1), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AMissingExecutable_IsReportedBeforeAnythingStarts()
     {
         using var host = new Win32ProgramHost();

@@ -644,5 +644,12 @@
   "안 닫히면 강제 종료": "End the process if it does not close",
   "닫힐 때까지 기다릴 시간 (ms)": "Time to wait for it to close (ms)",
   "입력할 텍스트 (setText)": "Text to enter (setText)",
-  "로그를 보여 주는 컨트롤 (file과 둘 중 하나)": "Control showing the log (or give file instead)"
+  "로그를 보여 주는 컨트롤 (file과 둘 중 하나)": "Control showing the log (or give file instead)",
+  "--repeat는 1 이상이어야 합니다.": "--repeat must be 1 or more.",
+  "--repeat에는 실행별 결과를 모을 --evidence 폴더가 필요합니다.": "--repeat needs an --evidence folder to collect each run's results.",
+  "실행별 결과: {0}": "Results by run: {0}",
+  "실행 {0}/{1}: 통과 ({2}/{3} 사이클)": "Run {0}/{1}: passed ({2}/{3} cycles)",
+  "실행 {0}/{1}: 실패 @ {2}: {3}": "Run {0}/{1}: failed @ {2}: {3}",
+  "반복 {0}회: 통과 {1}, 실패 {2} (실패율 {3:P1})": "{0} runs: {1} passed, {2} failed (failure rate {3:P1})",
+  "  {0}/{1}회: {2}: {3} (실행 {4})": "  {0}/{1} runs: {2}: {3} (runs {4})"
 }

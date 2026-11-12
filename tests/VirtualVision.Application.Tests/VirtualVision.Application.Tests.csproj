@@ -20,5 +20,7 @@
     <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Io.Virtual\VirtualVision.Drivers.Io.Virtual.csproj" />
     <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.Equipment\VirtualVision.Drivers.Equipment.csproj" />
     <ProjectReference Include="..\..\plugins\VirtualVision.Drivers.GenericTcp\VirtualVision.Drivers.GenericTcp.csproj" />
+    <!-- Started for real by the evidence test; not referenced as a library. -->
+    <ProjectReference Include="..\VirtualVision.TestTarget\VirtualVision.TestTarget.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
 </Project>

@@ -206,6 +206,10 @@ With `--junit results.xml` the result is also written in the JUnit format that C
 
 With `--events events.jsonl` every event, including each message a device sent or received and each fault that fired, is written as one JSON object per line (simulation time, wall-clock time, device, kind, detail). Use it as evidence beside the tested program's own logs. Writing it does not change the trace hash.
 
+**Repeats and evidence**: `--repeat N --evidence folder` runs the scenario N times from the start (fresh devices each time, and fresh copies of any program the scenario launches). Each run writes its report, JUnit file and `events.jsonl` to `folder/01`, `folder/02` and so on; `folder/summary.csv` and the console give the passed and failed counts, the failure rate, and how often each step failed for each reason (the intermittent failure rate). With `--junit` as well, a JUnit file with one test per run is written. `vv run` repeats simulation time exactly, so each run takes the next seed; `vv serve` repeats with the same seed.
+
+`--evidence` on `vv serve` (with or without a repeat) collects evidence from the programs under test. After every cycle their threads, handles and memory go into `resources.csv`; for each failed cycle (the first three) a `failure-cycle-NNNN` folder gets the failure, a PNG of each window taken at the moment of failure, and the managed stacks read twice a second apart (`stacks-1.txt`, `stacks-2.txt`). A thread on the same line both times is stuck there. The programs are those started by the scenario's `launch` steps and those named with `--watch process-name` (or a process id). Stacks can be read only from .NET programs of the same bitness as VirtualVision (64-bit); otherwise the file says why. The program pauses briefly while its stacks are read.
+
 `soak` pass criteria options: `--max-failure-rate`, `--max-heap-growth-mb`, `--max-handle-growth`. The defaults are a failure rate of 0, 50 MB of heap and 200 handles.
 
 Command output follows the screen language setting.

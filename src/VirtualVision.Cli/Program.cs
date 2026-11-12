@@ -19,10 +19,12 @@ public static class Program
     private const string UsageKorean = """
         사용법:
           vv run  <프로젝트.vvproj> <시나리오.json> [--cycles N] [--seed N] [--report 출력경로(확장자 제외)] [--junit 결과.xml] [--events 이벤트.jsonl]
+                                                   [--repeat N --evidence 폴더]
           vv soak <프로젝트.vvproj> <시나리오.json> [--cycles N] [--seed N] [--report 출력경로] [--junit 결과.xml] [--events 이벤트.jsonl]
                                                     [--max-failure-rate 0.01] [--max-heap-growth-mb 50] [--max-handle-growth 200]
           vv serve <프로젝트.vvproj> [--scenario 시나리오.json] [--port 50051] [--mode realtime|lockstep] [--rate 1]
                                      [--cycles N] [--seed N] [--report 출력경로] [--junit 결과.xml] [--events 이벤트.jsonl]
+                                     [--repeat N] [--evidence 폴더] [--watch 프로세스이름]...
           vv plugins
           vv plugins trust <플러그인 폴더>
           vv import <config.json> <출력폴더>
@@ -41,10 +43,12 @@ public static class Program
     private const string UsageEnglish = """
         Usage:
           vv run  <project.vvproj> <scenario.json> [--cycles N] [--seed N] [--report output-path-without-extension] [--junit results.xml] [--events events.jsonl]
+                                                  [--repeat N --evidence folder]
           vv soak <project.vvproj> <scenario.json> [--cycles N] [--seed N] [--report output-path] [--junit results.xml] [--events events.jsonl]
                                                   [--max-failure-rate 0.01] [--max-heap-growth-mb 50] [--max-handle-growth 200]
           vv serve <project.vvproj> [--scenario scenario.json] [--port 50051] [--mode realtime|lockstep] [--rate 1]
                                     [--cycles N] [--seed N] [--report output-path] [--junit results.xml] [--events events.jsonl]
+                                    [--repeat N] [--evidence folder] [--watch process-name]...
           vv plugins
           vv plugins trust <plugin-folder>
           vv import <config.json> <output-folder>
@@ -249,7 +253,7 @@ public static class Program
         return result;
     }
 
-    private static SimulationSession OpenSession(Options options, ulong? scenarioSeed)
+    private static SimulationSession OpenSession(Options options, ulong? scenarioSeed, ulong? forcedSeed = null)
     {
         var path = options.Positional[0];
         var project = ProjectStore.Load(path);
@@ -259,37 +263,141 @@ public static class Program
         }
 
         var registry = new DriverRegistry(LoadPlugins().Plugins.Select(p => p.Driver));
-        return SimulationSession.Create(project, registry, options.Seed ?? scenarioSeed, Path.GetDirectoryName(Path.GetFullPath(path)));
+        return SimulationSession.Create(project, registry, forcedSeed ?? options.Seed ?? scenarioSeed, Path.GetDirectoryName(Path.GetFullPath(path)));
     }
 
-    /// <summary>Starts writing every event to the file given with <c>--events</c>, if any.</summary>
-    private static EventLogWriter? OpenEventLog(Options options, SimulationSession session) =>
-        options.Events is { } path ? EventLogWriter.Open(session.Engine, path) : null;
+    /// <summary>Starts writing every event to a JSON-lines file, if a path is given.</summary>
+    private static EventLogWriter? OpenEventLog(string? path, SimulationSession session) =>
+        path is not null ? EventLogWriter.Open(session.Engine, path) : null;
+
+    /// <summary>Where one run writes its files.</summary>
+    private sealed record RunOutputs(string? Report, string? JUnit, string? Events, string? Evidence);
+
+    /// <summary>How many times to run, checking that repeated runs have a folder to collect into.</summary>
+    private static int RepeatCount(Options options)
+    {
+        var count = options.Repeat ?? 1;
+        if (count < 1)
+        {
+            throw new ArgumentException(Loc.T("--repeat는 1 이상이어야 합니다."));
+        }
+
+        if (count > 1 && options.Evidence is null)
+        {
+            throw new ArgumentException(Loc.T("--repeat에는 실행별 결과를 모을 --evidence 폴더가 필요합니다."));
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// The files of run <paramref name="index"/>. With --evidence, a single run writes into that folder and repeated runs
+    /// each into a numbered folder below it; without it, the paths given on the command line are used as they are.
+    /// </summary>
+    private static RunOutputs OutputsFor(Options options, int index, int count)
+    {
+        if (options.Evidence is not { } evidence)
+        {
+            return new RunOutputs(options.Report, options.JUnit, options.Events, null);
+        }
+
+        if (count == 1)
+        {
+            return new RunOutputs(options.Report ?? Path.Combine(evidence, "report"), options.JUnit ?? Path.Combine(evidence, "junit.xml"), options.Events ?? Path.Combine(evidence, "events.jsonl"), evidence);
+        }
+
+        var folder = Path.Combine(evidence, index.ToString("D2", CultureInfo.InvariantCulture));
+        return new RunOutputs(Path.Combine(folder, "report"), Path.Combine(folder, "junit.xml"), Path.Combine(folder, "events.jsonl"), folder);
+    }
+
+    /// <summary>Writes a run's report and JUnit file.</summary>
+    private static void WriteOutputs(RunOutputs outputs, ScenarioRunResult result, double wallSeconds, bool quiet)
+    {
+        if (outputs.Report is { } report)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(report))!);
+            ReportWriter.WriteJson(report + ".json", result);
+            ReportWriter.WriteHtml(report + ".html", result);
+            if (!quiet)
+            {
+                Console.WriteLine(Loc.F("리포트: {0}.html", report));
+            }
+        }
+
+        if (outputs.JUnit is { } junit)
+        {
+            JUnitWriter.Write(junit, result, wallSeconds);
+            if (!quiet)
+            {
+                Console.WriteLine(Loc.F("JUnit 결과: {0}", junit));
+            }
+        }
+    }
+
+    /// <summary>After repeated runs: the summary table, the console summary and the combined JUnit file.</summary>
+    private static int FinishRepeat(Options options, string scenarioName, List<RepeatRun> runs)
+    {
+        var summary = Path.Combine(options.Evidence!, "summary.csv");
+        RepeatSummary.WriteCsv(summary, runs);
+        Console.WriteLine(RepeatSummary.Describe(runs));
+        Console.WriteLine(Loc.F("실행별 결과: {0}", summary));
+        if (options.JUnit is { } junit)
+        {
+            JUnitWriter.Write(junit, scenarioName, runs);
+            Console.WriteLine(Loc.F("JUnit 결과: {0}", junit));
+        }
+
+        return runs.TrueForAll(r => r.Passed) ? 0 : 1;
+    }
+
+    private static string RunLine(RepeatRun run, int count) =>
+        run.Passed
+            ? Loc.F("실행 {0}/{1}: 통과 ({2}/{3} 사이클)", run.Index, count, run.Result.Statistics.OkCycles, run.Result.Statistics.TotalCycles)
+            : Loc.F("실행 {0}/{1}: 실패 @ {2}: {3}", run.Index, count, run.FailedStep, Loc.TranslateText(run.Failure));
 
     private static int Run(Options options)
     {
         var scenario = ScenarioDefinition.Load(options.Positional[1]);
-        var session = OpenSession(options, scenario.Seed);
-        using var events = OpenEventLog(options, session);
-        try
+        var count = RepeatCount(options);
+        var runs = new List<RepeatRun>();
+        ulong? baseSeed = null;
+        for (var index = 1; index <= count; index++)
         {
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            var result = session.RunToCompletion(scenario, options.Cycles);
-            Console.WriteLine(ReportWriter.Summarize(result));
-            if (options.Report is { } report)
-            {
-                ReportWriter.WriteJson(report + ".json", result);
-                ReportWriter.WriteHtml(report + ".html", result);
-                Console.WriteLine(Loc.F("리포트: {0}.html", report));
-            }
+            var outputs = OutputsFor(options, index, count);
 
-            WriteJUnit(options, path => JUnitWriter.Write(path, result, clock.Elapsed.TotalSeconds));
-            return result.Statistics.FailureRate > 0 || result.StoppedEarly is not null ? 1 : 0;
+            // Simulation time repeats exactly, so each repetition takes the next seed to vary the random parts.
+            var session = OpenSession(options, scenario.Seed, baseSeed is { } first ? first + (ulong)(index - 1) : null);
+            baseSeed ??= session.Engine.Seed;
+            using var events = OpenEventLog(outputs.Events, session);
+            try
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var result = session.RunToCompletion(scenario, options.Cycles);
+                if (count == 1)
+                {
+                    Console.WriteLine(ReportWriter.Summarize(result));
+                }
+
+                WriteOutputs(outputs, result, clock.Elapsed.TotalSeconds, quiet: count > 1);
+                runs.Add(new RepeatRun(index, result, clock.Elapsed.TotalSeconds, session.Engine.Seed, outputs.Evidence ?? string.Empty));
+                if (count > 1)
+                {
+                    Console.WriteLine(RunLine(runs[^1], count));
+                }
+            }
+            finally
+            {
+                session.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
         }
-        finally
+
+        if (count > 1)
         {
-            session.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            return FinishRepeat(options, scenario.Name, runs);
         }
+
+        var single = runs[0].Result;
+        return single.Statistics.FailureRate > 0 || single.StoppedEarly is not null ? 1 : 0;
     }
 
     private static int Soak(Options options)
@@ -303,7 +411,7 @@ public static class Program
             MaxHandleGrowth = options.MaxHandleGrowth ?? 200,
         };
         var session = OpenSession(options, scenario.Seed);
-        using var events = OpenEventLog(options, session);
+        using var events = OpenEventLog(options.Events, session);
         try
         {
             var report = SoakRunner.Run(session, scenario, soakOptions, done => Console.Error.WriteLine(Loc.F("  진행: {0}/{1}", done, soakOptions.Cycles)));
@@ -337,10 +445,54 @@ public static class Program
     private static async Task<int> Serve(Options options)
     {
         var scenario = options.Scenario is { } scenarioPath ? ScenarioDefinition.Load(scenarioPath) : null;
+        using var cancel = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) =>
+        {
+            e.Cancel = true;
+            cancel.Cancel();
+        };
+        _ = StopWhenTestPeriodEndsAsync(cancel);
+
+        if (scenario is null)
+        {
+            await ServeOnce(options, null, OutputsFor(options, 1, 1), cancel.Token, announce: true);
+            return 0;
+        }
+
+        var count = RepeatCount(options);
+        var runs = new List<RepeatRun>();
+        for (var index = 1; index <= count && !cancel.IsCancellationRequested; index++)
+        {
+            var outcome = await ServeOnce(options, scenario, OutputsFor(options, index, count), cancel.Token, announce: index == 1);
+            if (outcome is null)
+            {
+                break;
+            }
+
+            if (count == 1)
+            {
+                return outcome.ExitCode;
+            }
+
+            runs.Add(outcome.Run with { Index = index });
+            Console.WriteLine(RunLine(runs[^1], count));
+        }
+
+        return runs.Count == 0 ? 1 : FinishRepeat(options, scenario.Name, runs);
+    }
+
+    private sealed record ServeOutcome(RepeatRun Run, int ExitCode);
+
+    /// <summary>
+    /// One real-time run: devices, faces, the program host and the gRPC bridge, then the scenario (or, without one, until
+    /// Ctrl+C). Evidence is collected when --evidence was given.
+    /// </summary>
+    private static async Task<ServeOutcome?> ServeOnce(Options options, ScenarioDefinition? scenario, RunOutputs outputs, CancellationToken cancel, bool announce)
+    {
         var session = OpenSession(options, scenario?.Seed);
         await using (session)
         {
-            using var events = OpenEventLog(options, session);
+            using var events = OpenEventLog(outputs.Events, session);
             foreach (var failure in await session.Host.StartFacesAsync())
             {
                 Console.Error.WriteLine(Loc.F("경고: {0}의 {1} 면을 시작하지 못했습니다: {2}", failure.DeviceId, failure.Protocol, failure.Reason));
@@ -354,38 +506,36 @@ public static class Program
             session.Engine.Start(mode, options.Rate ?? 1.0);
             await using var bridge = await GrpcBridgeHost.StartAsync(session, options.Port ?? 50051);
 
-            Console.WriteLine($"gRPC: {bridge.Address} ({mode})");
-            foreach (var device in session.Project.Devices)
+            if (announce)
             {
-                foreach (var face in session.Host.FacesOf(device.Id))
+                Console.WriteLine($"gRPC: {bridge.Address} ({mode})");
+                foreach (var device in session.Project.Devices)
                 {
-                    Console.WriteLine($"{device.Id}: {face.Protocol}://{face.Endpoint}");
+                    foreach (var face in session.Host.FacesOf(device.Id))
+                    {
+                        Console.WriteLine($"{device.Id}: {face.Protocol}://{face.Endpoint}");
+                    }
                 }
             }
-
-            using var cancel = new CancellationTokenSource();
-            Console.CancelKeyPress += (_, e) =>
-            {
-                e.Cancel = true;
-                cancel.Cancel();
-            };
-            _ = StopWhenTestPeriodEndsAsync(cancel);
 
             if (scenario is null)
             {
                 Console.WriteLine(Loc.T("Ctrl+C로 종료합니다."));
                 try
                 {
-                    await Task.Delay(Timeout.Infinite, cancel.Token);
+                    await Task.Delay(Timeout.Infinite, cancel);
                 }
                 catch (OperationCanceledException)
                 {
                     // Normal exit.
                 }
 
-                return 0;
+                return null;
             }
 
+            var evidence = outputs.Evidence is { } folder && OperatingSystem.IsWindows()
+                ? new EvidenceCollector(folder, EvidenceCollector.Targets(programs, options.Watch), programs)
+                : null;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var collector = new StatisticsCollector(scenario.Cycle.TargetMs);
             var finished = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -393,25 +543,37 @@ public static class Program
             {
                 runner.CycleCompleted += collector.Add;
                 runner.Finished += reason => finished.TrySetResult(reason);
+                if (evidence is not null && OperatingSystem.IsWindows())
+                {
+                    evidence.Attach(runner);
+                }
             }));
-            Console.WriteLine(Loc.F("시나리오 시작: {0}", scenario.Name));
+            if (announce)
+            {
+                Console.WriteLine(Loc.F("시나리오 시작: {0}", scenario.Name));
+            }
 
-            using (cancel.Token.Register(() => session.Engine.Post(() => session.CurrentRunner?.Abort("사용자 중단" /* NoLoc: recorded in the trace, identical in every language */))))
+            using (cancel.Register(() => session.Engine.Post(() => session.CurrentRunner?.Abort("사용자 중단" /* NoLoc: recorded in the trace, identical in every language */))))
             {
                 var stopped = await finished.Task;
+                if (evidence is not null && OperatingSystem.IsWindows())
+                {
+                    // Before the programs are closed, so the last failure's stacks and pictures are of the running program.
+                    await evidence.WhenIdleAsync();
+                }
+
                 var hash = await session.Engine.InvokeAsync(session.Engine.GetTraceHash);
                 var seconds = await session.Engine.InvokeAsync(() => new VirtualVision.Abstractions.SimDuration(session.Engine.Now.Nanoseconds).TotalSeconds);
                 var result = await session.Engine.InvokeAsync(() => new ScenarioRunResult(scenario.Name, collector.Compute(), stopped, hash, seconds, collector.RetainedFailures, session.Engine.Pacing));
-                Console.WriteLine(ReportWriter.Summarize(result));
-                if (options.Report is { } report)
+                var repeated = options.Repeat is > 1;
+                if (!repeated)
                 {
-                    ReportWriter.WriteJson(report + ".json", result);
-                    ReportWriter.WriteHtml(report + ".html", result);
-                    Console.WriteLine(Loc.F("리포트: {0}.html", report));
+                    Console.WriteLine(ReportWriter.Summarize(result));
                 }
 
-                WriteJUnit(options, path => JUnitWriter.Write(path, result, clock.Elapsed.TotalSeconds));
-                return result.Statistics.FailureRate > 0 || stopped is not null ? 1 : 0;
+                WriteOutputs(outputs, result, clock.Elapsed.TotalSeconds, quiet: repeated);
+                var exitCode = result.Statistics.FailureRate > 0 || stopped is not null ? 1 : 0;
+                return new ServeOutcome(new RepeatRun(1, result, clock.Elapsed.TotalSeconds, session.Engine.Seed, outputs.Evidence ?? string.Empty), exitCode);
             }
         }
     }
@@ -738,6 +900,12 @@ public static class Program
 
         public double? MaxFailureRate { get; private set; }
 
+        public int? Repeat { get; private set; }
+
+        public string? Evidence { get; private set; }
+
+        public List<string> Watch { get; } = [];
+
         public double? MaxHeapGrowthMb { get; private set; }
 
         public int? MaxHandleGrowth { get; private set; }
@@ -800,6 +968,15 @@ public static class Program
                         }
 
                         options.Stations[number] = station[1];
+                        break;
+                    case "--repeat":
+                        options.Repeat = int.Parse(Value(), CultureInfo.InvariantCulture);
+                        break;
+                    case "--evidence":
+                        options.Evidence = Value();
+                        break;
+                    case "--watch":
+                        options.Watch.Add(Value());
                         break;
                     case "--max-failure-rate":
                         options.MaxFailureRate = double.Parse(Value(), CultureInfo.InvariantCulture);
