@@ -20,6 +20,7 @@
 | Contec IO | API-DIO (`CDIO.dll`) | 같은 이름의 DLL로 대체 | **완료** (주요 함수 20개) | `vv cdio install <프로그램 폴더>` |
 | Contec 모션 | API-SMC | 같은 이름의 DLL로 대체 | SDK 필요 | DLL 배치 |
 | Contec PLC | 모델 확인 필요 | Modbus TCP면 이미 가능 | 확인 필요 | IP, 포트 설정만 |
+| Intel RealSense | .NET 래퍼 (`Intel.RealSense.dll`) | 같은 이름의 DLL로 대체, 이미지 파일 재생 | **완료** (깊이는 평면+라벨) | `vv realsense install <프로그램 폴더> --frames <이미지 폴더>` |
 | Basler 카메라 | pylon SDK | pylon 내장 에뮬레이터 | **동작 확인**, 연동 미구현 | 환경 변수 1개 |
 | Basler 카메라 | pylon SDK, 시리얼 번호로 선택 | GigE Vision 장치 에뮬레이션 | 미착수 | 없음 |
 | DALSA 카메라 | Sapera LT, GigE | GigE Vision 장치 에뮬레이션 | 미착수 (실증 필요) | 없음 |

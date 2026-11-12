@@ -370,6 +370,30 @@ vv cdio uninstall <프로그램 폴더>
 
 프로그램이 읽는 입력은 시나리오의 `setIo`(`output: false`)로 바꾸고, 프로그램이 쓴 출력은 `waitIo`(`output: true`)로 기다립니다. 비트·포트 번호는 0부터, 포트 하나에 8비트입니다. 32비트·64비트는 프로그램 실행 파일을 보고 고르며 `--arch`로 지정할 수도 있습니다. 개발 환경에서는 `tools/cdio/build.ps1`로 DLL을 먼저 빌드하세요.
 
+### Intel RealSense 프로그램 연결 (코드 수정 없음)
+
+Intel RealSense .NET 래퍼(`Intel.RealSense.dll`)로 카메라를 다루는 프로그램은 카메라 없이 이미지 파일을 받을 수 있습니다. **프로그램 사본 폴더**에 VirtualVision의 `Intel.RealSense.dll`을 넣습니다. 원래 래퍼는 `Intel.RealSense.dll.vv-original`로 보관했다가 제거할 때 되돌립니다. 폴더 밖은 바뀌지 않습니다.
+
+```bash
+vv realsense install <프로그램 폴더> --frames <이미지 폴더> [--set 키=값]...
+vv realsense status <프로그램 폴더>
+vv realsense uninstall <프로그램 폴더>
+```
+
+프로그램에는 카메라 한 대(`deviceName`, `serial`)가 보이고, 컬러 프레임은 이미지 폴더의 파일을 파일 이름 앞의 숫자 순서로 보냅니다. 깊이는 실제 측정값이 아니라 `depthMm` 거리의 평면이며, 이미지와 같은 이름의 YOLO 분할 라벨(`.txt`)이 있으면 그 다각형만 `objectHeightMm`만큼 가깝게 만듭니다. `--set`으로 바꿀 수 있는 값:
+
+| 키 | 기본값 | 뜻 |
+|---|---|---|
+| `pattern` | `*.png` | 이미지 파일 이름 패턴 |
+| `holdMs` | 3000 | 이미지 한 장을 보여 주는 시간 |
+| `advanceOnTimeoutMs` | 0 | 0이 아니면 시간 대신, 이 제한 시간으로 프레임을 받을 때마다 다음 이미지로 넘어갑니다. 검사용 촬상과 화면 표시용 촬상의 제한 시간이 다른 프로그램에서 검사 한 번에 이미지 한 장씩 보내는 데 씁니다 |
+| `depthMm`, `objectHeightMm` | 800, 40 | 배경 거리와 라벨 물체 높이(mm) |
+| `fx` | 910 | 1280 폭 기준 초점 거리(픽셀) |
+| `deviceName`, `serial` | `Intel RealSense D435I`, `VV0000000001` | 프로그램에 보이는 장치 이름과 시리얼 |
+| `labels` | `true` | `false`면 라벨을 무시합니다 |
+
+어느 검사가 어느 이미지를 받았는지는 프로그램 폴더의 `realsense.vv.log`에 남습니다. 대체본은 .NET Framework 4.8 프로그램용입니다.
+
 ### MX Component 프로그램 연결 (코드와 설정 수정 없음)
 
 MX Component(`ActUtlType`, `ActProgType`, 64비트 `ActUtlType64`, `ActProgType64`)를 쓰는 프로그램은 다시 빌드하지 않고 가상 PLC에 연결합니다. 같은 인터페이스를 가진 대체 DLL이 MC 프로토콜로 가상 PLC에 접속합니다.

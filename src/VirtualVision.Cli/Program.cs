@@ -37,6 +37,9 @@ public static class Program
           vv cdio install <프로그램폴더> [--endpoint 127.0.0.1:50300] [--arch x86|x64]
           vv cdio uninstall <프로그램폴더>
           vv cdio status <프로그램폴더>
+          vv realsense install <프로그램폴더> --frames <이미지폴더> [--set 키=값]...
+          vv realsense uninstall <프로그램폴더>
+          vv realsense status <프로그램폴더>
           vv version
           vv diag [출력.zip] [--project 프로젝트.vvproj]
           vv license id
@@ -65,6 +68,9 @@ public static class Program
           vv cdio install <program-folder> [--endpoint 127.0.0.1:50300] [--arch x86|x64]
           vv cdio uninstall <program-folder>
           vv cdio status <program-folder>
+          vv realsense install <program-folder> --frames <image-folder> [--set key=value]...
+          vv realsense uninstall <program-folder>
+          vv realsense status <program-folder>
           vv version
           vv diag [output.zip] [--project project.vvproj]
           vv license id
@@ -145,6 +151,8 @@ public static class Program
                 return MxCommand(options);
             case "cdio" when options.Positional.Count == 2:
                 return CdioCommand(options);
+            case "realsense" when options.Positional.Count == 2:
+                return RealSenseCommand(options);
             default:
                 return Fail(Usage);
         }
@@ -645,6 +653,72 @@ public static class Program
         }
     }
 
+    /// <summary>
+    /// Puts VirtualVision's Intel.RealSense.dll next to a program built against the Intel RealSense .NET wrapper (use a copy
+    /// of the program), so it streams image files instead of a camera; takes it out, or reports how a folder stands.
+    /// </summary>
+    private static int RealSenseCommand(Options options)
+    {
+        var folder = Path.GetFullPath(options.Positional[1]);
+        if (!Directory.Exists(folder))
+        {
+            return Fail(Loc.F("폴더가 없습니다: {0}", folder));
+        }
+
+        VirtualVision.Infrastructure.Camera.RealSenseStatus status;
+        switch (options.Positional[0])
+        {
+            case "install":
+                if (options.Frames is null || !Directory.Exists(options.Frames))
+                {
+                    return Fail(Loc.T("--frames에 이미지 폴더를 지정하세요."));
+                }
+
+                var source = VirtualVision.Infrastructure.Camera.RealSenseInstaller.FindSource();
+                if (source is null)
+                {
+                    return Fail(Loc.T("Intel.RealSense.dll 대체본을 찾을 수 없습니다. 개발 환경이면 src/VirtualVision.RealSense를 먼저 빌드하세요."));
+                }
+
+                var settings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["frames"] = Path.GetFullPath(options.Frames) };
+                foreach (var (key, value) in options.Settings)
+                {
+                    settings[key] = value;
+                }
+
+                status = VirtualVision.Infrastructure.Camera.RealSenseInstaller.Install(folder, source, settings);
+                Console.WriteLine(Loc.F("설치했습니다: 프로그램이 카메라 대신 {0}의 이미지를 받습니다.", settings["frames"]));
+                if (status.OriginalKept)
+                {
+                    Console.WriteLine(Loc.F("원래 있던 Intel.RealSense.dll은 {0}으로 보관했고, 제거하면 되돌립니다.", VirtualVision.Infrastructure.Camera.RealSenseInstaller.BackupName));
+                }
+
+                return 0;
+            case "uninstall":
+                status = VirtualVision.Infrastructure.Camera.RealSenseInstaller.Uninstall(folder);
+                Console.WriteLine(status.Installed ? Loc.T("제거하지 못했습니다.") : Loc.T("제거했습니다."));
+                return status.Installed ? 1 : 0;
+            case "status":
+                status = VirtualVision.Infrastructure.Camera.RealSenseInstaller.Status(folder);
+                Console.WriteLine(Loc.F("폴더: {0}", status.Folder));
+                if (!status.Installed)
+                {
+                    Console.WriteLine(Loc.T("설치되어 있지 않습니다."));
+                    return 0;
+                }
+
+                Console.WriteLine(Loc.F("VirtualVision Intel.RealSense.dll 설치됨, 이미지: {0}", status.Settings.TryGetValue("frames", out var frames) ? frames : "-"));
+                foreach (var (key, value) in status.Settings.Where(s => !s.Key.Equals("frames", StringComparison.OrdinalIgnoreCase)))
+                {
+                    Console.WriteLine($"  {key}={value}");
+                }
+
+                return 0;
+            default:
+                return Fail(Usage);
+        }
+    }
+
     /// <summary>Drafts a project and scenarios from the C# source of a program under test. The source is only read.</summary>
     private static int ImportSource(Options options)
     {
@@ -974,6 +1048,10 @@ public static class Program
 
         public string? Evidence { get; private set; }
 
+        public string? Frames { get; private set; }
+
+        public Dictionary<string, string> Settings { get; } = new(StringComparer.OrdinalIgnoreCase);
+
         public List<string> Watch { get; } = [];
 
         public double? MaxHeapGrowthMb { get; private set; }
@@ -1050,6 +1128,18 @@ public static class Program
                         break;
                     case "--watch":
                         options.Watch.Add(Value());
+                        break;
+                    case "--frames":
+                        options.Frames = Value();
+                        break;
+                    case "--set":
+                        var setting = Value().Split('=', 2);
+                        if (setting.Length != 2 || setting[0].Trim().Length == 0)
+                        {
+                            throw new ArgumentException(Loc.T("--set은 키=값 형식입니다. 예: --set holdMs=2000"));
+                        }
+
+                        options.Settings[setting[0].Trim()] = setting[1].Trim();
                         break;
                     case "--max-failure-rate":
                         options.MaxFailureRate = double.Parse(Value(), CultureInfo.InvariantCulture);

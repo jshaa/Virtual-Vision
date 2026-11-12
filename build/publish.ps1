@@ -24,6 +24,8 @@ param(
     [switch]$SkipMx,
     # Build without the CONTEC API-DIO stand-in (cdio.dll).
     [switch]$SkipCdio,
+    # Build without the Intel RealSense stand-in (Intel.RealSense.dll that streams image files).
+    [switch]$SkipRealSense,
     # Package even though the terms (legal/test-terms or, for release, legal/terms) are drafts. Never hand such a package to anyone.
     [switch]$AllowDraftTerms,
     # Also build an MSI installer (installer/VirtualVision.Installer.wixproj): Program Files, Start menu, .vvproj files,
@@ -154,6 +156,13 @@ if (-not $SkipCdio) {
         New-Item -ItemType Directory -Force (Join-Path $package "cdio\$arch") | Out-Null
         Copy-Item (Join-Path $cdioSource "$arch\cdio.dll") (Join-Path $package "cdio\$arch") -Force
     }
+}
+
+if (-not $SkipRealSense) {
+    Step 'Building and copying the Intel RealSense stand-in (frames from image files)'
+    Run 'dotnet' @('build', (Join-Path $root 'src\VirtualVision.RealSense\VirtualVision.RealSense.csproj'), '-c', 'Release', '-nologo', '-v', 'q', '-p:DebugType=none', '-p:GenerateDocumentationFile=false')
+    New-Item -ItemType Directory -Force (Join-Path $package 'realsense') | Out-Null
+    Copy-Item (Join-Path $root 'src\VirtualVision.RealSense\bin\Release\net48\Intel.RealSense.dll') (Join-Path $package 'realsense') -Force
 }
 
 # --- CAD converter runtime -------------------------------------------------------------------------------------------

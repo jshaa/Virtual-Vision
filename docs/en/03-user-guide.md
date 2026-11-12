@@ -375,6 +375,30 @@ In the project, give an `io.virtual` device a `cdio` face. The name the program 
 
 Change what the program reads with `setIo` (`output: false`) in the scenario, and wait for what it writes with `waitIo` (`output: true`). Bits and ports count from 0, eight bits to a port. The 32-bit or 64-bit DLL is chosen from the program's executable, or with `--arch`. In a development checkout, build the DLLs first with `tools/cdio/build.ps1`.
 
+### Connecting an Intel RealSense program (no code changes)
+
+A program that drives a camera through the Intel RealSense .NET wrapper (`Intel.RealSense.dll`) can receive image files instead of a camera. Put VirtualVision's `Intel.RealSense.dll` in **a copy of the program's folder**. The original wrapper is kept as `Intel.RealSense.dll.vv-original` and put back on uninstall. Nothing outside the folder changes.
+
+```bash
+vv realsense install <program-folder> --frames <image-folder> [--set key=value]...
+vv realsense status <program-folder>
+vv realsense uninstall <program-folder>
+```
+
+The program sees one camera (`deviceName`, `serial`). Color frames are the files in the image folder, in the order of the number at the start of each file name. Depth is not measured: it is a plane at `depthMm`, and when a YOLO segmentation label (`.txt`) with the image's name exists, its polygons are brought `objectHeightMm` nearer. Values `--set` can change:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `pattern` | `*.png` | Image file name pattern |
+| `holdMs` | 3000 | How long each image is shown |
+| `advanceOnTimeoutMs` | 0 | When not 0, the image changes after each frame request made with this timeout, instead of by time. Use it when a program's inspection grab and live preview use different timeouts, so each inspection gets the next image |
+| `depthMm`, `objectHeightMm` | 800, 40 | Background distance and labeled object height (mm) |
+| `fx` | 910 | Focal length in pixels at 1280 wide |
+| `deviceName`, `serial` | `Intel RealSense D435I`, `VV0000000001` | Device name and serial the program sees |
+| `labels` | `true` | `false` ignores the labels |
+
+`realsense.vv.log` in the program's folder records which image each inspection received. The stand-in is for .NET Framework 4.8 programs.
+
 ### Connecting MX Component programs (no code or setting changes)
 
 Programs that use MX Component (`ActUtlType`, `ActProgType`, 64-bit `ActUtlType64`, `ActProgType64`) connect to the virtual PLC without being rebuilt. A replacement DLL with the same interfaces connects to the virtual PLC over the MC protocol.

@@ -713,5 +713,12 @@
   "임시": "placeholder",
   "주소를 코드에서 찾지 못한 태그에는 임시 주소를 넣었습니다. 현장 주소로 바꾸거나, 프로그램 설정 파일을 settings-suggestion.ini처럼 맞추세요(프로그램 사본에서).": "Tags whose address is not in the code got placeholder addresses. Replace them with the site's addresses, or set the program's settings file as in settings-suggestion.ini (in a copy of the program).",
   "{0}의 레코드 필드: {1}": "Record fields of {0}: {1}",
-  "{0}: absentForMs는 0보다 커야 합니다.": "{0}: absentForMs must be greater than 0."
+  "{0}: absentForMs는 0보다 커야 합니다.": "{0}: absentForMs must be greater than 0.",
+  "--frames에 이미지 폴더를 지정하세요.": "Give the image folder with --frames.",
+  "Intel.RealSense.dll 대체본을 찾을 수 없습니다. 개발 환경이면 src/VirtualVision.RealSense를 먼저 빌드하세요.": "VirtualVision's Intel.RealSense.dll was not found. In a development checkout, build src/VirtualVision.RealSense first.",
+  "설치했습니다: 프로그램이 카메라 대신 {0}의 이미지를 받습니다.": "Installed: the program receives the images in {0} instead of a camera.",
+  "원래 있던 Intel.RealSense.dll은 {0}으로 보관했고, 제거하면 되돌립니다.": "The original Intel.RealSense.dll was kept as {0} and is put back on uninstall.",
+  "VirtualVision Intel.RealSense.dll 설치됨, 이미지: {0}": "VirtualVision Intel.RealSense.dll installed, images: {0}",
+  "폴더: {0}": "Folder: {0}",
+  "--set은 키=값 형식입니다. 예: --set holdMs=2000": "--set takes key=value, for example --set holdMs=2000"
 }

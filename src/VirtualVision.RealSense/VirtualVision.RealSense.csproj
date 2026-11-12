@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    VirtualVision's stand-in for the Intel RealSense .NET wrapper (Intel.RealSense.dll). Placed next to a program built
+    against the wrapper, it serves image files as camera frames, so the program's capture and inspection sequence can run
+    without a camera. Same assembly name as the wrapper, which is not strong-named, so the program binds to it unchanged.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>Intel.RealSense</AssemblyName>
+    <RootNamespace>Intel.RealSense</RootNamespace>
+    <AssemblyVersion>2.45.1.0</AssemblyVersion>
+    <FileVersion>2.45.1.0</FileVersion>
+    <Description>VirtualVision stand-in for Intel.RealSense.dll: frames from image files.</Description>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <!-- The public API mirrors the wrapper's names (fields such as fx, ppx); its documentation is the wrapper's. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+</Project>
