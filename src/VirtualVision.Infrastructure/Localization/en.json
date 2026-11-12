@@ -712,5 +712,6 @@
   "읽음 (PLC가 씀)": "reads (the PLC sets it)",
   "임시": "placeholder",
   "주소를 코드에서 찾지 못한 태그에는 임시 주소를 넣었습니다. 현장 주소로 바꾸거나, 프로그램 설정 파일을 settings-suggestion.ini처럼 맞추세요(프로그램 사본에서).": "Tags whose address is not in the code got placeholder addresses. Replace them with the site's addresses, or set the program's settings file as in settings-suggestion.ini (in a copy of the program).",
-  "{0}의 레코드 필드: {1}": "Record fields of {0}: {1}"
+  "{0}의 레코드 필드: {1}": "Record fields of {0}: {1}",
+  "{0}: absentForMs는 0보다 커야 합니다.": "{0}: absentForMs must be greater than 0."
 }

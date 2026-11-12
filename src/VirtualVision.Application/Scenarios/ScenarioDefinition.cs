@@ -154,6 +154,9 @@ public sealed class WaitMessageStep : DeviceStep
     /// skipped because a later reply supersedes it.
     /// </summary>
     public string? AlsoCompletedBy { get; set; }
+
+    /// <summary>When set, the step checks the opposite: no such message for this long, or it fails.</summary>
+    public double? AbsentForMs { get; set; }
 }
 
 /// <summary>Simulates a message from a device's peer, so that a scenario can run without external programs.</summary>
@@ -220,6 +223,12 @@ public sealed class LaunchStep : ProgramStep
 
     /// <summary>Working directory; the executable's folder when absent.</summary>
     public string? WorkingDirectory { get; set; }
+
+    /// <summary>False for a program without a window (a console or background program): ready once started.</summary>
+    public bool? WaitForWindow { get; set; }
+
+    /// <summary>Dialogs to answer by themselves for as long as the program runs, such as a missing camera notice.</summary>
+    public List<VirtualVision.Infrastructure.Programs.DialogRule>? Dialogs { get; set; }
 }
 
 /// <summary>
@@ -256,6 +265,9 @@ public sealed class WaitLogStep : ProgramStep
 
     /// <summary>The file's encoding, such as "ks_c_5601-1987" for Korean ANSI. UTF-8 when absent.</summary>
     public string? Encoding { get; set; }
+
+    /// <summary>When set, the step checks the opposite: no such line for this long, or it fails.</summary>
+    public double? AbsentForMs { get; set; }
 }
 
 /// <summary>

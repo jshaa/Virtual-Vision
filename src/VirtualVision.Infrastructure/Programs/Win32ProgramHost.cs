@@ -42,6 +42,80 @@ public sealed class Win32ProgramHost : IProgramHost
     public event Action<string, int>? ExitedUnexpectedly;
 
     /// <inheritdoc />
+    public event Action<string, string, string>? DialogAnswered;
+
+    /// <inheritdoc />
+    public void AnswerDialogs(string name, IReadOnlyList<DialogRule> rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        var entry = Require(name);
+        entry.DialogTimer?.Dispose();
+        if (rules.Count == 0)
+        {
+            return;
+        }
+
+        entry.DialogTimer = new Timer(_ => AnswerOnce(entry, rules), null, 0, 300);
+    }
+
+    // Looks at the program's windows other than its main one and presses the rule's button on a match. Runs on a timer
+    // thread; posted clicks do not wait for the program.
+    private void AnswerOnce(Entry entry, IReadOnlyList<DialogRule> rules)
+    {
+        if (!Monitor.TryEnter(entry.DialogGate))
+        {
+            return;
+        }
+
+        try
+        {
+            if (HasExited(entry.Process))
+            {
+                return;
+            }
+
+            entry.Process.Refresh();
+            var main = entry.Process.MainWindowHandle;
+            foreach (var window in NativeMethods.TopWindows(entry.Process.Id).Where(w => w != main))
+            {
+                var children = NativeMethods.Children(window);
+                string Read(IntPtr h)
+                {
+                    try
+                    {
+                        return Text(h, "dialog");
+                    }
+                    catch (ProgramControlException)
+                    {
+                        return string.Empty;
+                    }
+                }
+
+                var texts = children.Select(Read).Prepend(Read(window)).ToList();
+                var all = string.Join(" ", texts);
+                foreach (var rule in rules)
+                {
+                    if (rule.Contains.Length == 0 || !all.Contains(rule.Contains, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var button = children.FirstOrDefault(c => string.Equals(Normalize(Read(c)), Normalize(rule.Click), StringComparison.OrdinalIgnoreCase));
+                    if (button != IntPtr.Zero && NativeMethods.PostMessage(button, NativeMethods.BmClick, IntPtr.Zero, IntPtr.Zero))
+                    {
+                        DialogAnswered?.Invoke(entry.Name, texts.FirstOrDefault(t => t.Length > 0) ?? string.Empty, rule.Click);
+                        break;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Monitor.Exit(entry.DialogGate);
+        }
+    }
+
+    /// <inheritdoc />
     public int Launch(string name, string path, string? arguments, string? workingDirectory)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
@@ -186,6 +260,7 @@ public sealed class Win32ProgramHost : IProgramHost
         }
 
         entry.Stopping = true;
+        entry.DialogTimer?.Dispose();
         var process = entry.Process;
         if (!HasExited(process))
         {
@@ -454,6 +529,10 @@ public sealed class Win32ProgramHost : IProgramHost
         public string WorkingDirectory { get; } = workingDirectory;
 
         public volatile bool Stopping;
+
+        public Timer? DialogTimer { get; set; }
+
+        public object DialogGate { get; } = new();
 
         public Dictionary<string, IReadOnlyList<string>> Screens { get; } = new(StringComparer.Ordinal);
 

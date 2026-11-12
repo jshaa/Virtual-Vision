@@ -253,14 +253,14 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 | `setIo` | `device`, `channel`, `output`, `level` | IO 출력 |
 | `waitIo` | `device`, `channel`, `output`, `level` | IO 대기 |
 | `send` | `device`, `payload` | 텍스트 송신 |
-| `waitMessage` | `device`, `equals`, `alsoCompletedBy`(선택) | 텍스트 대기. 먼저 도착한 메시지도 놓치지 않음 |
+| `waitMessage` | `device`, `equals`, `alsoCompletedBy`(선택), `absentForMs`(선택) | 텍스트 대기. 먼저 도착한 메시지도 놓치지 않음. `absentForMs`를 주면 그 시간 동안 오지 않아야 통과 |
 | `inject` | `device`, `payload` | 상대방 메시지 시뮬레이션 |
 | `waitSignal` | `name` | 외부 프로그램의 `Report.Signal` 대기 |
 | `fault` | `device`, `kind`, `probability`, `count`, `magnitude`, `text`, `onlyInCycle` | 오류 주입 |
 | `parallel` | `branches` | 동시 실행. 첫 실패가 나머지를 취소 |
-| `launch` | `program`, `path`, `arguments`, `workingDirectory` | 시험 대상 프로그램 실행. 주 창이 뜨면 완료 |
+| `launch` | `program`, `path`, `arguments`, `workingDirectory`, `waitForWindow`, `dialogs` | 시험 대상 프로그램 실행. 주 창이 뜨면 완료(`waitForWindow: false`면 시작 즉시) |
 | `ui` | `program`, `action`(click, setText), `control`, `text` | 대상 프로그램의 버튼 클릭, 입력란 채우기 |
-| `waitLog` | `program`, `contains`, `control` 또는 `file`, `encoding` | 대상 프로그램 로그에 문구가 나올 때까지 대기 |
+| `waitLog` | `program`, `contains`, `control` 또는 `file`, `encoding`, `absentForMs` | 대상 프로그램 로그에 문구가 나올 때까지 대기. `absentForMs`를 주면 반대로 그 시간 동안 나오지 않아야 통과 |
 | `stopProgram` | `program`, `force`, `waitMs` | 대상 프로그램을 사용자처럼 닫음. `force` 없이 안 닫히면 실패 |
 
 공통 필드: `id`(리포트 이름), `timeoutMs`, `startsCycle`.
@@ -272,6 +272,7 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 - `waitLog`는 `waitMessage`처럼 읽은 줄을 소비합니다. 같은 문구를 두 번 기다리면 로그에도 두 번 나와야 합니다. 화면 로그가 오래된 줄을 지워도 새 줄만 찾습니다.
 - 사이클 중 대상 프로그램이 스스로 종료되면(크래시) 그 사이클은 "대상 프로그램 '이름'이 예기치 않게 종료됨 (종료 코드 n)"으로 실패합니다.
 - 실행이 끝나면 시나리오가 띄운 프로그램을 닫습니다(닫기 요청 후 3초 안에 안 닫히면 강제 종료).
+- `dialogs`: 카메라 SDK나 라이선스 안내처럼 장비가 없어 뜨는 창에 자동으로 답합니다. 예: `"dialogs": [ { "contains": "SetResourceName", "click": "아니요(N)" } ]`. 주 창이 아닌 창의 글자에 `contains`가 들어 있으면 `click` 버튼을 누르고 트레이스에 `program.dialog`로 남깁니다. `&` 단축키 표시는 무시합니다.
 
 ```json
 "setup": [

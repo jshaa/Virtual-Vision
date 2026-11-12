@@ -119,6 +119,7 @@ public sealed class ScenarioRunner
         if (_programs is not null)
         {
             _programs.ExitedUnexpectedly += OnProgramExitedOffEngine;
+            _programs.DialogAnswered += OnDialogAnsweredOffEngine;
         }
 
         _engine.Publish(TraceSource, "run.start", _scenario.Name);
@@ -194,6 +195,7 @@ public sealed class ScenarioRunner
         if (_programs is not null)
         {
             _programs.ExitedUnexpectedly -= OnProgramExitedOffEngine;
+            _programs.DialogAnswered -= OnDialogAnsweredOffEngine;
         }
 
         _engine.Publish(TraceSource, "run.end", reason ?? string.Empty);
@@ -327,6 +329,12 @@ public sealed class ScenarioRunner
         // A cycle's start trigger may wait indefinitely, and so may everything nested inside it.
         var waitsFreely = unlimited || step.StartsCycle;
         var limit = waitsFreely ? null : step.TimeoutMs ?? (double?)_scenario.Cycle.StepTimeoutMs;
+
+        // A step that checks something stays absent lasts that long, so the default limit must not cut it short.
+        if (step.TimeoutMs is null && limit is { } defaultLimit && AbsentFor(step) is { } absent)
+        {
+            limit = Math.Max(defaultLimit, absent + 2000);
+        }
         StartStep(step, name, limit, waitsFreely, outcome =>
         {
             if (outcome.Status != CycleStatus.Ok)
@@ -574,8 +582,37 @@ public sealed class ScenarioRunner
             }
         });
 
-        CallProgram(run, () => _programs!.Launch(s.Program, path, s.Arguments, directory), _ => WaitForWindow());
+        CallProgram(run, () =>
+        {
+            var id = _programs!.Launch(s.Program, path, s.Arguments, directory);
+            if (s.Dialogs is { Count: > 0 } dialogs)
+            {
+                _programs.AnswerDialogs(s.Program, dialogs);
+            }
+
+            return id;
+        }, _ =>
+        {
+            if (s.WaitForWindow == false)
+            {
+                _engine.Publish(TraceSource, "program.ready", s.Program);
+                run.Succeed();
+                return;
+            }
+
+            WaitForWindow();
+        });
     }
+
+    private static double? AbsentFor(ScenarioStep step) => step switch
+    {
+        WaitLogStep { AbsentForMs: { } ms } => ms,
+        WaitMessageStep { AbsentForMs: { } ms } => ms,
+        _ => null,
+    };
+
+    private void OnDialogAnsweredOffEngine(string program, string dialog, string button) =>
+        _engine.Post(() => _engine.Publish(TraceSource, "program.dialog", $"{program} [{dialog}] {button}"));
 
     private void ExecuteWaitLog(WaitLogStep s, StepRun run)
     {
@@ -601,9 +638,30 @@ public sealed class ScenarioRunner
         }
 
         var slot = NewPollSlot(run);
+        var started = _engine.Now;
         void Read() => CallProgram(run, () => (Lines: _programs!.ReadNewLogLines(s.Program, source), State: _programs.GetState(s.Program)), read =>
         {
             lines.AddRange(read.Lines);
+            if (s.AbsentForMs is { } absentMs)
+            {
+                var index = lines.FindIndex(line => line.Contains(s.Contains, StringComparison.Ordinal));
+                if (index >= 0)
+                {
+                    _engine.Publish(TraceSource, "program.log", $"{s.Program} {lines[index]}");
+                    run.Complete(new StepOutcome(CycleStatus.Failed, $"{s.Program}: 나오면 안 되는 로그가 나왔습니다: {lines[index]}"));
+                }
+                else if ((_engine.Now - started).TotalMilliseconds >= absentMs || read.State.Exited)
+                {
+                    run.Succeed();
+                }
+                else
+                {
+                    PollProgram(slot, run, Read);
+                }
+
+                return;
+            }
+
             if (TryTake())
             {
                 run.Succeed();
@@ -618,7 +676,7 @@ public sealed class ScenarioRunner
             }
         });
 
-        if (TryTake())
+        if (s.AbsentForMs is null && TryTake())
         {
             run.Succeed();
             return;
@@ -734,6 +792,29 @@ public sealed class ScenarioRunner
     private void ExecuteWaitMessage(WaitMessageStep s, StepRun run)
     {
         var inbox = _inboxes[s.Device];
+        if (s.AbsentForMs is { } absentMs)
+        {
+            void Refuse()
+            {
+                if (inbox.TryTake(s.EqualsText, null))
+                {
+                    run.Complete(new StepOutcome(CycleStatus.Failed, $"{s.Device}: 오면 안 되는 메시지가 왔습니다: {s.EqualsText}"));
+                }
+            }
+
+            Refuse();
+            if (run.IsDone)
+            {
+                return;
+            }
+
+            inbox.Arrived += Refuse;
+            run.OnCleanup(() => inbox.Arrived -= Refuse);
+            var done = _engine.Schedule(SimDuration.FromMilliseconds(absentMs), run.Succeed);
+            run.OnCleanup(() => _engine.Cancel(done));
+            return;
+        }
+
         bool TryComplete()
         {
             var taken = inbox.TryTake(s.EqualsText, s.AlsoCompletedBy);
@@ -991,6 +1072,9 @@ public static class ScenarioValidator
                         errors.Add(Loc.F("{0}: setText에는 text가 필요합니다.", name));
                     }
 
+                    break;
+                case WaitLogStep { AbsentForMs: <= 0 }:
+                    errors.Add(Loc.F("{0}: absentForMs는 0보다 커야 합니다.", name));
                     break;
                 case WaitLogStep s:
                     if (string.IsNullOrEmpty(s.Contains))

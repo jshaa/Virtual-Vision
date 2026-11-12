@@ -169,6 +169,26 @@ public sealed class Win32ProgramHostTests : IDisposable
     }
 
     [Fact]
+    public void ADialogMatchingARule_IsAnsweredByItself()
+    {
+        using var host = Started();
+        var answered = new List<string>();
+        host.DialogAnswered += (_, dialog, button) =>
+        {
+            lock (answered)
+            {
+                answered.Add($"{dialog}|{button}");
+            }
+        };
+        host.AnswerDialogs("t", [new DialogRule { Contains = "frame grabber", Click = "Skip" }]);
+
+        host.Click("t", "name:btnDialog");
+
+        Assert.Contains("dialog: skip", Collect(host, new LogSource("name:txtLog", null), "dialog:"));
+        Assert.Equal("Camera SDK|Skip", Assert.Single(answered));
+    }
+
+    [Fact]
     public void AMissingExecutable_IsReportedBeforeAnythingStarts()
     {
         using var host = new Win32ProgramHost();

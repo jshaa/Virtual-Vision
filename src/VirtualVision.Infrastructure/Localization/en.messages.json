@@ -53,5 +53,7 @@
   "응답하지 않습니다: {0}": "Not responding: {0}",
   "프로그램이 종료되어 조작할 수 없습니다: {0}": "The program has exited and cannot be operated: {0}",
   "컨트롤을 찾을 수 없습니다: {0}": "Control not found: {0}",
-  "시작하지 않은 프로그램입니다: {0}": "No program was started under this name: {0}"
+  "시작하지 않은 프로그램입니다: {0}": "No program was started under this name: {0}",
+  "{0}: 나오면 안 되는 로그가 나왔습니다: {1}": "{0}: a log line that must not appear did: {1}",
+  "{0}: 오면 안 되는 메시지가 왔습니다: {1}": "{0}: a message that must not arrive did: {1}"
 }

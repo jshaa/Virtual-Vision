@@ -32,6 +32,16 @@ public sealed class ProgramStepTests
 
         public event Action<string, int>? ExitedUnexpectedly;
 
+        public event Action<string, string, string>? DialogAnswered;
+
+        public IReadOnlyList<DialogRule> Rules { get; private set; } = [];
+
+        public void AnswerDialogs(string name, IReadOnlyList<DialogRule> rules)
+        {
+            Rules = rules;
+            DialogAnswered?.Invoke(name, "Camera SDK: no frame grabber", rules[0].Click);
+        }
+
         public int Launch(string name, string path, string? arguments, string? workingDirectory)
         {
             Calls.Add($"launch {name}");
@@ -227,6 +237,46 @@ public sealed class ProgramStepTests
         Run(scenario, programs);
 
         Assert.Equal(Path.Combine(Path.GetTempPath(), "scenarios", "app.exe"), programs.LaunchedPath);
+    }
+
+    [Fact]
+    public void AbsentLog_PassesWhenTheLineStaysAway_AndFailsWhenItAppears()
+    {
+        var quiet = new FakePrograms();
+        var (passed, _) = Run(Scenario([Launch()], new WaitLogStep { Program = "app", Control = "name:txtLog", Contains = "PICKING_READY", AbsentForMs = 3000 }), quiet);
+        Assert.Equal(1, passed.Statistics.OkCycles);
+
+        var noisy = new FakePrograms();
+        var (failed, _) = Run(Scenario(
+            [Launch()],
+            new UiStep { Program = "app", Control = "PICKING_READY" },
+            new WaitLogStep { Program = "app", Control = "name:txtLog", Contains = "PICKING_READY", AbsentForMs = 3000 }), noisy);
+        Assert.Equal("app: 나오면 안 되는 로그가 나왔습니다: [UI] PICKING_READY pressed", failed.Failures[0].Failure);
+    }
+
+    [Fact]
+    public void AbsentLog_LongerThanTheStepLimit_IsNotCutShort()
+    {
+        var scenario = Scenario([Launch()], new WaitLogStep { Program = "app", Control = "name:txtLog", Contains = "x", AbsentForMs = 12000 });
+
+        var (result, _) = Run(scenario, new FakePrograms());
+
+        Assert.Equal(1, result.Statistics.OkCycles);
+    }
+
+    [Fact]
+    public void AProgramWithoutAWindow_IsReadyOnceStarted_AndDialogRulesReachTheHost()
+    {
+        var programs = new FakePrograms { LooksBeforeWindow = int.MaxValue };
+        var launch = Launch();
+        launch.WaitForWindow = false;
+        launch.Dialogs = [new DialogRule { Contains = "frame grabber", Click = "No" }];
+
+        var (result, trace) = Run(Scenario([launch], new DelayStep { Ms = 10 }), programs);
+
+        Assert.Equal(1, result.Statistics.OkCycles);
+        Assert.Equal("frame grabber", Assert.Single(programs.Rules).Contains);
+        Assert.Contains("program.dialog app [Camera SDK: no frame grabber] No", trace);
     }
 
     [Fact]

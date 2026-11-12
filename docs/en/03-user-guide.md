@@ -256,14 +256,14 @@ On the **Scenario** tab, **Steps** builds a scenario without writing JSON. Start
 | `setIo` | `device`, `channel`, `output`, `level` | Sets an IO output |
 | `waitIo` | `device`, `channel`, `output`, `level` | Waits for an IO level |
 | `send` | `device`, `payload` | Sends text |
-| `waitMessage` | `device`, `equals`, `alsoCompletedBy` (optional) | Waits for text. Messages that arrived earlier are not missed |
+| `waitMessage` | `device`, `equals`, `alsoCompletedBy` (optional), `absentForMs` (optional) | Waits for text. Messages that arrived earlier are not missed. With `absentForMs`, passes only if it does not arrive for that long |
 | `inject` | `device`, `payload` | Simulates a message from the other side |
 | `waitSignal` | `name` | Waits for `Report.Signal` from an external program |
 | `fault` | `device`, `kind`, `probability`, `count`, `magnitude`, `text`, `onlyInCycle` | Injects a fault |
 | `parallel` | `branches` | Runs branches together. The first failure cancels the rest |
-| `launch` | `program`, `path`, `arguments`, `workingDirectory` | Starts the program under test. Done once its main window shows |
+| `launch` | `program`, `path`, `arguments`, `workingDirectory`, `waitForWindow`, `dialogs` | Starts the program under test. Done once its main window shows (at once with `waitForWindow: false`) |
 | `ui` | `program`, `action` (click, setText), `control`, `text` | Presses a button or fills a field of the program under test |
-| `waitLog` | `program`, `contains`, `control` or `file`, `encoding` | Waits until the program under test logs a line containing the text |
+| `waitLog` | `program`, `contains`, `control` or `file`, `encoding`, `absentForMs` | Waits until the program under test logs a line containing the text. With `absentForMs`, passes only if no such line appears for that long |
 | `stopProgram` | `program`, `force`, `waitMs` | Closes the program under test as a user would. Fails if it does not close and `force` is not set |
 
 Common fields: `id` (name in reports), `timeoutMs`, `startsCycle`.
@@ -275,6 +275,7 @@ Common fields: `id` (name in reports), `timeoutMs`, `startsCycle`.
 - Like `waitMessage`, `waitLog` consumes the lines it reads: waiting for the same text twice needs it twice in the log. An on-screen log that drops old lines is still followed correctly.
 - If the program under test ends by itself during a cycle (a crash), that cycle fails with the exit code.
 - When the run ends, programs the scenario started are closed (a close request, then ended after 3 seconds).
+- `dialogs` answers windows that appear because equipment is missing, such as a camera SDK or license notice: `"dialogs": [ { "contains": "SetResourceName", "click": "No" } ]`. When a window other than the main one shows `contains`, its `click` button is pressed and `program.dialog` is recorded in the trace. The `&` of a mnemonic is ignored.
 
 ```json
 "setup": [

@@ -10,6 +10,19 @@ public sealed record LogSource(string? Control, string? File, string? Encoding =
     public string Key => Control is not null ? "control:" + Control : "file:" + File;
 }
 
+/// <summary>
+/// A message box the program under test may show that a test should answer by itself, such as a missing camera or license
+/// notice: when a window of the program other than its main window shows the text, its button is pressed.
+/// </summary>
+public sealed class DialogRule
+{
+    /// <summary>Text the dialog shows, in its title or any of its controls.</summary>
+    public string Contains { get; set; } = string.Empty;
+
+    /// <summary>The button to press, by its text (the &amp; of a mnemonic is ignored).</summary>
+    public string Click { get; set; } = string.Empty;
+}
+
 /// <summary>How a target program is doing.</summary>
 /// <param name="ProcessId">Its process id, or 0 before it starts.</param>
 /// <param name="HasWindow">True once it shows a main window, which is taken to mean it has finished starting.</param>
@@ -65,6 +78,14 @@ public interface IProgramHost : IDisposable
 
     /// <summary>Raised from any thread when a started program ends without being stopped through <see cref="Stop"/>.</summary>
     event Action<string, int>? ExitedUnexpectedly;
+
+    /// <summary>Raised from any thread when a dialog was answered by a <see cref="DialogRule"/>: program, dialog text, button.</summary>
+    event Action<string, string, string>? DialogAnswered;
+
+    /// <summary>Answers matching dialogs of a started program from now on, until it is stopped.</summary>
+    /// <param name="name">The program.</param>
+    /// <param name="rules">The dialogs to answer.</param>
+    void AnswerDialogs(string name, IReadOnlyList<DialogRule> rules);
 
     /// <summary>Starts a program under a name. A program already running under that name is stopped first.</summary>
     /// <param name="name">The scenario's name for it.</param>
