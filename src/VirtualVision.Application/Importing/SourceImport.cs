@@ -78,9 +78,29 @@ public static class SourceImport
             }
         }
 
+        WriteSettingsSuggestion(analysis, outputFolder);
         var report = Path.Combine(outputFolder, "import-report.md");
         var toCheck = WriteReport(report, analysis, ports, projectPath, scenarios);
         return new SourceImportResult(projectPath, scenarios, report, toCheck);
+    }
+
+    // Addresses the program reads from its settings file, with the placeholders used in the project: copying these into the
+    // settings of a copy of the program makes it talk to the virtual PLC's tags.
+    private static void WriteSettingsSuggestion(SourceAnalysis analysis, string outputFolder)
+    {
+        var lines = analysis.Plcs.SelectMany(PlcTags).Where(t => t.Finding.IniKey is not null)
+            .GroupBy(t => t.Finding.IniSection)
+            .SelectMany(g => new[] { $"[{g.Key}]" }.Concat(g.Select(t => $"{t.Finding.IniKey}={t.Address}")).Append(string.Empty))
+            .ToList();
+        var path = Path.Combine(outputFolder, "settings-suggestion.ini");
+        if (lines.Count > 0)
+        {
+            File.WriteAllLines(path, lines);
+        }
+        else if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
     }
 
     private static bool IsInside(string path, string folder)
@@ -170,14 +190,7 @@ public static class SourceImport
                     new FaceDefinition
                     {
                         Protocol = "text-tcp",
-                        Settings = new JsonObject
-                        {
-                            ["mode"] = peer.ProgramIsClient ? "server" : "client",
-                            ["host"] = "127.0.0.1",
-                            ["port"] = port,
-                            ["framing"] = peer.Framing,
-                            ["textEncoding"] = peer.Encoding,
-                        },
+                        Settings = FaceSettings(peer, port),
                     },
                 ],
             });
@@ -196,7 +209,91 @@ public static class SourceImport
             });
         }
 
+        foreach (var plc in analysis.Plcs)
+        {
+            project.Devices.Add(new DeviceDefinition
+            {
+                Id = analysis.Plcs.Count == 1 ? "plc" : $"plc{analysis.Plcs.ToList().IndexOf(plc) + 1}",
+                Type = "plc.melsec",
+                DisplayName = "MELSEC PLC (MX Component)",
+                Pose = new Pose { X = 1000, Y = 1300 },
+                Settings = new JsonObject
+                {
+                    ["tags"] = new JsonArray(PlcTags(plc).Select(t => (JsonNode)new JsonObject
+                    {
+                        ["name"] = t.Name,
+                        ["address"] = t.Address,
+                        ["type"] = SourceAnalyzer.IsBitDevice(t.Address) ? "bool" : "int16",
+                    }).ToArray()),
+                },
+                Faces = [new FaceDefinition { Protocol = "mc-protocol", Settings = new JsonObject { ["host"] = "127.0.0.1", ["port"] = 5000 } }],
+            });
+        }
+
         return project;
+    }
+
+    private static JsonObject FaceSettings(TcpPeerFinding peer, int port)
+    {
+        var settings = new JsonObject
+        {
+            ["mode"] = peer.ProgramIsClient ? "server" : "client",
+            ["host"] = "127.0.0.1",
+            ["port"] = port,
+            ["framing"] = peer.Framing,
+            ["textEncoding"] = peer.Encoding,
+        };
+        if (!peer.ProgramIsClient)
+        {
+            // The program may still be starting when the run begins: keep trying for a while.
+            settings["maxAttempts"] = 60;
+            settings["retryDelayMs"] = 1000;
+        }
+
+        if (peer.Fields is { Count: > 0 } fields)
+        {
+            settings["fields"] = new JsonArray(fields.Select(f =>
+            {
+                var field = new JsonObject { ["name"] = f.Name, ["type"] = f.Type };
+                if (f.Length > 0)
+                {
+                    field["length"] = f.Length;
+                }
+
+                if (f.Default is { } initial)
+                {
+                    field["default"] = initial;
+                }
+
+                return (JsonNode)field;
+            }).ToArray());
+        }
+
+        return settings;
+    }
+
+    /// <summary>A PLC tag with the address to use: the one in the code, or a placeholder in a free range.</summary>
+    private sealed record PlcTag(string Name, string Address, bool Placeholder, PlcTagFinding Finding);
+
+    // Placeholders: bits from M1000, words from D1000. Names that say DATA, COUNT, NO, NUM, VALUE or MODEL are words.
+    private static List<PlcTag> PlcTags(PlcFinding plc)
+    {
+        var bit = 1000;
+        var word = 1000;
+        var tags = new List<PlcTag>();
+        foreach (var tag in plc.Tags)
+        {
+            if (tag.Address.Value is { } address)
+            {
+                tags.Add(new PlcTag(Safe(tag.Name), address, false, tag));
+                continue;
+            }
+
+            var isWord = System.Text.RegularExpressions.Regex.IsMatch(tag.Name, "(DATA|INFO|COUNT|_NO|NUM|VALUE|CODE|RESULT)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            tags.Add(new PlcTag(Safe(tag.Name), isWord ? $"D{word++}" : $"M{bit++}", true, tag));
+        }
+
+        return tags;
     }
 
     private static ScenarioDefinition BuildNormal(SourceAnalysis analysis, Dictionary<string, (TcpPeerFinding Peer, int Port, bool Placeholder)> ports)
@@ -237,6 +334,28 @@ public static class SourceImport
                     MessageDirection.ProgramSends => new WaitMessageStep { Id = $"{id}: wait {message.Text} (draft)", Device = id, EqualsText = message.Text },
                     _ => new SendStep { Id = $"{id}: send {message.Text} (draft)", Device = id, Payload = message.Text },
                 });
+            }
+        }
+
+        foreach (var plc in analysis.Plcs)
+        {
+            var id = analysis.Plcs.Count == 1 ? "plc" : $"plc{analysis.Plcs.ToList().IndexOf(plc) + 1}";
+            foreach (var tag in PlcTags(plc))
+            {
+                // What the program writes is its output, even if it also reads it back for display.
+                if (!SourceAnalyzer.IsBitDevice(tag.Address))
+                {
+                    continue;
+                }
+
+                if (tag.Finding.ProgramWrites)
+                {
+                    scenario.Steps.Add(new WaitTagStep { Id = $"{id}: wait {tag.Name} ON (draft)", Device = id, Tag = tag.Name, EqualsValue = 1 });
+                }
+                else if (tag.Finding.ProgramReads)
+                {
+                    scenario.Steps.Add(new SetTagStep { Id = $"{id}: {tag.Name} ON (draft)", Device = id, Tag = tag.Name, Value = 1 });
+                }
             }
         }
 
@@ -314,6 +433,13 @@ public static class SourceImport
         }
 
         text.AppendLine();
+        foreach (var (id, (peer, _, _)) in ports.Where(p => p.Value.Peer.Fields is { Count: > 0 }))
+        {
+            text.AppendLine();
+            text.AppendLine(Loc.F("{0}의 레코드 필드: {1}", id, string.Join(", ", peer.Fields!.Select(f => f.Length > 0 ? $"{f.Name}:{f.Type}[{f.Length}]" : $"{f.Name}:{f.Type}"))));
+        }
+
+        text.AppendLine();
         text.AppendLine(Loc.T("프로그램의 장비 주소를 127.0.0.1로 바꿔야 가상 장치에 연결됩니다. '주소 설정 위치'를 보세요."));
         text.AppendLine();
 
@@ -342,6 +468,30 @@ public static class SourceImport
         text.AppendLine();
         text.AppendLine(Loc.T("정상 시나리오의 단계 순서는 소스에 나온 순서로 만든 초안입니다. 실제 시퀀스 순서로 고치세요."));
         text.AppendLine();
+
+        foreach (var plc in analysis.Plcs)
+        {
+            text.AppendLine(Loc.T("## PLC (MX Component)"));
+            text.AppendLine();
+            text.AppendLine(Loc.F("프로그램이 MX Component({0})로 PLC에 접속합니다. `vv mx install`로 가상 PLC에 연결하세요. 논리 국번: {1}", plc.Library, plc.Station.Value is { Length: > 0 } station ? station : Loc.T("설정 파일에서 읽음 (확인 필요)")));
+            text.AppendLine();
+            text.AppendLine(Loc.T("| 태그 | 주소 | 프로그램 동작 | 주소 근거 | 위치 |"));
+            text.AppendLine("|---|---|---|---|---|");
+            foreach (var tag in PlcTags(plc))
+            {
+                toCheck += tag.Placeholder ? 1 : 0;
+                var use = tag.Finding.ProgramWrites ? Loc.T("씀 (PLC가 기다림)") : Loc.T("읽음 (PLC가 씀)");
+                var source = tag.Finding.IniKey is { } key ? $"INI [{tag.Finding.IniSection}] {key}" : Cell(string.Join(" → ", tag.Finding.Address.Trail));
+                text.AppendLine($"| {tag.Name} | {tag.Address} {(tag.Placeholder ? "(" + Loc.T("임시") + ")" : string.Empty)} | {use} | {source} | {tag.Finding.Where} |");
+            }
+
+            text.AppendLine();
+            if (PlcTags(plc).Any(t => t.Placeholder))
+            {
+                text.AppendLine(Loc.T("주소를 코드에서 찾지 못한 태그에는 임시 주소를 넣었습니다. 현장 주소로 바꾸거나, 프로그램 설정 파일을 settings-suggestion.ini처럼 맞추세요(프로그램 사본에서)."));
+                text.AppendLine();
+            }
+        }
 
         text.AppendLine(Loc.T("## 화면 컨트롤"));
         text.AppendLine();

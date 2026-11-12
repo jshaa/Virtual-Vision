@@ -704,5 +704,13 @@
   "폴더: {0} ({1})": "Folder: {0} ({1})",
   "VirtualVision cdio.dll 설치됨, 연결: {0}": "VirtualVision cdio.dll installed, connecting to {0}",
   "설치되어 있지 않습니다.": "Not installed.",
-  "--arch는 x86 또는 x64입니다.": "--arch is x86 or x64."
+  "--arch는 x86 또는 x64입니다.": "--arch is x86 or x64.",
+  "프로그램이 MX Component({0})로 PLC에 접속합니다. `vv mx install`로 가상 PLC에 연결하세요. 논리 국번: {1}": "The program reaches the PLC through MX Component ({0}). Connect it to the virtual PLC with `vv mx install`. Logical station: {1}",
+  "설정 파일에서 읽음 (확인 필요)": "read from the settings file (check)",
+  "| 태그 | 주소 | 프로그램 동작 | 주소 근거 | 위치 |": "| Tag | Address | Program | Address source | Where |",
+  "씀 (PLC가 기다림)": "writes (the PLC waits for it)",
+  "읽음 (PLC가 씀)": "reads (the PLC sets it)",
+  "임시": "placeholder",
+  "주소를 코드에서 찾지 못한 태그에는 임시 주소를 넣었습니다. 현장 주소로 바꾸거나, 프로그램 설정 파일을 settings-suggestion.ini처럼 맞추세요(프로그램 사본에서).": "Tags whose address is not in the code got placeholder addresses. Replace them with the site's addresses, or set the program's settings file as in settings-suggestion.ini (in a copy of the program).",
+  "{0}의 레코드 필드: {1}": "Record fields of {0}: {1}"
 }

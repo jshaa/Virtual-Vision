@@ -116,6 +116,70 @@ public sealed class SourceImportTests
         }
     }
 
+    private static string PlcSource => Path.Combine(AppContext.BaseDirectory, "Fixtures", "source-import", "PlcApp");
+
+    [Fact]
+    public void MxComponentTags_GetTheirIniKeys_AndDirectionFromTheCallersOfHelpers()
+    {
+        var plc = Assert.Single(SourceAnalyzer.Analyze(PlcSource).Plcs);
+        var tags = plc.Tags.ToDictionary(t => t.Name);
+
+        Assert.Equal(["USE", "READY", "MODEL_DATA"], plc.Tags.Select(t => t.Name));
+        Assert.Equal(("PLC", "USE"), (tags["USE"].IniSection, tags["USE"].IniKey));
+        Assert.Null(tags["USE"].Address.Value);
+        Assert.False(tags["USE"].ProgramWrites); // Only a test path could write it: no caller passes "USE".
+        Assert.True(tags["READY"].ProgramWrites); // Loop -> Force("READY") -> Bit_ON_OFF.
+        Assert.Equal("D100", tags["MODEL_DATA"].Address.Value);
+        Assert.Equal("3", plc.Station.Value);
+    }
+
+    [Fact]
+    public void ASocketServer_WithARecordClass_GetsStructFraming()
+    {
+        var peer = Assert.Single(SourceAnalyzer.Analyze(PlcSource).Peers);
+
+        Assert.False(peer.ProgramIsClient);
+        Assert.Equal("6000", peer.Port.Value);
+        Assert.Equal("struct", peer.Framing);
+        Assert.Equal(
+            [new StructFieldFinding("index", "int32", 0, "-1"), new StructFieldFinding("name", "text", 16, null), new StructFieldFinding("resultCode", "int16", 0, null)],
+            peer.Fields);
+    }
+
+    [Fact]
+    public void ThePlcDraft_HasTagsAndASettingsSuggestion_AndValidates()
+    {
+        var output = Path.Combine(Path.GetTempPath(), $"vv-import-plc-{Environment.ProcessId}-{Environment.TickCount64}");
+        try
+        {
+            var result = SourceImport.Import(PlcSource, output);
+            var project = ProjectStore.Load(result.Project);
+            var plc = project.Devices.Single(d => d.Type == "plc.melsec");
+
+            Assert.Equal(["USE", "READY", "MODEL_DATA"], plc.Settings!["tags"]!.AsArray().Select(t => t!["name"]!.GetValue<string>()));
+            Assert.Equal("D100", plc.Settings["tags"]![2]!["address"]!.GetValue<string>());
+            Assert.Equal(["[PLC]", "USE=M1000", "READY=M1001", "MODEL_DATA=D100", string.Empty], File.ReadAllLines(Path.Combine(output, "settings-suggestion.ini")));
+            var normal = ScenarioDefinition.Load(result.Scenarios[0]);
+            Assert.Contains(normal.Steps, s => s is SetTagStep { Tag: "USE" });
+            Assert.Contains(normal.Steps, s => s is WaitTagStep { Tag: "READY" });
+
+            var registry = new VirtualVision.Infrastructure.Plugins.DriverRegistry([new VirtualVision.Drivers.MelsecDriver(), new VirtualVision.Drivers.GenericTcpDriver()]);
+            var session = SimulationSession.Create(project, registry);
+            try
+            {
+                Assert.Empty(ScenarioValidator.Validate(normal, session.Host));
+            }
+            finally
+            {
+                session.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+        }
+        finally
+        {
+            Directory.Delete(output, recursive: true);
+        }
+    }
+
     [Fact]
     public void TheOutput_MustBeOutsideTheSource()
     {

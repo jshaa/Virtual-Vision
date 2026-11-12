@@ -33,7 +33,7 @@ public static partial class SourceAnalyzer
         var files = SourceFiles(root).ToList();
         var trees = files.Select(f => CSharpSyntaxTree.ParseText(ReadSource(f), path: Path.GetRelativePath(root, f))).ToList();
         var index = new Index(trees);
-        var peers = FindPeers(index);
+        var peers = FindPeers(index).Concat(FindSocketPeers(index)).ToList();
         var messages = FindMessages(index);
         return new SourceAnalysis(
             root,
@@ -43,8 +43,11 @@ public static partial class SourceAnalyzer
             messages,
             FindReplies(messages),
             FindControls(index),
-            FindNatives(root, index),
-            FindExecutable(root));
+            [.. FindNatives(root, index), .. FindSerialPorts(index)],
+            FindExecutable(root))
+        {
+            Plcs = FindPlcs(index),
+        };
     }
 
     // ---- files ----
@@ -336,8 +339,26 @@ public static partial class SourceAnalyzer
             }
         }
 
-        // A field or constant, anywhere: its initializer, then any assignment to it.
-        foreach (var initializer in index.Fields.GetValueOrDefault(name, []))
+        // A field or constant: its initializer, then any assignment to it. Cls_Data.RUN means the RUN of Cls_Data, and a bare
+        // RUN the one of the class in hand, so those come first; another class's RUN only when the owner declares none.
+        var qualifier = use is MemberAccessExpressionSyntax access ? LastName(access.Expression) : use.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault()?.Identifier.Text;
+        static string? OwnerOf(SyntaxNode node) => node.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault()?.Identifier.Text;
+        bool InScope(SyntaxNode node, ExpressionSyntax? left) =>
+            OwnerOf(node) == qualifier || (left is MemberAccessExpressionSyntax target && LastName(target.Expression) == qualifier);
+        var fields = index.Fields.GetValueOrDefault(name, []);
+        var assignments = index.Assignments.GetValueOrDefault(name, []).Where(a => !a.Span.Contains(use.Span)).ToList();
+        var ownerDeclares = fields.Any(f => OwnerOf(f) == qualifier) ||
+            index.Trees.SelectMany(t => t.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>()).Any(t => t.Identifier.Text == qualifier &&
+                t.Members.OfType<FieldDeclarationSyntax>().Any(f => f.Declaration.Variables.Any(v => v.Identifier.Text == name)));
+        var scopedFields = fields.Where(f => InScope(f, null)).ToList();
+        var scopedAssignments = assignments.Where(a => InScope(a, a.Left)).ToList();
+        if (!ownerDeclares)
+        {
+            scopedFields.AddRange(fields.Except(scopedFields));
+            scopedAssignments.AddRange(assignments.Except(scopedAssignments));
+        }
+
+        foreach (var initializer in scopedFields)
         {
             var branch = new List<string>();
             var branchCertainty = certainty;
@@ -349,13 +370,8 @@ public static partial class SourceAnalyzer
             }
         }
 
-        foreach (var assignment in index.Assignments.GetValueOrDefault(name, []))
+        foreach (var assignment in scopedAssignments)
         {
-            if (assignment.Span.Contains(use.Span))
-            {
-                continue;
-            }
-
             var branch = new List<string>();
             var branchCertainty = certainty;
             if (Resolve(index, assignment.Right, depth + 1, branch, ref branchCertainty) is { } found)
@@ -753,6 +769,7 @@ public static partial class SourceAnalyzer
         ("Basler|Pylon", "Basler pylon", "-", false),
         ("PhoXi|Photoneo", "Photoneo PhoXi", "-", false),
         ("onnxruntime", "ONNX Runtime (not hardware)", "-", true),
+        ("EziMOTION|Fastech", "Fastech Ezi-MOTION (motion)", "-", false),
     ];
 
     [GeneratedRegex(@"^(kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|comctl32|comdlg32|winmm|ntdll|ws2_32|winspool|version|msvcrt|shlwapi|dwmapi|uxtheme|psapi|setupapi|iphlpapi)(\.dll)?$", RegexOptions.IgnoreCase)]

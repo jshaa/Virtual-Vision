@@ -60,7 +60,35 @@ public sealed record TcpPeerFinding(
     Certainty FramingCertainty,
     string FramingReason,
     string Encoding,
-    SourceLocation Where);
+    SourceLocation Where)
+{
+    /// <summary>The fields of the binary record, when the framing is "struct".</summary>
+    public IReadOnlyList<StructFieldFinding>? Fields { get; init; }
+}
+
+/// <summary>One field of a binary record, in the text TCP plugin's struct terms.</summary>
+/// <param name="Name">The field name.</param>
+/// <param name="Type">int8 to int64, uint8 to uint32, float32, float64 or text.</param>
+/// <param name="Length">Bytes, for text.</param>
+/// <param name="Default">The value the program starts the field with, when not zero.</param>
+public sealed record StructFieldFinding(string Name, string Type, int Length, string? Default);
+
+/// <summary>A PLC device the program reads or writes through MX Component.</summary>
+/// <param name="Name">The name the program uses for it, such as a field holding its address.</param>
+/// <param name="Address">The address, when the code gives it; the trail shows where it comes from.</param>
+/// <param name="ProgramReads">True when the program reads it (the PLC side sets it).</param>
+/// <param name="ProgramWrites">True when the program writes it (the PLC side waits for it).</param>
+/// <param name="IniSection">The settings section the address is read from, if any.</param>
+/// <param name="IniKey">The settings key the address is read from, if any.</param>
+/// <param name="Where">The first access.</param>
+public sealed record PlcTagFinding(string Name, TracedValue Address, bool ProgramReads, bool ProgramWrites, string? IniSection, string? IniKey, SourceLocation Where);
+
+/// <summary>A MELSEC PLC the program talks to through MX Component.</summary>
+/// <param name="Library">The MX Component class it creates.</param>
+/// <param name="Tags">The devices it reads and writes.</param>
+/// <param name="Station">The logical station number.</param>
+/// <param name="Where">Where the MX Component object is created.</param>
+public sealed record PlcFinding(string Library, IReadOnlyList<PlcTagFinding> Tags, TracedValue Station, SourceLocation Where);
 
 /// <summary>A protocol word the program sends or waits for.</summary>
 /// <param name="Text">The text.</param>
@@ -108,4 +136,8 @@ public sealed record SourceAnalysis(
     IReadOnlyList<(string When, string Send)> Replies,
     IReadOnlyList<ControlFinding> Controls,
     IReadOnlyList<NativeFinding> Natives,
-    string? Executable);
+    string? Executable)
+{
+    /// <summary>MELSEC PLCs reached through MX Component.</summary>
+    public IReadOnlyList<PlcFinding> Plcs { get; init; } = [];
+}
