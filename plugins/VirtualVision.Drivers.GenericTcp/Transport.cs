@@ -23,6 +23,35 @@ public interface IByteTransport : IDisposable
     ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// A message on its way to a peer, with how its bytes are to be written. Splitting and merging imitate what TCP does to
+/// writes on a real network, so a receiver that treats one read as one message can be tested.
+/// </summary>
+/// <param name="Text">The message.</param>
+/// <param name="Split">Write the bytes in several pieces with a pause between them.</param>
+/// <param name="PieceBytes">Size of each piece. Zero splits the message in half.</param>
+/// <param name="SplitGapMs">Pause between pieces, long enough for the receiver to read each piece on its own.</param>
+/// <param name="Merge">Hold the bytes and write them together with the next message in one write.</param>
+/// <param name="MergeWaitMs">How long to wait for the next message before writing the held bytes alone.</param>
+public sealed record OutboundMessage(string Text, bool Split = false, int PieceBytes = 0, int SplitGapMs = 50, bool Merge = false, int MergeWaitMs = 1000)
+{
+    /// <summary>Cuts encoded bytes into the pieces a split write sends.</summary>
+    /// <param name="bytes">The encoded message.</param>
+    /// <param name="pieceBytes">Size of each piece. Zero or less splits in half.</param>
+    /// <returns>The pieces, in order. A single piece when the message is too short to split.</returns>
+    public static IReadOnlyList<ReadOnlyMemory<byte>> Pieces(ReadOnlyMemory<byte> bytes, int pieceBytes)
+    {
+        var size = pieceBytes > 0 ? pieceBytes : Math.Max(1, (bytes.Length + 1) / 2);
+        var pieces = new List<ReadOnlyMemory<byte>>();
+        for (var offset = 0; offset < bytes.Length; offset += size)
+        {
+            pieces.Add(bytes.Slice(offset, Math.Min(size, bytes.Length - offset)));
+        }
+
+        return pieces;
+    }
+}
+
 /// <summary>A TCP implementation of <see cref="IByteTransport"/>.</summary>
 public sealed class TcpByteTransport : IByteTransport
 {

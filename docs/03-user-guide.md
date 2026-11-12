@@ -273,6 +273,8 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 | 텍스트 TCP | `disconnect-after-send` | 메시지를 보낸 뒤 연결을 끊기까지의 시간(ms, 기본 100). 상위 장비가 시퀀스 중간에 끊기는 상황 |
 | 텍스트 TCP | `no-auto-reply` | 자동 응답을 보내지 않음. text: 받은 메시지(없으면 모든 자동 응답) |
 | 텍스트 TCP | `auto-reply-delay` | 자동 응답 지연(ms). text: 받은 메시지(없으면 모든 자동 응답) |
+| 텍스트 TCP | `split-outbound` | 다음 송신 메시지를 magnitude 바이트씩(0이면 반으로) 50ms 간격으로 나눠 씀. text: 그 메시지만 |
+| 텍스트 TCP | `merge-outbound` | 다음 송신 메시지를 그다음 메시지와 한 번에 씀. 다음 메시지가 magnitude ms(0이면 1000) 안에 없으면 혼자 씀. text: 그 메시지만 |
 
 공통 필드: `probability`(회당 확률), `count`(횟수, 없으면 무제한). 확률은 시드 기반이라 재현됩니다.
 

@@ -586,6 +586,89 @@ public sealed class GenericTcpTests
     }
 
     [Fact]
+    public void SplitAndMergeFaults_ShapeOnlyTheTargetedMessages()
+    {
+        using var engine = new SimulationEngine();
+        var host = new DeviceHost(engine);
+        var device = new TextTcpDevice("d", new TextTcpOptions());
+        host.Add(device);
+        host.StartDevices();
+        var events = new List<string>();
+        engine.EventPublished += e => events.Add(e.Kind);
+        var sent = new List<OutboundMessage>();
+        device.OnShapedPeerConnected(1, "fake", sent.Add, _ => { });
+
+        host.Faults("d").Arm(new FaultSpec("split-outbound", Count: 1, Magnitude: 2, Text: "INSP"));
+        host.Faults("d").Arm(new FaultSpec("merge-outbound", Count: 1));
+        device.Send("C_OK");
+        device.Send("INSP");
+        device.Send("READY");
+        engine.RunUntil();
+
+        Assert.Equal(
+        [
+            new OutboundMessage("C_OK", Merge: true, MergeWaitMs: 1000),
+            new OutboundMessage("INSP", Split: true, PieceBytes: 2),
+            new OutboundMessage("READY"),
+        ], sent);
+        Assert.Contains("tcp.fault-split", events);
+        Assert.Contains("tcp.fault-merge", events);
+    }
+
+    [Fact]
+    public void Pieces_CutAtTheGivenSize_OrInHalf()
+    {
+        static string[] Cut(string text, int size) =>
+            OutboundMessage.Pieces(Encoding.ASCII.GetBytes(text), size).Select(p => Encoding.ASCII.GetString(p.Span)).ToArray();
+
+        Assert.Equal(["INS", "P"], Cut("INSP", 3));
+        Assert.Equal(["C_O", "K\r\n"], Cut("C_OK\r\n", 0));
+        Assert.Equal(["A"], Cut("A", 0));
+    }
+
+    private sealed class RecordingTransport : IByteTransport
+    {
+        public List<string> Writes { get; } = [];
+
+        public string RemoteDescription => "recording";
+
+        public ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken) => ValueTask.FromResult(0);
+
+        public ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+        {
+            lock (Writes)
+            {
+                Writes.Add(Encoding.ASCII.GetString(data.Span));
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
+    [Fact]
+    public async Task WriteLoop_SplitsIntoSeparateWrites_AndMergesTwoMessagesIntoOne()
+    {
+        var transport = new RecordingTransport();
+        var queue = System.Threading.Channels.Channel.CreateUnbounded<OutboundMessage>();
+        using var session = new CancellationTokenSource();
+        var loop = TextTcpFace.WriteLoopAsync(transport, new ChunkMessageFramer(), queue, session, (_, _) => { });
+
+        queue.Writer.TryWrite(new OutboundMessage("INSP", Split: true, PieceBytes: 2, SplitGapMs: 5));
+        queue.Writer.TryWrite(new OutboundMessage("C_OK", Merge: true));
+        queue.Writer.TryWrite(new OutboundMessage("INSP"));
+        queue.Writer.TryWrite(new OutboundMessage("LAST", Merge: true, MergeWaitMs: 30));
+        await Eventually(() => { lock (transport.Writes) { return transport.Writes.Count == 4; } });
+        queue.Writer.TryComplete();
+        await loop.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(["IN", "SP", "C_OKINSP", "LAST"], transport.Writes);
+    }
+
+    [Fact]
     public void ChunkFramer_EachReadIsOneMessage_AndSendsBareText()
     {
         var framer = new ChunkMessageFramer();

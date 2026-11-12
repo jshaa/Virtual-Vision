@@ -60,7 +60,10 @@ public sealed class TextTcpOptions
 /// the primary, drives the device and receives its output: replies always reach the same peer that sent the request.
 /// Supported faults: drop-inbound (the next messages are ignored), inbound-delay (Magnitude = ms),
 /// disconnect-after-send (Magnitude = ms before closing), no-auto-reply (an automatic reply is not sent; Text limits it
-/// to one received message) and auto-reply-delay (Magnitude = ms; Text likewise).
+/// to one received message), auto-reply-delay (Magnitude = ms; Text likewise), split-outbound (the next message sent is
+/// written in pieces of Magnitude bytes, in half when 0, 50 ms apart; Text limits it to one message) and merge-outbound (the
+/// next message sent is held and written in one write with the message after it, or alone after Magnitude ms, 1000 when
+/// 0; Text likewise).
 /// </summary>
 public sealed class TextTcpDevice : VirtualDeviceBase, IMessageChannel, IManualControl
 {
@@ -129,7 +132,17 @@ public sealed class TextTcpDevice : VirtualDeviceBase, IMessageChannel, IManualC
     /// <param name="description">Remote address, for display.</param>
     /// <param name="send">Queues text for this peer. Must not block.</param>
     /// <param name="close">Closes this peer's connection. Must not block.</param>
-    public void OnPeerConnected(long peerId, string description, Action<string> send, Action<string> close)
+    public void OnPeerConnected(long peerId, string description, Action<string> send, Action<string> close) =>
+        OnShapedPeerConnected(peerId, description, m => send(m.Text), close);
+
+    /// <summary>
+    /// Records a new peer whose connection can split and merge writes. Called by the face on the engine thread.
+    /// </summary>
+    /// <param name="peerId">Unique peer id.</param>
+    /// <param name="description">Remote address, for display.</param>
+    /// <param name="send">Queues a message for this peer, with how to write it. Must not block.</param>
+    /// <param name="close">Closes this peer's connection. Must not block.</param>
+    public void OnShapedPeerConnected(long peerId, string description, Action<OutboundMessage> send, Action<string> close)
     {
         _peers.Add(new Peer(peerId, description, send, close));
         Context.Events.Publish("tcp.connected", $"#{peerId}");
@@ -310,7 +323,7 @@ public sealed class TextTcpDevice : VirtualDeviceBase, IMessageChannel, IManualC
     {
         _txCount++;
         Context.Events.Publish("tcp.tx", $"#{peer.Id} {message}");
-        peer.Send(message);
+        peer.Send(Shape(peer, message));
 
         // The connection drops right after a message, as when the real host crashes or a cable is pulled mid-sequence.
         // A short pause first (magnitude in ms, 100 by default) lets the message itself reach the peer.
@@ -323,6 +336,24 @@ public sealed class TextTcpDevice : VirtualDeviceBase, IMessageChannel, IManualC
                 peer.Close("주입한 연결 끊김" /* NoLoc: recorded in the trace, identical in every language */);
             });
         }
+    }
+
+    // Decided here, on the engine thread, so whether a message is split or merged follows the seed like every other fault.
+    private OutboundMessage Shape(Peer peer, string message)
+    {
+        if (Targets("split-outbound", message) && Context.Faults.TryFire("split-outbound", out var split))
+        {
+            Context.Events.Publish("tcp.fault-split", $"#{peer.Id} {message}", SimEventSeverity.Warning);
+            return new OutboundMessage(message, Split: true, PieceBytes: (int)split!.Magnitude);
+        }
+
+        if (Targets("merge-outbound", message) && Context.Faults.TryFire("merge-outbound", out var merge))
+        {
+            Context.Events.Publish("tcp.fault-merge", $"#{peer.Id} {message}", SimEventSeverity.Warning);
+            return new OutboundMessage(message, Merge: true, MergeWaitMs: merge!.Magnitude > 0 ? (int)merge.Magnitude : 1000);
+        }
+
+        return new OutboundMessage(message);
     }
 
     /// <summary>Reports a message the connection's framing could not encode, so it was not sent. Called on the engine thread.</summary>
@@ -368,5 +399,5 @@ public sealed class TextTcpDevice : VirtualDeviceBase, IMessageChannel, IManualC
         _heartbeatTimer = Context.Scheduler.After(SimDuration.FromMilliseconds(heartbeat.IntervalMs), HeartbeatTick);
     }
 
-    private sealed record Peer(long Id, string Description, Action<string> Send, Action<string> Close);
+    private sealed record Peer(long Id, string Description, Action<OutboundMessage> Send, Action<string> Close);
 }

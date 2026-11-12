@@ -278,6 +278,8 @@ Failure reasons and device messages are recorded in Korean, so that the same see
 | Text TCP | `disconnect-after-send` | Time after sending a message before the connection drops (ms, 100 by default): the host going away mid-sequence |
 | Text TCP | `no-auto-reply` | An automatic reply is not sent. text: the received message (all automatic replies when absent) |
 | Text TCP | `auto-reply-delay` | Delay of an automatic reply (ms). text: the received message (all automatic replies when absent) |
+| Text TCP | `split-outbound` | The next message sent is written in pieces of magnitude bytes (in half when 0), 50 ms apart. text: only that message |
+| Text TCP | `merge-outbound` | The next message sent is written in one write with the message after it, or alone if none follows within magnitude ms (1000 when 0). text: only that message |
 
 Common fields: `probability` (chance each time), `count` (number of times, unlimited when absent). Probabilities are seeded, so runs reproduce.
 

@@ -235,7 +235,7 @@ public sealed class TextTcpFace : IProtocolFace
     {
         var peerId = Interlocked.Increment(ref _nextPeerId);
         var framer = _options.CreateFramer();
-        var outbound = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
+        var outbound = Channel.CreateUnbounded<OutboundMessage>(new UnboundedChannelOptions { SingleReader = true });
         using var session = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var engine = _engine!;
         var closeReason = "연결 종료";
@@ -248,7 +248,7 @@ public sealed class TextTcpFace : IProtocolFace
 
         using (transport)
         {
-            engine.Post(() => _device.OnPeerConnected(peerId, transport.RemoteDescription, m => outbound.Writer.TryWrite(m), Close));
+            engine.Post(() => _device.OnShapedPeerConnected(peerId, transport.RemoteDescription, m => outbound.Writer.TryWrite(m), Close));
             var writer = WriteLoopAsync(transport, framer, outbound, session, (message, reason) => engine.Post(() => _device.OnSendRejected(message, reason)));
             try
             {
@@ -284,31 +284,112 @@ public sealed class TextTcpFace : IProtocolFace
         engine.Post(() => _device.OnPeerDisconnected(peerId, closeReason));
     }
 
-    private static async Task WriteLoopAsync(IByteTransport transport, IMessageFramer<string> framer, Channel<string> outbound, CancellationTokenSource session, Action<string, string> rejected)
+    /// <summary>
+    /// Writes queued messages in order. A split message goes out in pieces with a pause between them; a merged message is
+    /// held and written in one write together with the next message, or alone once its wait runs out.
+    /// </summary>
+    /// <param name="transport">The connection.</param>
+    /// <param name="framer">Encodes each message.</param>
+    /// <param name="outbound">The queue of messages; completing it ends the loop.</param>
+    /// <param name="session">Cancelled when the connection fails, and cancels the loop.</param>
+    /// <param name="rejected">Told about a message the framing cannot encode.</param>
+    /// <returns>A task that completes when the queue is done or the connection fails.</returns>
+    public static async Task WriteLoopAsync(IByteTransport transport, IMessageFramer<string> framer, Channel<OutboundMessage> outbound, CancellationTokenSource session, Action<string, string> rejected)
     {
+#pragma warning disable RS0030 // Piece pacing and the merge wait are wall-clock by nature: they shape bytes on a real socket.
+        var token = session.Token;
+        var reader = outbound.Reader;
+        byte[]? held = null;
+        var heldWaitMs = 0;
         try
         {
-            await foreach (var message in outbound.Reader.ReadAllAsync(session.Token).ConfigureAwait(false))
+            while (true)
             {
+                OutboundMessage? message;
+                if (held is null)
+                {
+                    if (!await reader.WaitToReadAsync(token).ConfigureAwait(false))
+                    {
+                        break;
+                    }
+                }
+                else
+                {
+                    using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    wait.CancelAfter(heldWaitMs);
+                    bool more;
+                    try
+                    {
+                        more = await reader.WaitToReadAsync(wait.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                    {
+                        // Nothing followed in time: the held bytes go out alone.
+                        await transport.WriteAsync(held, token).ConfigureAwait(false);
+                        held = null;
+                        continue;
+                    }
+
+                    if (!more)
+                    {
+                        await transport.WriteAsync(held, token).ConfigureAwait(false);
+                        break;
+                    }
+                }
+
+                if (!reader.TryRead(out message))
+                {
+                    continue;
+                }
+
                 byte[] bytes;
                 try
                 {
-                    bytes = framer.Encode(message);
+                    bytes = framer.Encode(message.Text);
                 }
                 catch (FormatException ex)
                 {
                     // A message the framing cannot carry, such as an unknown struct field: reported, not sent.
-                    rejected(message, ex.Message);
+                    rejected(message.Text, ex.Message);
                     continue;
                 }
 
-                await transport.WriteAsync(bytes, session.Token).ConfigureAwait(false);
+                if (held is not null)
+                {
+                    bytes = [.. held, .. bytes];
+                    held = null;
+                }
+
+                if (message.Merge)
+                {
+                    held = bytes;
+                    heldWaitMs = Math.Max(1, message.MergeWaitMs);
+                    continue;
+                }
+
+                if (!message.Split)
+                {
+                    await transport.WriteAsync(bytes, token).ConfigureAwait(false);
+                    continue;
+                }
+
+                var pieces = OutboundMessage.Pieces(bytes, message.PieceBytes);
+                for (var i = 0; i < pieces.Count; i++)
+                {
+                    if (i > 0)
+                    {
+                        await Task.Delay(Math.Max(1, message.SplitGapMs), token).ConfigureAwait(false);
+                    }
+
+                    await transport.WriteAsync(pieces[i], token).ConfigureAwait(false);
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or SocketException or ObjectDisposedException)
         {
             session.Cancel(); // Wakes the read loop, so a dead peer is noticed.
         }
+#pragma warning restore RS0030
     }
 }
 
