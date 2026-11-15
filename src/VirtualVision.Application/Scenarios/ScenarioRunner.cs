@@ -60,6 +60,7 @@ public sealed class ScenarioRunner
     private readonly Dictionary<string, List<Action>> _signalWaiters = new(StringComparer.Ordinal);
     private readonly List<StepTiming> _stepTimings = [];
     private readonly IProgramHost? _programs;
+    private readonly Func<string, string, string?>? _refuseLaunch;
     private readonly Dictionary<string, List<string>> _logInboxes = new(StringComparer.Ordinal);
 
     private int _cycleIndex;
@@ -76,13 +77,18 @@ public sealed class ScenarioRunner
     /// <param name="scenario">The scenario.</param>
     /// <param name="cycleCount">Overrides the scenario's cycle count.</param>
     /// <param name="programs">Operates the program under test, for launch, ui, waitLog and stopProgram steps.</param>
-    public ScenarioRunner(SimulationEngine engine, DeviceHost host, ScenarioDefinition scenario, int? cycleCount = null, IProgramHost? programs = null)
+    /// <param name="refuseLaunch">
+    /// Asked before a launch step starts a program (its name and executable): returns why it must not start, which fails the
+    /// step, or null to start it. May be called off the engine thread.
+    /// </param>
+    public ScenarioRunner(SimulationEngine engine, DeviceHost host, ScenarioDefinition scenario, int? cycleCount = null, IProgramHost? programs = null, Func<string, string, string?>? refuseLaunch = null)
     {
         _engine = engine;
         _host = host;
         _scenario = scenario;
         _cycleCount = cycleCount ?? scenario.Cycle.Count;
         _programs = programs;
+        _refuseLaunch = refuseLaunch;
     }
 
     /// <summary>How often a program step looks again at the program, in milliseconds.</summary>
@@ -584,6 +590,12 @@ public sealed class ScenarioRunner
 
         CallProgram(run, () =>
         {
+            // Checked where the launch happens, off the engine thread when calls may block: it may read the program's files.
+            if (_refuseLaunch?.Invoke(s.Program, path) is { } refused)
+            {
+                throw new ProgramControlException(refused);
+            }
+
             var id = _programs!.Launch(s.Program, path, s.Arguments, directory);
             if (s.Dialogs is { Count: > 0 } dialogs)
             {

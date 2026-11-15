@@ -5,6 +5,7 @@ using VirtualVision.Application.Scenarios;
 using VirtualVision.Engine;
 using VirtualVision.Infrastructure.Plugins;
 using VirtualVision.Infrastructure.Localization;
+using VirtualVision.Infrastructure.Mx;
 using VirtualVision.Infrastructure.Programs;
 
 namespace VirtualVision.Application.Running;
@@ -56,6 +57,14 @@ public sealed class SimulationSession : IAsyncDisposable
     /// real time; left null, scenarios with those steps are refused.
     /// </summary>
     public IProgramHost? Programs { get; set; }
+
+    /// <summary>
+    /// Why MX Component programs are not routed to this run's virtual MELSEC PLC, or null when they are or the run serves
+    /// none. While it is set, a launch step refuses to start a program that uses MX Component: that program would reach
+    /// whatever MX Component is set up for, which can be a real PLC. Set by the host when it connects MX Component
+    /// (<see cref="MxConnection.NoteNotRouted"/>).
+    /// </summary>
+    public string? MxNotRouted { get; set; }
 
     /// <summary>Builds the devices of a project.</summary>
     /// <param name="project">The project.</param>
@@ -111,11 +120,17 @@ public sealed class SimulationSession : IAsyncDisposable
             throw new DefinitionException(scenario.Name, errors);
         }
 
-        CurrentRunner = new ScenarioRunner(Engine, Host, scenario, cycleCount, Programs);
+        CurrentRunner = new ScenarioRunner(Engine, Host, scenario, cycleCount, Programs, RefuseLaunch);
         configure?.Invoke(CurrentRunner);
         CurrentRunner.Start();
         return CurrentRunner;
     }
+
+    // Recorded as the step's failure, so like the runner's other failures it is Korean here and translated where shown.
+    private string? RefuseLaunch(string program, string path) =>
+        MxNotRouted is { } why && MxUsage.UsesMxComponent(path)
+            ? $"{program}: MX Component를 쓰는 프로그램이지만 이번 실행에서 MX Component 호출이 가상 PLC로 연결되지 않아 시작하지 않았습니다. 그대로 시작하면 실제 PLC에 접속할 수 있습니다. 원인: {why}"
+            : null;
 
     /// <summary>
     /// Runs a scenario to completion on the calling thread in pure simulation time. Deterministic: the same project,

@@ -406,6 +406,8 @@ MX Component(`ActUtlType`, `ActProgType`, 64비트 `ActUtlType64`, `ActProgType6
 
 동작 방식: 현재 사용자 단위로 등록(관리자 권한 불필요)하고, 실행이 끝나면 등록과 복사한 DLL을 지우고 `mxshim.ini`를 실행 전 내용으로 되돌립니다. VirtualVision이 비정상 종료해 연결이 남으면 다음에 실행하거나 앱을 시작할 때 해제됩니다. `vv mx install`로 직접 연결해 둔 상태면 그대로 두고 해제하지 않습니다. 자동 연결을 끄려면 `vv serve`에 `--no-mx`를 붙입니다.
 
+연결하지 못하면(무료판, 대체 DLL 없음, 다른 프로그램이 DLL을 사용 중, `--no-mx` 등) 실행은 계속되지만 원인과 경고가 표시되고, 그 실행에서는 시나리오의 `launch` 단계가 MX Component를 쓰는 프로그램을 시작하지 않고 실패로 처리합니다. 그대로 시작하면 실제 MX Component 설정을 따라 **실제 PLC에 접속할 수 있기 때문**입니다. 프로그램 파일과 같은 폴더의 DLL에서 MX Component 클래스 이름(`ActUtlType`, `ActProgType`)을 찾아 판단합니다. 직접 실행한 프로그램은 막을 수 없으니, 경고가 보이면 MX Component 프로그램을 실행하지 마세요.
+
 `vv mx install`은 다음 경우에만 씁니다.
 
 | 경우 | 명령 |

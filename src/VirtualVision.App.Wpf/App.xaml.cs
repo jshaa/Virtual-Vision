@@ -231,15 +231,32 @@ public partial class App : System.Windows.Application
 
         if (edition.Check(ProductFeatures.MxComponent) is { } refused)
         {
-            show(Loc.T("MX Component 자동 연결 안 함: ") + refused);
+            var text = Loc.T("MX Component 자동 연결 안 함: ") + refused;
+            if (MxConnection.NoteNotRouted(session, text))
+            {
+                text += " " + MxConnection.NotRoutedWarning;
+                _log.Warning("MX Component not routed to the run: {Reason}", refused);
+            }
+
+            show(text);
             return null;
         }
 
         var connection = MxConnection.Begin(session);
         if (connection is { Message.Length: > 0 })
         {
-            _log.Information("MX Component: {Message}", connection.Message);
-            show(connection.Message);
+            var text = connection.Message;
+            if (!connection.Connected && MxConnection.NoteNotRouted(session, connection.Message))
+            {
+                text += " " + MxConnection.NotRoutedWarning;
+                _log.Warning("MX Component not routed to the run: {Message}", connection.Message);
+            }
+            else
+            {
+                _log.Information("MX Component: {Message}", connection.Message);
+            }
+
+            show(text);
         }
 
         return connection;

@@ -1,3 +1,4 @@
+using VirtualVision.Infrastructure.Localization;
 using VirtualVision.Infrastructure.Mx;
 
 namespace VirtualVision.Application.Running;
@@ -34,6 +35,47 @@ public static class MxConnection
         }
 
         return MxAutoConnect.Begin(endpoints, MxShimFiles.FindSource(), MxShimFiles.TargetFolder(allUsers: false), new WindowsClassRegistry(allUsers: false));
+    }
+
+    /// <summary>What hosts add to the reason when MX Component programs are not routed to the run.</summary>
+    public static string NotRoutedWarning => Loc.T("이번 실행에서는 MX Component를 쓰는 프로그램을 시나리오로 시작하지 않습니다. 직접 실행한 프로그램은 실제 PLC에 접속할 수 있으니 주의하세요.");
+
+    /// <summary>
+    /// Records on the run why MX Component programs started now would not reach its virtual MELSEC PLC, so that a launch
+    /// step refuses to start one (<see cref="SimulationSession.MxNotRouted"/>). Nothing is recorded when the run serves no
+    /// MC protocol face, or when <c>vv mx install</c> already routes MX Component to the replacement.
+    /// </summary>
+    /// <param name="session">The run.</param>
+    /// <param name="reason">Why the run did not connect MX Component, for the user.</param>
+    /// <returns>True when it was recorded, so the host should warn.</returns>
+    public static bool NoteNotRouted(SimulationSession session, string reason)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (Endpoints(session).Count == 0 || RoutedByHand())
+        {
+            return false;
+        }
+
+        session.MxNotRouted = reason;
+        return true;
+    }
+
+    private static bool RoutedByHand()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
+        foreach (var allUsers in new[] { false, true })
+        {
+            if (new MxShimInstaller(new WindowsClassRegistry(allUsers)).Status().Any(s => s.Redirected))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Removes a connection left by a run that ended without removing it.</summary>

@@ -411,6 +411,8 @@ Programs that use MX Component (`ActUtlType`, `ActProgType`, 64-bit `ActUtlType6
 
 How it works: the replacement is registered for the current user (no administrator rights); when the run ends the registration and the copied DLLs are removed and `mxshim.ini` is put back as it was. A connection left by VirtualVision ending abnormally is removed by the next run or when the app starts. A connection made by hand with `vv mx install` is left as it is. To turn automatic connection off, add `--no-mx` to `vv serve`.
 
+When it cannot connect (free edition, replacement DLL missing, a program using the DLL, `--no-mx` and so on), the run goes on but shows the reason and a warning, and for that run a scenario's `launch` step does not start a program that uses MX Component: the step fails instead. Started anyway, the program would follow the real MX Component settings and **could reach a real PLC**. Programs are recognised by the MX Component class names (`ActUtlType`, `ActProgType`) in the program file and the DLLs in its folder. A program you start yourself cannot be stopped, so do not start MX Component programs while the warning is shown.
+
 `vv mx install` is needed only in these cases:
 
 | Case | Command |

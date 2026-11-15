@@ -121,10 +121,11 @@ public sealed class ProgramStepTests
         Steps = [.. steps],
     };
 
-    private static (ScenarioRunResult Result, List<string> Trace) Run(ScenarioDefinition scenario, FakePrograms programs)
+    private static (ScenarioRunResult Result, List<string> Trace) Run(ScenarioDefinition scenario, FakePrograms programs, string? mxNotRouted = null)
     {
         var session = SimulationSession.Create(Empty(), ScenarioTests.Registry());
         session.Programs = programs;
+        session.MxNotRouted = mxNotRouted;
         var trace = new List<string>();
         session.Engine.EventPublished += e => trace.Add($"{e.Kind} {e.Detail}");
         try
@@ -225,6 +226,44 @@ public sealed class ProgramStepTests
         var (result, _) = Run(Scenario([launch], new DelayStep { Ms = 1 }), programs);
 
         Assert.StartsWith("초기화 실패", result.StoppedEarly, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnMxComponentProgram_IsNotStarted_WhenMxComponentDoesNotReachTheRun()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"vv-mxlaunch-{Environment.ProcessId}-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var mxProgram = Path.Combine(folder, "mx.exe");
+            File.WriteAllText(mxProgram, "MZ ActUtlType.ActUtlType");
+            var plainProgram = Path.Combine(folder, "plain", "plain.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(plainProgram)!);
+            File.WriteAllText(plainProgram, "MZ Modbus");
+            LaunchStep LaunchOf(string path) => new() { Program = "app", Path = path };
+
+            // Not routed: the MX Component program is refused before anything starts, with the reason.
+            var refused = new FakePrograms();
+            var (result, _) = Run(Scenario([LaunchOf(mxProgram)], new DelayStep { Ms = 1 }), refused, "MX 대체 DLL을 찾을 수 없음");
+            Assert.Empty(refused.Calls);
+            Assert.StartsWith("초기화 실패", result.StoppedEarly, StringComparison.Ordinal);
+            Assert.Contains("app: MX Component를 쓰는 프로그램이지만", result.StoppedEarly, StringComparison.Ordinal);
+            Assert.Contains("원인: MX 대체 DLL을 찾을 수 없음", result.StoppedEarly, StringComparison.Ordinal);
+
+            // Not routed, but the program does not use MX Component: it starts.
+            var plain = new FakePrograms();
+            Assert.Equal(1, Run(Scenario([LaunchOf(plainProgram)], new DelayStep { Ms = 1 }), plain, "MX 대체 DLL을 찾을 수 없음").Result.Statistics.OkCycles);
+            Assert.Equal(["launch app"], plain.Calls);
+
+            // Routed: the MX Component program starts.
+            var routed = new FakePrograms();
+            Assert.Equal(1, Run(Scenario([LaunchOf(mxProgram)], new DelayStep { Ms = 1 }), routed).Result.Statistics.OkCycles);
+            Assert.Equal(["launch app"], routed.Calls);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     [Fact]

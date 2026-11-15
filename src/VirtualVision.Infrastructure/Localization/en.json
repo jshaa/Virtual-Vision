@@ -732,5 +732,7 @@
   "실행 중인 VirtualVision이 자동으로 연결한 상태이며, 실행이 끝나면 해제됩니다.": "Connected automatically by a running VirtualVision; removed when that run ends.",
   "MX Component: 실행하면 연결": "MX Component: connected when running",
   "실행하는 동안 MX Component를 쓰는 프로그램을 이 가상 PLC에 자동으로 연결하고, 실행이 끝나면 해제합니다.": "While running, programs that use MX Component are connected to this virtual PLC automatically, and disconnected when the run ends.",
-  "정상적으로 끝나지 않은 실행이 남긴 자동 연결입니다. 다음 실행 때 해제되며, 바로 해제하려면 vv mx uninstall을 실행하세요.": "Left by a run that did not end normally. It is removed by the next run; to remove it now, run vv mx uninstall."
+  "정상적으로 끝나지 않은 실행이 남긴 자동 연결입니다. 다음 실행 때 해제되며, 바로 해제하려면 vv mx uninstall을 실행하세요.": "Left by a run that did not end normally. It is removed by the next run; to remove it now, run vv mx uninstall.",
+  "이번 실행에서는 MX Component를 쓰는 프로그램을 시나리오로 시작하지 않습니다. 직접 실행한 프로그램은 실제 PLC에 접속할 수 있으니 주의하세요.": "During this run, scenarios do not start programs that use MX Component. A program you start yourself may reach a real PLC, so take care.",
+  "--no-mx로 MX Component 자동 연결을 껐습니다.": "Automatic MX Component connection is off (--no-mx)."
 }

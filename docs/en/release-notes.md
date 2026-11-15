@@ -35,7 +35,7 @@ See Help > User guide for details, and the Help menu's tutorial for testing MX C
 | Robots, conveyors | They have no motion model. Place a robot as a text TCP device or general equipment |
 | Scenario editing | Scenarios are edited as JSON. There is no editing screen yet |
 | Real-time accuracy | Windows is not a real-time operating system, so real-time mode can show jitter of a few tens of milliseconds. Do not use it for checks at PLC scan level |
-| MX Component connection | Do not install it on a production PC: while registered, every MX Component program on that PC connects to the virtual PLC. It has not yet been checked against a real Mitsubishi PLC |
+| MX Component connection | Do not install it on a production PC: while registered, every MX Component program on that PC connects to the virtual PLC. The other way round, when a run warns at start that it could not connect, an MX Component program you start yourself during that run may reach a real PLC (a scenario's `launch` step does not start MX Component programs then). It has not yet been checked against a real Mitsubishi PLC |
 | External connections | gRPC and device communication ports accept connections only from this PC (127.0.0.1) by default, and have no authentication |
 | Autosave | Unsaved changes are kept in a recovery copy every minute, and after an abnormal exit the next start offers to recover them. The copy never replaces your file, so keep saving yourself |
 | Updates | Help > Check for updates checks for a new version when an update address is set. Nothing is announced or installed automatically |

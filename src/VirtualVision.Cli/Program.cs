@@ -505,12 +505,25 @@ public static class Program
 
     /// <summary>
     /// Connects MX Component programs to the run's virtual MELSEC PLC (per user, removed when the run ends), unless --no-mx
-    /// was given or the edition does not include it. A connection left by a run that crashed is removed first.
+    /// was given or the edition does not include it. A connection left by a run that crashed is removed first. When MX
+    /// Component programs are not routed to the run, launch steps refuse to start them (<see cref="SimulationSession.MxNotRouted"/>).
     /// </summary>
     private static VirtualVision.Infrastructure.Mx.MxAutoConnect? ConnectMx(Options options, SimulationSession session, bool announce)
     {
-        if (options.NoMx || MxConnection.Endpoints(session).Count == 0)
+        if (MxConnection.Endpoints(session).Count == 0)
         {
+            return null;
+        }
+
+        if (options.NoMx)
+        {
+            // Asked for, so said only when it matters: when vv mx install does not route MX Component either.
+            var reason = Loc.T("--no-mx로 MX Component 자동 연결을 껐습니다.");
+            if (MxConnection.NoteNotRouted(session, reason) && announce)
+            {
+                Console.WriteLine(reason + " " + MxConnection.NotRoutedWarning);
+            }
+
             return null;
         }
 
@@ -521,21 +534,31 @@ public static class Program
 
         if (Edition().Check(ProductFeatures.MxComponent) is { } refused)
         {
-            if (announce)
-            {
-                Console.WriteLine(Loc.T("MX Component 자동 연결 안 함: ") + refused);
-            }
-
+            NotRouted(session, Loc.T("MX Component 자동 연결 안 함: ") + refused, announce);
             return null;
         }
 
         var connection = MxConnection.Begin(session);
-        if (announce && connection is { Message.Length: > 0 })
+        if (connection is { Connected: false, Message.Length: > 0 })
+        {
+            NotRouted(session, connection.Message, announce);
+        }
+        else if (announce && connection is { Message.Length: > 0 })
         {
             Console.WriteLine(connection.Message);
         }
 
         return connection;
+    }
+
+    /// <summary>Records that MX Component programs do not reach this run and says so, with the warning when it applies.</summary>
+    private static void NotRouted(SimulationSession session, string reason, bool announce)
+    {
+        var warn = MxConnection.NoteNotRouted(session, reason);
+        if (announce)
+        {
+            Console.WriteLine(warn ? reason + " " + MxConnection.NotRoutedWarning : reason);
+        }
     }
 
     /// <summary>
