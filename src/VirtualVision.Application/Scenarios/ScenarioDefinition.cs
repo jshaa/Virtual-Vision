@@ -70,16 +70,142 @@ public sealed class SetTagStep : DeviceStep
 
     /// <summary>The value to write.</summary>
     public double Value { get; set; }
+
+    /// <summary>The text to write to a string tag; set instead of <see cref="Value"/>.</summary>
+    public string? Text { get; set; }
 }
 
-/// <summary>Waits until a PLC tag holds a value.</summary>
+/// <summary>
+/// Waits until a PLC tag meets a condition. With none of the comparison settings, it waits for <see cref="EqualsValue"/>;
+/// otherwise every setting given must hold at once. String tags take the text settings, other tags the numeric ones.
+/// </summary>
 public sealed class WaitTagStep : DeviceStep
 {
     /// <summary>The tag name.</summary>
     public string Tag { get; set; } = string.Empty;
 
-    /// <summary>The value to wait for.</summary>
+    /// <summary>The value to wait for, when no other comparison is set.</summary>
     public double EqualsValue { get; set; }
+
+    /// <summary>The value must be at least this.</summary>
+    public double? AtLeast { get; set; }
+
+    /// <summary>The value must be at most this.</summary>
+    public double? AtMost { get; set; }
+
+    /// <summary>The value must differ from this.</summary>
+    public double? NotEquals { get; set; }
+
+    /// <summary>Every bit of this mask must be on in the value (read as an integer).</summary>
+    public int? BitsSet { get; set; }
+
+    /// <summary>Every bit of this mask must be off in the value (read as an integer).</summary>
+    public int? BitsClear { get; set; }
+
+    /// <summary>For a string tag: the text to wait for.</summary>
+    public string? EqualsText { get; set; }
+
+    /// <summary>For a string tag: the text must start with this.</summary>
+    public string? StartsWith { get; set; }
+
+    /// <summary>For a string tag: the text must contain this.</summary>
+    public string? Contains { get; set; }
+
+    /// <summary>True when any numeric comparison other than <see cref="EqualsValue"/> is set.</summary>
+    [JsonIgnore]
+    public bool HasNumericCondition => AtLeast is not null || AtMost is not null || NotEquals is not null || BitsSet is not null || BitsClear is not null;
+
+    /// <summary>True when any text comparison is set.</summary>
+    [JsonIgnore]
+    public bool HasTextCondition => EqualsText is not null || StartsWith is not null || Contains is not null;
+
+    /// <summary>Checks a numeric value against the condition.</summary>
+    /// <param name="value">The tag's value.</param>
+    /// <returns>True when it holds.</returns>
+    public bool Holds(double value)
+    {
+        if (!HasNumericCondition)
+        {
+            return value.Equals(EqualsValue);
+        }
+
+        var bits = double.IsFinite(value) ? (long)value : 0;
+        return (AtLeast is not { } min || value >= min)
+            && (AtMost is not { } max || value <= max)
+            && (NotEquals is not { } other || !value.Equals(other))
+            && (BitsSet is not { } set || (bits & set) == set)
+            && (BitsClear is not { } clear || (bits & clear) == 0);
+    }
+
+    /// <summary>Checks a string tag's text against the condition.</summary>
+    /// <param name="text">The tag's text.</param>
+    /// <returns>True when it holds.</returns>
+    public bool Holds(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return (EqualsText is null || text == EqualsText)
+            && (StartsWith is null || text.StartsWith(StartsWith, StringComparison.Ordinal))
+            && (Contains is null || text.Contains(Contains, StringComparison.Ordinal));
+    }
+
+    /// <summary>The condition in words, for failure messages.</summary>
+    /// <returns>A short description.</returns>
+    public string Describe()
+    {
+        var parts = new List<string>();
+        static string N(double v) => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        if (EqualsText is not null)
+        {
+            parts.Add($"= \"{EqualsText}\"");
+        }
+
+        if (StartsWith is not null)
+        {
+            parts.Add($"\"{StartsWith}\"...");
+        }
+
+        if (Contains is not null)
+        {
+            parts.Add($"...\"{Contains}\"...");
+        }
+
+        if (HasTextCondition)
+        {
+            return string.Join(", ", parts);
+        }
+
+        if (!HasNumericCondition)
+        {
+            return $"= {N(EqualsValue)}";
+        }
+
+        if (AtLeast is { } min)
+        {
+            parts.Add($">= {N(min)}");
+        }
+
+        if (AtMost is { } max)
+        {
+            parts.Add($"<= {N(max)}");
+        }
+
+        if (NotEquals is { } other)
+        {
+            parts.Add($"!= {N(other)}");
+        }
+
+        if (BitsSet is { } set)
+        {
+            parts.Add($"bits 0x{set:X} on");
+        }
+
+        if (BitsClear is { } clear)
+        {
+            parts.Add($"bits 0x{clear:X} off");
+        }
+
+        return string.Join(", ", parts);
+    }
 }
 
 /// <summary>Triggers a camera and waits for the frame.</summary>
@@ -160,6 +286,46 @@ public sealed class WaitMessageStep : DeviceStep
 
     /// <summary>When set, any message starting with this text completes the step, for messages carrying values.</summary>
     public string? StartsWith { get; set; }
+
+    /// <summary>When set, any message containing this text completes the step.</summary>
+    public string? Contains { get; set; }
+
+    /// <summary>When set, any message matching this regular expression (.NET syntax) completes the step.</summary>
+    public string? Matches { get; set; }
+
+    /// <summary>Longest time a regular expression may take on one message before the step fails.</summary>
+    internal static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>The pattern test for <see cref="StartsWith"/>, <see cref="Contains"/> or <see cref="Matches"/>, or null to compare whole messages.</summary>
+    /// <returns>The test, or null.</returns>
+    public Func<string, bool>? Pattern()
+    {
+        if (StartsWith is { Length: > 0 } prefix)
+        {
+            return m => m.StartsWith(prefix, StringComparison.Ordinal);
+        }
+
+        if (Contains is { Length: > 0 } part)
+        {
+            return m => m.Contains(part, StringComparison.Ordinal);
+        }
+
+        if (Matches is { Length: > 0 } pattern)
+        {
+            var regex = new System.Text.RegularExpressions.Regex(pattern, System.Text.RegularExpressions.RegexOptions.CultureInvariant, MatchTimeout);
+            return regex.IsMatch;
+        }
+
+        return null;
+    }
+
+    /// <summary>What the step waits for, for messages.</summary>
+    /// <returns>The text or pattern.</returns>
+    public string Describe() =>
+        StartsWith is { Length: > 0 } p ? p
+        : Contains is { Length: > 0 } c ? "..." + c + "..."
+        : Matches is { Length: > 0 } m ? "/" + m + "/"
+        : EqualsText;
 }
 
 /// <summary>Simulates a message from a device's peer, so that a scenario can run without external programs.</summary>
@@ -229,6 +395,13 @@ public sealed class LaunchStep : ProgramStep
 
     /// <summary>False for a program without a window (a console or background program): ready once started.</summary>
     public bool? WaitForWindow { get; set; }
+
+    /// <summary>
+    /// Environment variables to set for the program, on top of VirtualVision's own, such as <c>PYLON_CAMEMU</c> to run a
+    /// camera SDK in its emulation mode. <c>%NAME%</c> in a value is replaced with VirtualVision's own value, so
+    /// <c>"PATH": "C:\\sdk;%PATH%"</c> adds a folder. A null value removes the variable.
+    /// </summary>
+    public Dictionary<string, string?>? Environment { get; set; }
 
     /// <summary>Dialogs to answer by themselves for as long as the program runs, such as a missing camera notice.</summary>
     public List<VirtualVision.Infrastructure.Programs.DialogRule>? Dialogs { get; set; }

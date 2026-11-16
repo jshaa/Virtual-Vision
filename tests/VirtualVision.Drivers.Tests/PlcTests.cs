@@ -148,11 +148,11 @@ public sealed class PlcTests
         }
     }
 
-    private static async Task<(SimulationEngine, DeviceHost, VirtualPlcDevice, ModbusTcpClient)> StartOverTcp()
+    private static async Task<(SimulationEngine, DeviceHost, VirtualPlcDevice, ModbusTcpClient)> StartOverTcp(PlcOptions? options = null)
     {
         var engine = new SimulationEngine();
         var host = new DeviceHost(engine);
-        var plc = new VirtualPlcDevice("plc", TagMap());
+        var plc = new VirtualPlcDevice("plc", options ?? TagMap());
         var face = new ModbusTcpFace(plc, new ModbusFaceOptions { Port = 0 });
         host.Add(plc, [face]);
         host.StartDevices();
@@ -204,6 +204,48 @@ public sealed class PlcTests
         {
             await Shutdown(engine, host, client);
         }
+    }
+
+    [Fact]
+    public async Task StringTag_IsTwoCharactersPerRegister_HighByteFirst_OverRealTcp()
+    {
+        var options = TagMap();
+        options.Tags.Add(new PlcTagOptions { Name = "Code", Address = "holding:300", Type = "string", Length = 5 });
+        var (engine, host, plc, client) = await StartOverTcp(options);
+        try
+        {
+            var seen = new List<string>();
+            await engine.InvokeAsync(() =>
+            {
+                plc.TextChanged += (_, text) => seen.Add(text);
+                plc.WriteText("Code", "AB1");
+                return true;
+            });
+
+            Assert.Equal(new ushort[] { 0x4142, 0x3100, 0 }, client.ReadHoldingRegisters<ushort>(0, 300, 3).ToArray());
+
+            client.WriteMultipleRegisters(0, 300, new ushort[] { 0x4F4B, 0, 0 });
+
+            Assert.Equal("OK", await engine.InvokeAsync(() => plc.ReadText("Code")));
+            Assert.Equal(["AB1", "OK"], await engine.InvokeAsync(() => seen.ToList()));
+            Assert.True(double.IsNaN(await engine.InvokeAsync(() => plc.ReadTag("Code"))));
+        }
+        finally
+        {
+            await Shutdown(engine, host, client);
+        }
+    }
+
+    [Theory]
+    [InlineData("coil:1", 4, "high-first")]
+    [InlineData("holding:1", 0, "high-first")]
+    [InlineData("holding:65535", 4, "high-first")]
+    [InlineData("holding:1", 4, "middle")]
+    public void StringTag_WithBadSettings_IsRejected(string address, int length, string byteOrder)
+    {
+        var options = new PlcOptions { Tags = [new PlcTagOptions { Name = "T", Address = address, Type = "string", Length = length, ByteOrder = byteOrder }] };
+
+        Assert.Throws<ArgumentException>(() => new VirtualPlcDevice("p", options));
     }
 
     [Fact]

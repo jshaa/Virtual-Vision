@@ -92,9 +92,13 @@ public interface IProgramHost : IDisposable
     /// <param name="path">The executable.</param>
     /// <param name="arguments">Command-line arguments.</param>
     /// <param name="workingDirectory">Working directory; the executable's folder when null.</param>
+    /// <param name="environment">
+    /// Variables to set on top of this process's environment; <c>%NAME%</c> in a value is expanded from this process's
+    /// environment, and a null value removes the variable. Null changes nothing.
+    /// </param>
     /// <returns>The process id.</returns>
     /// <exception cref="ProgramControlException">The program cannot be started.</exception>
-    int Launch(string name, string path, string? arguments, string? workingDirectory);
+    int Launch(string name, string path, string? arguments, string? workingDirectory, IReadOnlyDictionary<string, string?>? environment = null);
 
     /// <summary>Reports how a program is doing.</summary>
     /// <param name="name">The scenario's name for it.</param>

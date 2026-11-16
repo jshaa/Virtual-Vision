@@ -116,7 +116,7 @@ public sealed class Win32ProgramHost : IProgramHost
     }
 
     /// <inheritdoc />
-    public int Launch(string name, string path, string? arguments, string? workingDirectory)
+    public int Launch(string name, string path, string? arguments, string? workingDirectory, IReadOnlyDictionary<string, string?>? environment = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -135,12 +135,14 @@ public sealed class Win32ProgramHost : IProgramHost
         Process process;
         try
         {
-            process = Process.Start(new ProcessStartInfo(fullPath)
+            var start = new ProcessStartInfo(fullPath)
             {
                 Arguments = arguments ?? string.Empty,
                 WorkingDirectory = directory,
                 UseShellExecute = false,
-            }) ?? throw new ProgramControlException($"프로그램을 시작하지 못했습니다: {fullPath}");
+            };
+            ApplyEnvironment(start.Environment, environment);
+            process = Process.Start(start) ?? throw new ProgramControlException($"프로그램을 시작하지 못했습니다: {fullPath}");
         }
         catch (Win32Exception ex)
         {
@@ -162,6 +164,28 @@ public sealed class Win32ProgramHost : IProgramHost
             }
         };
         return process.Id;
+    }
+
+    /// <summary>
+    /// Applies a launch's environment changes to a copy of this process's environment: <c>%NAME%</c> in a value is expanded
+    /// from this process's environment, and a null value removes the variable.
+    /// </summary>
+    /// <param name="target">The environment the program will get, as <see cref="ProcessStartInfo.Environment"/> gives it.</param>
+    /// <param name="changes">The changes, or null for none.</param>
+    public static void ApplyEnvironment(IDictionary<string, string?> target, IReadOnlyDictionary<string, string?>? changes)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        foreach (var (key, value) in changes ?? new Dictionary<string, string?>())
+        {
+            if (value is null)
+            {
+                target.Remove(key);
+            }
+            else
+            {
+                target[key] = Environment.ExpandEnvironmentVariables(value);
+            }
+        }
     }
 
     /// <inheritdoc />

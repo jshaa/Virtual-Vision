@@ -390,6 +390,10 @@ public sealed class ScenarioRunner
                 var delay = _engine.Schedule(SimDuration.FromMilliseconds(s.Ms), run.Succeed);
                 run.OnCleanup(() => _engine.Cancel(delay));
                 break;
+            case SetTagStep { Text: { } text } s:
+                _host.GetCapability<IPlcText>(s.Device).WriteText(s.Tag, text);
+                run.Succeed();
+                break;
             case SetTagStep s:
                 _host.GetCapability<IPlcMemory>(s.Device).WriteTag(s.Tag, s.Value);
                 run.Succeed();
@@ -596,7 +600,7 @@ public sealed class ScenarioRunner
                 throw new ProgramControlException(refused);
             }
 
-            var id = _programs!.Launch(s.Program, path, s.Arguments, directory);
+            var id = _programs!.Launch(s.Program, path, s.Arguments, directory, s.Environment);
             if (s.Dialogs is { Count: > 0 } dialogs)
             {
                 _programs.AnswerDialogs(s.Program, dialogs);
@@ -722,8 +726,14 @@ public sealed class ScenarioRunner
 
     private void ExecuteWaitTag(WaitTagStep s, StepRun run)
     {
+        if (s.HasTextCondition)
+        {
+            ExecuteWaitText(s, run);
+            return;
+        }
+
         var plc = _host.GetCapability<IPlcMemory>(s.Device);
-        if (plc.ReadTag(s.Tag).Equals(s.EqualsValue))
+        if (s.Holds(plc.ReadTag(s.Tag)))
         {
             run.Succeed();
             return;
@@ -731,7 +741,7 @@ public sealed class ScenarioRunner
 
         void OnChanged(string tag, double value)
         {
-            if (tag == s.Tag && value.Equals(s.EqualsValue))
+            if (tag == s.Tag && s.Holds(value))
             {
                 run.Succeed();
             }
@@ -739,6 +749,27 @@ public sealed class ScenarioRunner
 
         plc.TagChanged += OnChanged;
         run.OnCleanup(() => plc.TagChanged -= OnChanged);
+    }
+
+    private void ExecuteWaitText(WaitTagStep s, StepRun run)
+    {
+        var plc = _host.GetCapability<IPlcText>(s.Device);
+        if (s.Holds(plc.ReadText(s.Tag)))
+        {
+            run.Succeed();
+            return;
+        }
+
+        void OnChanged(string tag, string text)
+        {
+            if (tag == s.Tag && s.Holds(text))
+            {
+                run.Succeed();
+            }
+        }
+
+        plc.TextChanged += OnChanged;
+        run.OnCleanup(() => plc.TextChanged -= OnChanged);
     }
 
     private void ExecuteTrigger(TriggerStep s, StepRun run)
@@ -804,14 +835,27 @@ public sealed class ScenarioRunner
     private void ExecuteWaitMessage(WaitMessageStep s, StepRun run)
     {
         var inbox = _inboxes[s.Device];
+        var pattern = s.Pattern();
+        bool Take(string? alternative)
+        {
+            try
+            {
+                return pattern is null ? inbox.TryTake(s.EqualsText, alternative) : inbox.TryTakeMatching(pattern);
+            }
+            catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+            {
+                run.Complete(new StepOutcome(CycleStatus.Failed, $"{s.Device}: 정규식 검사가 너무 오래 걸립니다: {s.Matches}"));
+                return false;
+            }
+        }
+
         if (s.AbsentForMs is { } absentMs)
         {
             void Refuse()
             {
-                var prefix = s.StartsWith is { Length: > 0 } p ? p : null;
-                if (prefix is null ? inbox.TryTake(s.EqualsText, null) : inbox.TryTakeStartingWith(prefix))
+                if (Take(null))
                 {
-                    run.Complete(new StepOutcome(CycleStatus.Failed, $"{s.Device}: 오면 안 되는 메시지가 왔습니다: {prefix ?? s.EqualsText}"));
+                    run.Complete(new StepOutcome(CycleStatus.Failed, $"{s.Device}: 오면 안 되는 메시지가 왔습니다: {s.Describe()}"));
                 }
             }
 
@@ -830,7 +874,7 @@ public sealed class ScenarioRunner
 
         bool TryComplete()
         {
-            var taken = s.StartsWith is { Length: > 0 } prefix ? inbox.TryTakeStartingWith(prefix) : inbox.TryTake(s.EqualsText, s.AlsoCompletedBy);
+            var taken = Take(s.AlsoCompletedBy);
             if (taken)
             {
                 run.Succeed();
@@ -839,7 +883,7 @@ public sealed class ScenarioRunner
             return taken;
         }
 
-        if (!TryComplete())
+        if (!TryComplete() && !run.IsDone)
         {
             inbox.Arrived += TryCheck;
             run.OnCleanup(() => inbox.Arrived -= TryCheck);
@@ -924,10 +968,10 @@ public sealed class ScenarioRunner
 
         public void Clear() => _messages.Clear();
 
-        /// <summary>Takes the first message starting with a text, and those before it.</summary>
-        public bool TryTakeStartingWith(string prefix)
+        /// <summary>Takes the first message that passes a test, and those before it.</summary>
+        public bool TryTakeMatching(Func<string, bool> test)
         {
-            var index = _messages.FindIndex(m => m.StartsWith(prefix, StringComparison.Ordinal));
+            var index = _messages.FindIndex(m => test(m));
             if (index < 0)
             {
                 return false;
@@ -1079,8 +1123,20 @@ public static class ScenarioValidator
 
             switch (step)
             {
-                case LaunchStep s when string.IsNullOrWhiteSpace(s.Path):
-                    errors.Add(Loc.F("{0}: path(실행 파일)가 없습니다.", name));
+                case LaunchStep s:
+                    if (string.IsNullOrWhiteSpace(s.Path))
+                    {
+                        errors.Add(Loc.F("{0}: path(실행 파일)가 없습니다.", name));
+                    }
+
+                    foreach (var key in s.Environment?.Keys ?? Enumerable.Empty<string>())
+                    {
+                        if (string.IsNullOrWhiteSpace(key) || key.Contains('=', StringComparison.Ordinal) || key.Contains('\0', StringComparison.Ordinal))
+                        {
+                            errors.Add(Loc.F("{0}: 환경 변수 이름이 올바르지 않습니다: '{1}'", name, key));
+                        }
+                    }
+
                     break;
                 case UiStep s:
                     if (!string.Equals(s.Action, "click", StringComparison.OrdinalIgnoreCase) && !string.Equals(s.Action, "setText", StringComparison.OrdinalIgnoreCase))
@@ -1155,10 +1211,20 @@ public static class ScenarioValidator
         switch (step)
         {
             case SetTagStep s:
-                CheckTag(Capability<IPlcMemory>(s.Device, name, host, errors), s.Tag, name, errors);
+                CheckTagKind(CheckTag(Capability<IPlcMemory>(s.Device, name, host, errors), s.Tag, name, errors), s.Tag, s.Text is not null, name, errors);
                 break;
             case WaitTagStep s:
-                CheckTag(Capability<IPlcMemory>(s.Device, name, host, errors), s.Tag, name, errors);
+                if (s.HasTextCondition && s.HasNumericCondition)
+                {
+                    errors.Add(Loc.F("{0}: 숫자 조건과 문자열 조건을 함께 쓸 수 없습니다.", name));
+                }
+
+                if (s.AtLeast is { } atLeast && s.AtMost is { } atMost && atLeast > atMost)
+                {
+                    errors.Add(Loc.F("{0}: atLeast가 atMost보다 큽니다.", name));
+                }
+
+                CheckTagKind(CheckTag(Capability<IPlcMemory>(s.Device, name, host, errors), s.Tag, name, errors), s.Tag, s.HasTextCondition, name, errors);
                 break;
             case TriggerStep s:
                 Capability<ICamera>(s.Device, name, host, errors);
@@ -1185,6 +1251,23 @@ public static class ScenarioValidator
                 break;
             case WaitMessageStep s:
                 Capability<IMessageChannel>(s.Device, name, host, errors);
+                if (new[] { s.StartsWith, s.Contains, s.Matches }.Count(p => p is { Length: > 0 }) > 1)
+                {
+                    errors.Add(Loc.F("{0}: startsWith, contains, matches 중 하나만 쓰세요.", name));
+                }
+
+                if (s.Matches is { Length: > 0 } pattern)
+                {
+                    try
+                    {
+                        _ = new System.Text.RegularExpressions.Regex(pattern, System.Text.RegularExpressions.RegexOptions.CultureInvariant, WaitMessageStep.MatchTimeout);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        errors.Add(Loc.F("{0}: 정규식이 올바르지 않습니다: {1}", name, ex.Message));
+                    }
+                }
+
                 break;
             case InjectStep s:
                 Capability<IMessageChannel>(s.Device, name, host, errors);
@@ -1206,11 +1289,32 @@ public static class ScenarioValidator
         }
     }
 
-    private static void CheckTag(IPlcMemory? plc, string tag, string step, List<string> errors)
+    private static IPlcMemory? CheckTag(IPlcMemory? plc, string tag, string step, List<string> errors)
     {
         if (plc is not null && !plc.TagNames.Contains(tag))
         {
             errors.Add(Loc.F("{0}: 태그 '{1}'가 없습니다.", step, tag));
+            return null;
+        }
+
+        return plc;
+    }
+
+    private static void CheckTagKind(IPlcMemory? plc, string tag, bool asText, string step, List<string> errors)
+    {
+        if (plc is null)
+        {
+            return;
+        }
+
+        var isText = plc is IPlcText text && text.IsText(tag);
+        if (asText && !isText)
+        {
+            errors.Add(Loc.F("{0}: 태그 '{1}'는 문자열 태그가 아닙니다. 숫자 값(value, equalsValue 등)을 쓰세요.", step, tag));
+        }
+        else if (!asText && isText)
+        {
+            errors.Add(Loc.F("{0}: 태그 '{1}'는 문자열 태그입니다. 문자열 값(text, equalsText, startsWith, contains)을 쓰세요.", step, tag));
         }
     }
 

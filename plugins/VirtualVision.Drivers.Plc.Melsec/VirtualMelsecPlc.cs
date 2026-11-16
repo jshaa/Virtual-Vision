@@ -14,11 +14,23 @@ public sealed class MelsecTagOptions
     /// <summary>Device address such as "D100", "M10" or "X1A". X, Y, B and W addresses are hexadecimal.</summary>
     public string Address { get; set; } = string.Empty;
 
-    /// <summary>Value type: bool, int16, uint16, int32 or float32. 32-bit values use two words, low word first.</summary>
+    /// <summary>
+    /// Value type: bool, int16, uint16, int32, float32 or string. 32-bit values use two words, low word first. A string uses
+    /// <see cref="Length"/> characters, two per word.
+    /// </summary>
     public string Type { get; set; } = "int16";
 
     /// <summary>Value at power-on.</summary>
     public double Initial { get; set; }
+
+    /// <summary>For a string: its length in characters.</summary>
+    public int Length { get; set; }
+
+    /// <summary>
+    /// For a string: "low-first" (the default, as MELSEC string instructions store it) puts the first character of each
+    /// word in its low byte; "high-first" in its high byte.
+    /// </summary>
+    public string ByteOrder { get; set; } = "low-first";
 }
 
 /// <summary>Settings of a virtual MELSEC PLC.</summary>
@@ -45,7 +57,7 @@ public sealed class MelsecOptions
 /// devices, this one model serves both the PLC and the IO role. Supported faults: mc-error (Magnitude = end code),
 /// mc-delay (Magnitude = ms), mc-no-response, mc-disconnect and stuck-tag (Text = tag name).
 /// </summary>
-public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IDigitalIo, IManualControl
+public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IPlcText, IDigitalIo, IManualControl
 {
     private readonly MelsecOptions _options;
     private readonly MelsecMemory _memory = new();
@@ -67,6 +79,11 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IDigitalIo
         foreach (var option in options.Tags)
         {
             var tag = Tag.Parse(option);
+            if (tag.IsText && tag.Number + PlcText.WordsFor(tag.Length) > _memory.Words(tag.Device).Length)
+            {
+                throw new ArgumentException($"Tag '{tag.Name}' does not fit: {tag.Address} + {PlcText.WordsFor(tag.Length)} words is out of range.", nameof(options));
+            }
+
             if (!_byName.TryAdd(tag.Name, tag))
             {
                 throw new ArgumentException($"Duplicate tag '{tag.Name}' on device '{id}'.", nameof(options));
@@ -90,6 +107,9 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IDigitalIo
 
     /// <inheritdoc />
     public event Action<string, double>? TagChanged;
+
+    /// <inheritdoc />
+    public event Action<string, string>? TextChanged;
 
     /// <inheritdoc />
     public event Action<bool, int, bool>? LevelChanged;
@@ -116,9 +136,31 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IDigitalIo
     public void WriteTag(string tag, double value)
     {
         var entry = GetTag(tag);
+        if (entry.IsText)
+        {
+            throw new ArgumentException($"Tag '{tag}' of device '{Id}' is a string tag; write it as text.", nameof(tag));
+        }
+
         if (!IsStuck(entry))
         {
             Write(entry, value);
+            Refresh();
+        }
+    }
+
+    /// <inheritdoc />
+    public bool IsText(string tag) => GetTag(tag).IsText;
+
+    /// <inheritdoc />
+    public string ReadText(string tag) => ReadString(TextTag(tag));
+
+    /// <inheritdoc />
+    public void WriteText(string tag, string value)
+    {
+        var entry = TextTag(tag);
+        if (!IsStuck(entry))
+        {
+            WriteString(entry, value);
             Refresh();
         }
     }
@@ -179,7 +221,7 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IDigitalIo
         var values = new List<KeyValuePair<string, string>>(_tags.Count + 2);
         foreach (var tag in _tags)
         {
-            values.Add(new KeyValuePair<string, string>(tag.Name, Read(tag).ToString("0.###", CultureInfo.InvariantCulture)));
+            values.Add(new KeyValuePair<string, string>(tag.Name, tag.IsText ? ReadString(tag) : Read(tag).ToString("0.###", CultureInfo.InvariantCulture)));
         }
 
         values.Add(new KeyValuePair<string, string>("X0-", string.Concat(_memory.Bits("X").Take(Math.Min(16, _options.Inputs)).Select(b => b ? '1' : '0'))));
@@ -240,6 +282,15 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IDigitalIo
     private Tag GetTag(string name) =>
         _byName.TryGetValue(name, out var tag) ? tag : throw new KeyNotFoundException($"Device '{Id}' has no tag '{name}'.");
 
+    private Tag TextTag(string name) =>
+        GetTag(name) is { IsText: true } tag ? tag : throw new ArgumentException($"Tag '{name}' of device '{Id}' is not a string tag.", nameof(name));
+
+    private string ReadString(Tag tag) =>
+        PlcText.Decode(_memory.Words(tag.Device).AsSpan(tag.Number, PlcText.WordsFor(tag.Length)), tag.Length, tag.LowByteFirst);
+
+    private void WriteString(Tag tag, string value) =>
+        PlcText.Encode(_memory.Words(tag.Device).AsSpan(tag.Number, PlcText.WordsFor(tag.Length)), tag.Length, value, tag.LowByteFirst);
+
     private bool IsStuck(Tag tag)
     {
         foreach (var fault in Context.Faults.Armed)
@@ -258,6 +309,12 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IDigitalIo
         _memory.Clear();
         foreach (var tag in _tags)
         {
+            if (tag.IsText)
+            {
+                tag.LastText = ReadString(tag);
+                continue;
+            }
+
             Write(tag, tag.Initial);
             tag.LastValue = Read(tag);
         }
@@ -270,6 +327,12 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IDigitalIo
     {
         foreach (var tag in _tags)
         {
+            if (tag.IsText)
+            {
+                RefreshText(tag);
+                continue;
+            }
+
             var value = Read(tag);
             if (value.Equals(tag.LastValue))
             {
@@ -291,6 +354,25 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IDigitalIo
         Compare(_memory.Bits("Y"), _lastOutputs, isOutput: true);
     }
 
+    private void RefreshText(Tag tag)
+    {
+        var text = ReadString(tag);
+        if (text == tag.LastText)
+        {
+            return;
+        }
+
+        if (IsStuck(tag))
+        {
+            WriteString(tag, tag.LastText);
+            return;
+        }
+
+        tag.LastText = text;
+        Context.Events.Publish("plc.tag", $"{tag.Name}=\"{text}\"");
+        TextChanged?.Invoke(tag.Name, text);
+    }
+
     private void Compare(bool[] current, bool[] last, bool isOutput)
     {
         for (var i = 0; i < last.Length; i++)
@@ -306,6 +388,11 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IDigitalIo
 
     private double Read(Tag tag)
     {
+        if (tag.IsText)
+        {
+            return double.NaN;
+        }
+
         if (MelsecMemory.IsBitDevice(tag.Device))
         {
             return _memory.Bits(tag.Device)[tag.Number] ? 1 : 0;
@@ -364,7 +451,7 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IDigitalIo
         words[at + 1] = (ushort)(value >> 16);
     }
 
-    private sealed class Tag(string name, string address, string type, double initial)
+    private sealed class Tag(string name, string address, string type, double initial, int length = 0, bool lowByteFirst = true)
     {
         public string Name { get; } = name;
 
@@ -380,14 +467,44 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IDigitalIo
 
         public double LastValue { get; set; }
 
+        public int Length { get; } = length;
+
+        public bool LowByteFirst { get; } = lowByteFirst;
+
+        public bool IsText => Type == "string";
+
+        public string LastText { get; set; } = string.Empty;
+
         public static Tag Parse(MelsecTagOptions option)
         {
-            if (option.Type is not ("bool" or "int16" or "uint16" or "int32" or "float32"))
+            if (option.Type is not ("bool" or "int16" or "uint16" or "int32" or "float32" or "string"))
             {
                 throw new ArgumentException($"Tag '{option.Name}' has an invalid type '{option.Type}'.");
             }
 
-            return new Tag(option.Name, option.Address, option.Type, option.Initial).Reparse();
+            if (option.Type != "string")
+            {
+                return new Tag(option.Name, option.Address, option.Type, option.Initial).Reparse();
+            }
+
+            if (option.Length is < 1 or > 1024)
+            {
+                throw new ArgumentException($"String tag '{option.Name}' needs a length from 1 to 1024 characters.");
+            }
+
+            var order = option.ByteOrder?.Trim().ToLowerInvariant();
+            if (order is not ("low-first" or "high-first"))
+            {
+                throw new ArgumentException($"String tag '{option.Name}' has an invalid byteOrder '{option.ByteOrder}'. Use low-first or high-first.");
+            }
+
+            var tag = new Tag(option.Name, option.Address, option.Type, 0, option.Length, order == "low-first").Reparse();
+            if (!MelsecMemory.IsWordDevice(tag.Device))
+            {
+                throw new ArgumentException($"String tag '{option.Name}' must use a word device such as D or W, not '{tag.Device}'.");
+            }
+
+            return tag;
         }
 
         public Tag Reparse()

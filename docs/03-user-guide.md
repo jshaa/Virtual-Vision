@@ -245,25 +245,27 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 | type | 필드 | 동작 |
 |---|---|---|
 | `delay` | `ms` | 시간 대기 |
-| `setTag` | `device`, `tag`, `value` | PLC 태그 쓰기 |
-| `waitTag` | `device`, `tag`, `equalsValue` | 태그 값 대기 |
+| `setTag` | `device`, `tag`, `value` 또는 `text` | PLC 태그 쓰기. 문자열 태그는 `text` |
+| `waitTag` | `device`, `tag`, `equalsValue` 또는 아래 조건 | 태그 값 대기. 숫자 조건: `atLeast`(이상), `atMost`(이하), `notEquals`, `bitsSet`(마스크의 비트가 모두 켜짐), `bitsClear`(모두 꺼짐). 문자열 태그 조건: `equalsText`, `startsWith`, `contains`. 여러 조건을 주면 모두 만족해야 통과 |
 | `trigger` | `device`, `expect`(선택: ok, ng) | 촬상 후 프레임 대기. 결과가 다르면 NG |
 | `home` | `device`, `axis` | 원점복귀 |
 | `move` | `device`, `targets`, `velocityMmPerS`, `accelerationMmPerS2` | 이동. 여러 축이면 직선 보간 |
 | `setIo` | `device`, `channel`, `output`, `level` | IO 출력 |
 | `waitIo` | `device`, `channel`, `output`, `level` | IO 대기 |
 | `send` | `device`, `payload` | 텍스트 송신 |
-| `waitMessage` | `device`, `equals` 또는 `startsWith`, `alsoCompletedBy`(선택), `absentForMs`(선택) | 텍스트 대기. 먼저 도착한 메시지도 놓치지 않음. `startsWith`는 그 글자로 시작하는 메시지(예: 값이 붙는 `CALC_DATA,...`)를 받음. `absentForMs`를 주면 그 시간 동안 오지 않아야 통과 |
+| `waitMessage` | `device`, `equals` 또는 `startsWith`, `contains`, `matches` 중 하나, `alsoCompletedBy`(선택), `absentForMs`(선택) | 텍스트 대기. 먼저 도착한 메시지도 놓치지 않음. `startsWith`는 그 글자로 시작하는 메시지(예: 값이 붙는 `CALC_DATA,...`), `contains`는 그 글자가 들어 있는 메시지, `matches`는 정규식(.NET 문법, 예: `^LOT=[A-Z]\d{4}$`)에 맞는 메시지를 받음. `absentForMs`를 주면 그 시간 동안 오지 않아야 통과 |
 | `inject` | `device`, `payload` | 상대방 메시지 시뮬레이션 |
 | `waitSignal` | `name` | 외부 프로그램의 `Report.Signal` 대기 |
 | `fault` | `device`, `kind`, `probability`, `count`, `magnitude`, `text`, `onlyInCycle` | 오류 주입 |
 | `parallel` | `branches` | 동시 실행. 첫 실패가 나머지를 취소 |
-| `launch` | `program`, `path`, `arguments`, `workingDirectory`, `waitForWindow`, `dialogs` | 시험 대상 프로그램 실행. 주 창이 뜨면 완료(`waitForWindow: false`면 시작 즉시) |
+| `launch` | `program`, `path`, `arguments`, `workingDirectory`, `environment`, `waitForWindow`, `dialogs` | 시험 대상 프로그램 실행. 주 창이 뜨면 완료(`waitForWindow: false`면 시작 즉시) |
 | `ui` | `program`, `action`(click, setText), `control`, `text` | 대상 프로그램의 버튼 클릭, 입력란 채우기 |
 | `waitLog` | `program`, `contains`, `control` 또는 `file`, `encoding`, `absentForMs` | 대상 프로그램 로그에 문구가 나올 때까지 대기. `absentForMs`를 주면 반대로 그 시간 동안 나오지 않아야 통과 |
 | `stopProgram` | `program`, `force`, `waitMs` | 대상 프로그램을 사용자처럼 닫음. `force` 없이 안 닫히면 실패 |
 
 공통 필드: `id`(리포트 이름), `timeoutMs`, `startsCycle`.
+
+**PLC 태그 형식**: 가상 PLC의 `tags`에서 `type`은 `bool`, `int16`, `uint16`, `int32`, `float32`, `string` 중 하나입니다. `string`은 모델 코드, 바코드, 로트 번호처럼 연속된 워드에 든 문자열이며 `length`(글자 수)가 필요합니다. 예: `{ "name": "Model", "address": "D500", "type": "string", "length": 20 }`. 한 워드에 ASCII 두 글자가 들어가고, 글자 수가 남으면 0으로 채우며, 읽을 때는 첫 0까지만 읽습니다. 워드 안 글자 순서는 `byteOrder`로 정합니다: MELSEC은 기본 `low-first`(MELSEC 문자열 명령과 같음), Modbus는 기본 `high-first`(Modbus 레지스터의 일반적인 순서). Modbus의 문자열은 `holding`이나 `input` 레지스터에만 둘 수 있습니다. 문자열 태그는 gRPC `ReadTags`, `WatchTags`에서 NaN으로 보이고 gRPC로 쓸 수 없습니다. 시나리오와 화면에서만 문자열로 다룹니다.
 
 **대상 프로그램 단계**: `launch`, `ui`, `waitLog`, `stopProgram`은 시험하는 프로그램(고객의 비전·제어 프로그램)을 실행하고 조작합니다. 프로그램을 고치지 않고 창 메시지로 조작하므로 WinForms, MFC 등 표준 Windows 컨트롤을 쓰는 프로그램에 쓸 수 있습니다. 실제 프로세스를 다루므로 **실시간 실행**(`vv serve --mode realtime`, 화면의 실시간 실행)에서만 쓸 수 있고, `vv run`에서는 거부됩니다. 같은 시드라도 결과가 같다는 보장에서 빠집니다.
 
@@ -272,6 +274,7 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 - `waitLog`는 `waitMessage`처럼 읽은 줄을 소비합니다. 같은 문구를 두 번 기다리면 로그에도 두 번 나와야 합니다. 화면 로그가 오래된 줄을 지워도 새 줄만 찾습니다.
 - 사이클 중 대상 프로그램이 스스로 종료되면(크래시) 그 사이클은 "대상 프로그램 '이름'이 예기치 않게 종료됨 (종료 코드 n)"으로 실패합니다.
 - 실행이 끝나면 시나리오가 띄운 프로그램을 닫습니다(닫기 요청 후 3초 안에 안 닫히면 강제 종료).
+- `environment`: 대상 프로그램에만 줄 환경 변수입니다. 카메라 SDK를 에뮬레이션 모드로 실행하는 것처럼 프로그램 설정을 바꾸지 않고 시험 모드로 띄울 때 씁니다. 예: `"environment": { "PYLON_CAMEMU": "1", "PATH": "C:\\sdk\\bin;%PATH%", "OLD_SETTING": null }`. 값 안의 `%이름%`은 VirtualVision이 가진 값으로 바뀌고, `null`은 그 변수를 지웁니다. 나머지 환경 변수는 VirtualVision의 것을 그대로 물려받습니다. 단계 편집 화면에는 개수만 표시되며, JSON 탭에서 편집합니다.
 - `dialogs`: 카메라 SDK나 라이선스 안내처럼 장비가 없어 뜨는 창에 자동으로 답합니다. 예: `"dialogs": [ { "contains": "SetResourceName", "click": "아니요(N)" } ]`. 주 창이 아닌 창의 글자에 `contains`가 들어 있으면 `click` 버튼을 누르고 트레이스에 `program.dialog`로 남깁니다. `&` 단축키 표시는 무시합니다.
 
 ```json

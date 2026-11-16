@@ -12,11 +12,20 @@ public sealed class PlcTagOptions
     /// <summary>Address as "area:offset", where area is coil, discrete, holding or input.</summary>
     public string Address { get; set; } = string.Empty;
 
-    /// <summary>Value type: bool, int16, uint16, int32 or float32.</summary>
+    /// <summary>Value type: bool, int16, uint16, int32, float32 or string (holding or input registers, two characters each).</summary>
     public string Type { get; set; } = "int16";
 
     /// <summary>Value at power-on.</summary>
     public double Initial { get; set; }
+
+    /// <summary>For a string: its length in characters.</summary>
+    public int Length { get; set; }
+
+    /// <summary>
+    /// For a string: "high-first" (the default, the usual Modbus convention) puts the first character of each register in
+    /// its high byte; "low-first" in its low byte.
+    /// </summary>
+    public string ByteOrder { get; set; } = "high-first";
 }
 
 /// <summary>Settings of a virtual PLC.</summary>
@@ -42,7 +51,7 @@ public readonly record struct ModbusReply(byte[]? Pdu, bool Disconnect);
 /// modbus-exception (Magnitude = code), modbus-delay (Magnitude = ms), modbus-no-response, modbus-disconnect and
 /// stuck-tag (Text = tag name; writes to it are ignored).
 /// </summary>
-public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IManualControl
+public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IPlcText, IManualControl
 {
     private const int AddressSpace = 65536;
 
@@ -91,6 +100,9 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IManualCon
     public event Action<string, double>? TagChanged;
 
     /// <inheritdoc />
+    public event Action<string, string>? TextChanged;
+
+    /// <inheritdoc />
     public IReadOnlyList<string> TagNames => _tagOrder.ConvertAll(t => t.Name);
 
     /// <inheritdoc />
@@ -103,12 +115,36 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IManualCon
     public void WriteTag(string tag, double value)
     {
         var entry = GetTag(tag);
+        if (entry.IsText)
+        {
+            throw new ArgumentException($"Tag '{tag}' of device '{Id}' is a string tag; write it as text.", nameof(tag));
+        }
+
         if (IsStuck(entry))
         {
             return;
         }
 
         WriteRaw(entry, value);
+        RefreshTags();
+    }
+
+    /// <inheritdoc />
+    public bool IsText(string tag) => GetTag(tag).IsText;
+
+    /// <inheritdoc />
+    public string ReadText(string tag) => ReadString(TextTag(tag));
+
+    /// <inheritdoc />
+    public void WriteText(string tag, string value)
+    {
+        var entry = TextTag(tag);
+        if (IsStuck(entry))
+        {
+            return;
+        }
+
+        WriteString(entry, value);
         RefreshTags();
     }
 
@@ -149,7 +185,7 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IManualCon
         var values = new List<KeyValuePair<string, string>>(_tagOrder.Count);
         foreach (var tag in _tagOrder)
         {
-            values.Add(new KeyValuePair<string, string>(tag.Name, ReadRaw(tag).ToString("0.###", CultureInfo.InvariantCulture)));
+            values.Add(new KeyValuePair<string, string>(tag.Name, tag.IsText ? ReadString(tag) : ReadRaw(tag).ToString("0.###", CultureInfo.InvariantCulture)));
         }
 
         return new DeviceSnapshot(Id, Health, values);
@@ -201,6 +237,15 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IManualCon
     private Tag GetTag(string name) =>
         _tags.TryGetValue(name, out var tag) ? tag : throw new KeyNotFoundException($"Device '{Id}' has no tag '{name}'.");
 
+    private Tag TextTag(string name) =>
+        GetTag(name) is { IsText: true } tag ? tag : throw new ArgumentException($"Tag '{name}' of device '{Id}' is not a string tag.", nameof(name));
+
+    private Span<ushort> Words(Tag tag) => (tag.Area == "holding" ? _holding : _input).AsSpan(tag.Offset, PlcText.WordsFor(tag.Length));
+
+    private string ReadString(Tag tag) => PlcText.Decode(Words(tag), tag.Length, tag.LowByteFirst);
+
+    private void WriteString(Tag tag, string value) => PlcText.Encode(Words(tag), tag.Length, value, tag.LowByteFirst);
+
     private bool IsStuck(Tag tag)
     {
         foreach (var fault in Context.Faults.Armed)
@@ -222,6 +267,12 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IManualCon
         Array.Clear(_input);
         foreach (var tag in _tagOrder)
         {
+            if (tag.IsText)
+            {
+                tag.LastText = ReadString(tag);
+                continue;
+            }
+
             WriteRaw(tag, tag.Initial);
             tag.LastValue = ReadRaw(tag);
         }
@@ -231,6 +282,12 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IManualCon
     {
         foreach (var tag in _tagOrder)
         {
+            if (tag.IsText)
+            {
+                RefreshText(tag);
+                continue;
+            }
+
             var value = ReadRaw(tag);
             if (value.Equals(tag.LastValue))
             {
@@ -249,8 +306,32 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IManualCon
         }
     }
 
+    private void RefreshText(Tag tag)
+    {
+        var text = ReadString(tag);
+        if (text == tag.LastText)
+        {
+            return;
+        }
+
+        if (IsStuck(tag))
+        {
+            WriteString(tag, tag.LastText);
+            return;
+        }
+
+        tag.LastText = text;
+        Context.Events.Publish("plc.tag", $"{tag.Name}=\"{text}\"");
+        TextChanged?.Invoke(tag.Name, text);
+    }
+
     private double ReadRaw(Tag tag)
     {
+        if (tag.IsText)
+        {
+            return double.NaN;
+        }
+
         switch (tag.Area)
         {
             case "coil":
@@ -327,7 +408,7 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IManualCon
         words[offset + 1] = _highWordFirst ? low : high;
     }
 
-    private sealed class Tag(string name, string area, int offset, string type, double initial)
+    private sealed class Tag(string name, string area, int offset, string type, double initial, int length = 0, bool lowByteFirst = false)
     {
         public string Name { get; } = name;
 
@@ -341,6 +422,14 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IManualCon
 
         public double LastValue { get; set; }
 
+        public int Length { get; } = length;
+
+        public bool LowByteFirst { get; } = lowByteFirst;
+
+        public bool IsText => Type == "string";
+
+        public string LastText { get; set; } = string.Empty;
+
         public static Tag Parse(PlcTagOptions option)
         {
             var parts = option.Address.Split(':');
@@ -352,12 +441,33 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IManualCon
                 throw new ArgumentException($"Tag '{option.Name}' has an invalid address '{option.Address}'. Use area:offset, such as holding:100.");
             }
 
-            if (option.Type is not ("bool" or "int16" or "uint16" or "int32" or "float32"))
+            if (option.Type is not ("bool" or "int16" or "uint16" or "int32" or "float32" or "string"))
             {
                 throw new ArgumentException($"Tag '{option.Name}' has an invalid type '{option.Type}'.");
             }
 
-            return new Tag(option.Name, parts[0], offset, option.Type, option.Initial);
+            if (option.Type != "string")
+            {
+                return new Tag(option.Name, parts[0], offset, option.Type, option.Initial);
+            }
+
+            if (parts[0] is not ("holding" or "input"))
+            {
+                throw new ArgumentException($"String tag '{option.Name}' must use holding or input registers, not '{parts[0]}'.");
+            }
+
+            if (option.Length is < 1 or > 1024 || offset + PlcText.WordsFor(option.Length) > AddressSpace)
+            {
+                throw new ArgumentException($"String tag '{option.Name}' needs a length from 1 to 1024 characters that fits in the register range.");
+            }
+
+            var order = option.ByteOrder?.Trim().ToLowerInvariant();
+            if (order is not ("low-first" or "high-first"))
+            {
+                throw new ArgumentException($"String tag '{option.Name}' has an invalid byteOrder '{option.ByteOrder}'. Use high-first or low-first.");
+            }
+
+            return new Tag(option.Name, parts[0], offset, option.Type, 0, option.Length, order == "low-first");
         }
     }
 

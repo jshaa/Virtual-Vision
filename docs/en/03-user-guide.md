@@ -248,25 +248,27 @@ On the **Scenario** tab, **Steps** builds a scenario without writing JSON. Start
 | type | Fields | Behavior |
 |---|---|---|
 | `delay` | `ms` | Waits for a time |
-| `setTag` | `device`, `tag`, `value` | Writes a PLC tag |
-| `waitTag` | `device`, `tag`, `equalsValue` | Waits for a tag value |
+| `setTag` | `device`, `tag`, `value` or `text` | Writes a PLC tag. `text` for a string tag |
+| `waitTag` | `device`, `tag`, `equalsValue` or the conditions below | Waits for a tag value. Numeric conditions: `atLeast`, `atMost`, `notEquals`, `bitsSet` (every bit of the mask on), `bitsClear` (every bit off). String tag conditions: `equalsText`, `startsWith`, `contains`. With several conditions, all must hold |
 | `trigger` | `device`, `expect` (optional: ok, ng) | Triggers the camera and waits for the frame. A different result is NG |
 | `home` | `device`, `axis` | Homes an axis |
 | `move` | `device`, `targets`, `velocityMmPerS`, `accelerationMmPerS2` | Moves. Several axes move in a straight line |
 | `setIo` | `device`, `channel`, `output`, `level` | Sets an IO output |
 | `waitIo` | `device`, `channel`, `output`, `level` | Waits for an IO level |
 | `send` | `device`, `payload` | Sends text |
-| `waitMessage` | `device`, `equals` or `startsWith`, `alsoCompletedBy` (optional), `absentForMs` (optional) | Waits for text. Messages that arrived earlier are not missed. `startsWith` takes a message beginning with that text (for example `CALC_DATA,...` carrying values). With `absentForMs`, passes only if it does not arrive for that long |
+| `waitMessage` | `device`, `equals` or one of `startsWith`, `contains` and `matches`, `alsoCompletedBy` (optional), `absentForMs` (optional) | Waits for text. Messages that arrived earlier are not missed. `startsWith` takes a message beginning with that text (for example `CALC_DATA,...` carrying values), `contains` one that includes it, and `matches` one matching a regular expression (.NET syntax, for example `^LOT=[A-Z]\d{4}$`). With `absentForMs`, passes only if it does not arrive for that long |
 | `inject` | `device`, `payload` | Simulates a message from the other side |
 | `waitSignal` | `name` | Waits for `Report.Signal` from an external program |
 | `fault` | `device`, `kind`, `probability`, `count`, `magnitude`, `text`, `onlyInCycle` | Injects a fault |
 | `parallel` | `branches` | Runs branches together. The first failure cancels the rest |
-| `launch` | `program`, `path`, `arguments`, `workingDirectory`, `waitForWindow`, `dialogs` | Starts the program under test. Done once its main window shows (at once with `waitForWindow: false`) |
+| `launch` | `program`, `path`, `arguments`, `workingDirectory`, `environment`, `waitForWindow`, `dialogs` | Starts the program under test. Done once its main window shows (at once with `waitForWindow: false`) |
 | `ui` | `program`, `action` (click, setText), `control`, `text` | Presses a button or fills a field of the program under test |
 | `waitLog` | `program`, `contains`, `control` or `file`, `encoding`, `absentForMs` | Waits until the program under test logs a line containing the text. With `absentForMs`, passes only if no such line appears for that long |
 | `stopProgram` | `program`, `force`, `waitMs` | Closes the program under test as a user would. Fails if it does not close and `force` is not set |
 
 Common fields: `id` (name in reports), `timeoutMs`, `startsCycle`.
+
+**PLC tag types**: in a virtual PLC's `tags`, `type` is one of `bool`, `int16`, `uint16`, `int32`, `float32` and `string`. A `string` is text kept in consecutive words, such as a model code, barcode or lot number, and needs `length` (characters). Example: `{ "name": "Model", "address": "D500", "type": "string", "length": 20 }`. Each word holds two ASCII characters, unused characters are filled with 0, and reading stops at the first 0. The character order inside a word is set by `byteOrder`: `low-first` by default for MELSEC (as MELSEC string instructions store it), `high-first` by default for Modbus (the usual Modbus register order). Modbus strings can use only `holding` or `input` registers. String tags read as NaN through gRPC `ReadTags` and `WatchTags` and cannot be written over gRPC; scenarios and the screen handle them as text.
 
 **Program steps**: `launch`, `ui`, `waitLog` and `stopProgram` start and operate the program being tested (the customer's vision or control program). They work through window messages without changing the program, so they suit programs built on standard Windows controls, such as WinForms and MFC. They handle a real process, so they run only in **real time** (`vv serve --mode realtime`, or a real-time run from the screen); `vv run` refuses them. Runs that use them are outside the same-seed, same-result guarantee.
 
@@ -275,6 +277,7 @@ Common fields: `id` (name in reports), `timeoutMs`, `startsCycle`.
 - Like `waitMessage`, `waitLog` consumes the lines it reads: waiting for the same text twice needs it twice in the log. An on-screen log that drops old lines is still followed correctly.
 - If the program under test ends by itself during a cycle (a crash), that cycle fails with the exit code.
 - When the run ends, programs the scenario started are closed (a close request, then ended after 3 seconds).
+- `environment` sets environment variables for the program under test only, to start it in a test mode without changing its settings, such as a camera SDK's emulation mode: `"environment": { "PYLON_CAMEMU": "1", "PATH": "C:\\sdk\\bin;%PATH%", "OLD_SETTING": null }`. `%NAME%` in a value is replaced with VirtualVision's own value, and `null` removes the variable. Every other variable is inherited from VirtualVision. The step form shows only how many there are; edit them in the JSON tab.
 - `dialogs` answers windows that appear because equipment is missing, such as a camera SDK or license notice: `"dialogs": [ { "contains": "SetResourceName", "click": "No" } ]`. When a window other than the main one shows `contains`, its `click` button is pressed and `program.dialog` is recorded in the trace. The `&` of a mnemonic is ignored.
 
 ```json

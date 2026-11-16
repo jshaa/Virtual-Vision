@@ -42,10 +42,13 @@ public sealed class ProgramStepTests
             DialogAnswered?.Invoke(name, "Camera SDK: no frame grabber", rules[0].Click);
         }
 
-        public int Launch(string name, string path, string? arguments, string? workingDirectory)
+        public IReadOnlyDictionary<string, string?>? LaunchedEnvironment { get; private set; }
+
+        public int Launch(string name, string path, string? arguments, string? workingDirectory, IReadOnlyDictionary<string, string?>? environment = null)
         {
             Calls.Add($"launch {name}");
             LaunchedPath = path;
+            LaunchedEnvironment = environment;
             _running = true;
             _exited = false;
             _looks = 0;
@@ -361,6 +364,89 @@ public sealed class ProgramStepTests
         finally
         {
             session.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+
+    [Fact]
+    public void LaunchEnvironment_IsReadFromTheScenario_AndReachesTheHost()
+    {
+        const string json = """
+            {
+              "schema": "vv.scenario/1",
+              "name": "p",
+              "setup": [ { "type": "launch", "program": "app", "path": "app.exe", "environment": { "PYLON_CAMEMU": "1", "OLD_SDK": null } } ],
+              "steps": [ { "type": "delay", "ms": 1 } ]
+            }
+            """;
+        var scenario = ScenarioDefinition.Parse(json, "p.json");
+        scenario.Cycle = new CycleOptions { Count = 1, StepTimeoutMs = 5000, TimeoutMs = 20000, OnFailure = "stop" };
+        var programs = new FakePrograms();
+
+        var (result, _) = Run(scenario, programs);
+
+        Assert.Null(result.StoppedEarly);
+        Assert.NotNull(programs.LaunchedEnvironment);
+        Assert.Equal("1", programs.LaunchedEnvironment["PYLON_CAMEMU"]);
+        Assert.True(programs.LaunchedEnvironment.ContainsKey("OLD_SDK"));
+        Assert.Null(programs.LaunchedEnvironment["OLD_SDK"]);
+
+        var written = ScenarioDefinition.Parse(System.Text.Json.JsonSerializer.Serialize(scenario, DefinitionJson.Options), "p.json");
+        Assert.Equal(programs.LaunchedEnvironment.OrderBy(p => p.Key), Assert.IsType<LaunchStep>(written.Setup[0]).Environment!.OrderBy(p => p.Key));
+    }
+
+    [Fact]
+    public void Validator_RefusesEnvironmentVariableNames_ThatWindowsCannotHold()
+    {
+        var session = SimulationSession.Create(Empty(), ScenarioTests.Registry());
+        try
+        {
+            var launch = Launch();
+            launch.Environment = new() { ["GOOD"] = "1", ["A=B"] = "x", [" "] = "y" };
+
+            var errors = ScenarioValidator.Validate(Scenario([launch], new DelayStep { Ms = 1 }), session.Host, new FakePrograms());
+
+            Assert.Equal(2, errors.Count(e => e.Contains("환경 변수 이름", StringComparison.Ordinal)));
+            Assert.Contains(errors, e => e.Contains("'A=B'", StringComparison.Ordinal));
+        }
+        finally
+        {
+            session.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public async Task ARealProgram_GetsTheLaunchEnvironment_ExpandedAndWithRemovedVariables()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"vv-env-{Environment.ProcessId}-{Environment.TickCount64}");
+        Directory.CreateDirectory(folder);
+        var output = Path.Combine(folder, "env.txt");
+        Environment.SetEnvironmentVariable("VV_TEST_ENV_BASE", "base");
+        Environment.SetEnvironmentVariable("VV_TEST_ENV_GONE", "present");
+        var host = new Win32ProgramHost();
+        try
+        {
+            host.Launch(
+                "env",
+                Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+                "/c echo [%VV_TEST_ENV_SET%][%VV_TEST_ENV_GONE%]> env.txt",
+                folder,
+                new Dictionary<string, string?> { ["VV_TEST_ENV_SET"] = "%VV_TEST_ENV_BASE%-1", ["VV_TEST_ENV_GONE"] = null });
+            for (var i = 0; i < 200 && !host.GetState("env").Exited; i++)
+            {
+                await Task.Delay(50);
+            }
+
+            Assert.True(host.GetState("env").Exited);
+            Assert.Equal("[base-1][%VV_TEST_ENV_GONE%]", File.ReadAllText(output).Trim());
+            Assert.Equal("present", Environment.GetEnvironmentVariable("VV_TEST_ENV_GONE"));
+        }
+        finally
+        {
+            host.Dispose();
+            Environment.SetEnvironmentVariable("VV_TEST_ENV_BASE", null);
+            Environment.SetEnvironmentVariable("VV_TEST_ENV_GONE", null);
+            Directory.Delete(folder, recursive: true);
         }
     }
 

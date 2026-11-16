@@ -46,7 +46,7 @@ public sealed class ScenarioEditorTests
 
         Assert.Equal(4, editor.Steps.Count);
         Assert.Equal("1. PLC 태그 쓰기 · 제품 도착 [plc1]", editor.Steps[0].Title);
-        Assert.Equal(["Id", "Device", "Tag", "Value", "TimeoutMs", "StartsCycle"], editor.Steps[0].Fields.Select(f => f.Name));
+        Assert.Equal(["Id", "Device", "Tag", "Value", "Text", "TimeoutMs", "StartsCycle"], editor.Steps[0].Fields.Select(f => f.Name));
         Assert.Equal(FieldKind.Device, Field(editor.Steps[0], "Device").Kind);
         Assert.Equal(["plc1", "cam1", "gantry"], Field(editor.Steps[0], "Device").Options);
         Assert.Contains(editor.ScenarioFields, f => f.Name == "Count" && f.Text == "100");

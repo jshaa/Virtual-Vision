@@ -216,6 +216,52 @@ public sealed class MelsecTests
         }
     }
 
+    [Fact]
+    public void StringTag_KeepsTwoCharactersPerWord_LowByteFirst_AndReportsChanges()
+    {
+        var options = Tags();
+        options.Tags.Add(new MelsecTagOptions { Name = "Model", Address = "D500", Type = "string", Length = 5 });
+        using var engine = new SimulationEngine();
+        var host = new DeviceHost(engine);
+        var plc = new VirtualMelsecPlc("plc", options);
+        host.Add(plc);
+        host.StartDevices();
+        var seen = new List<string>();
+        plc.TextChanged += (_, text) => seen.Add(text);
+
+        plc.WriteText("Model", "AB12");
+        plc.WriteText("Model", "AB12");
+
+        Assert.Equal(new ushort[] { 0x4241, 0x3231, 0 }, plc.Memory.Words("D").AsSpan(500, 3).ToArray());
+        Assert.Equal("AB12", plc.ReadText("Model"));
+        Assert.Equal(["AB12"], seen);
+        Assert.True(plc.IsText("Model"));
+        Assert.False(plc.IsText("Speed"));
+        Assert.True(double.IsNaN(plc.ReadTag("Model")));
+        Assert.Contains("Model", plc.TagNames);
+
+        // What a PC program writes over MC protocol is read back as text, up to the first NUL.
+        plc.Memory.Words("D")[500] = 0x4B4F;
+        plc.Memory.Words("D")[501] = 0;
+        Assert.Equal("OK", plc.ReadText("Model"));
+
+        Assert.Throws<ArgumentException>(() => plc.WriteTag("Model", 1));
+        Assert.Throws<ArgumentException>(() => plc.WriteText("Model", "TOOLONG"));
+        Assert.Throws<ArgumentException>(() => plc.WriteText("Model", "모델"));
+        Assert.Throws<ArgumentException>(() => plc.WriteText("Speed", "x"));
+    }
+
+    [Theory]
+    [InlineData("M10", 4, "low-first")]
+    [InlineData("D10", 0, "low-first")]
+    [InlineData("D10", 4, "middle")]
+    public void StringTag_WithBadSettings_IsRejected(string address, int length, string byteOrder)
+    {
+        var options = new MelsecOptions { Tags = [new MelsecTagOptions { Name = "T", Address = address, Type = "string", Length = length, ByteOrder = byteOrder }] };
+
+        Assert.Throws<ArgumentException>(() => new VirtualMelsecPlc("p", options));
+    }
+
     [Theory]
     [InlineData("Q100")]
     [InlineData("D")]

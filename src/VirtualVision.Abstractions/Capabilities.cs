@@ -33,6 +33,92 @@ public interface IPlcMemory
     event Action<string, double>? TagChanged;
 }
 
+/// <summary>
+/// String tags of a PLC memory: text kept in consecutive words, such as a model code or a barcode. A string tag is listed in
+/// <see cref="IPlcMemory.TagNames"/>, reads as NaN through <see cref="IPlcMemory.ReadTag"/>, refuses numeric writes, and
+/// reports its changes through <see cref="TextChanged"/> rather than <see cref="IPlcMemory.TagChanged"/>.
+/// </summary>
+public interface IPlcText
+{
+    /// <summary>Asks whether a tag holds text.</summary>
+    /// <param name="tag">The tag name.</param>
+    /// <returns>True for a string tag.</returns>
+    bool IsText(string tag);
+
+    /// <summary>Reads a string tag, up to its first NUL character.</summary>
+    /// <param name="tag">The tag name.</param>
+    /// <returns>The text.</returns>
+    string ReadText(string tag);
+
+    /// <summary>Writes a string tag; the rest of its words are filled with NUL.</summary>
+    /// <param name="tag">The tag name.</param>
+    /// <param name="value">The text: ASCII, no longer than the tag.</param>
+    void WriteText(string tag, string value);
+
+    /// <summary>Raised when a string tag's text changes, whichever side wrote it.</summary>
+    event Action<string, string>? TextChanged;
+}
+
+/// <summary>Packs text into PLC words, two ASCII characters per word, as PLC string instructions store it.</summary>
+public static class PlcText
+{
+    /// <summary>Words needed for a number of characters.</summary>
+    /// <param name="characters">The tag's length in characters.</param>
+    /// <returns>The word count.</returns>
+    public static int WordsFor(int characters) => (characters + 1) / 2;
+
+    /// <summary>Writes text into words, filling the rest with NUL.</summary>
+    /// <param name="words">The tag's words.</param>
+    /// <param name="characters">The tag's length in characters.</param>
+    /// <param name="value">The text.</param>
+    /// <param name="lowByteFirst">True when the first character is in a word's low byte (MELSEC), false for the high byte.</param>
+    /// <exception cref="ArgumentException">The text is longer than the tag or is not ASCII.</exception>
+    public static void Encode(Span<ushort> words, int characters, string value, bool lowByteFirst)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (value.Length > characters)
+        {
+            throw new ArgumentException($"'{value}' has {value.Length} characters; the tag holds {characters}.", nameof(value));
+        }
+
+        if (value.Any(c => c is < ' ' or > '~'))
+        {
+            throw new ArgumentException($"'{value}' has a character that is not printable ASCII.", nameof(value));
+        }
+
+        for (var i = 0; i < words.Length; i++)
+        {
+            var first = 2 * i < value.Length ? (byte)value[2 * i] : (byte)0;
+            var second = 2 * i + 1 < value.Length ? (byte)value[2 * i + 1] : (byte)0;
+            words[i] = lowByteFirst ? (ushort)(first | (second << 8)) : (ushort)((first << 8) | second);
+        }
+    }
+
+    /// <summary>Reads text from words, up to the first NUL.</summary>
+    /// <param name="words">The tag's words.</param>
+    /// <param name="characters">The tag's length in characters.</param>
+    /// <param name="lowByteFirst">True when the first character is in a word's low byte (MELSEC), false for the high byte.</param>
+    /// <returns>The text.</returns>
+    public static string Decode(ReadOnlySpan<ushort> words, int characters, bool lowByteFirst)
+    {
+        var text = new System.Text.StringBuilder(characters);
+        for (var i = 0; i < characters; i++)
+        {
+            var word = words[i / 2];
+            var low = (i % 2 == 0) == lowByteFirst;
+            var b = low ? (byte)word : (byte)(word >> 8);
+            if (b == 0)
+            {
+                break;
+            }
+
+            text.Append((char)b);
+        }
+
+        return text.ToString();
+    }
+}
+
 /// <summary>Result of an inspection simulated by a camera.</summary>
 public enum InspectionResult
 {
