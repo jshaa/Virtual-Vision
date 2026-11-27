@@ -402,6 +402,49 @@ The program sees one camera (`deviceName`, `serial`). Color frames are the files
 
 `realsense.vv.log` in the program's folder records which image each inspection received. The stand-in is for .NET Framework 4.8 programs.
 
+### Connecting a DVP2 camera program (no code changes)
+
+Programs that drive a camera through the Do3think DVP2 SDK (`DVPCamera64.dll`, with the .NET wrapper `DVPCameraCS64.dll`) receive the images in a folder as camera frames, with no camera attached. This covers inspection programs that use line scan cameras such as the DSR8K. Put VirtualVision's `DVPCamera64.dll` in **a copy of the program's folder**. The original DLL is kept as `DVPCamera64.dll.vv-original` and put back on uninstall.
+
+```
+vv dvp install <program-folder> --frames <image-folder> [--endpoint 127.0.0.1:30200] [--set key=value]...
+vv dvp status <program-folder>
+vv dvp uninstall <program-folder>
+```
+
+- The program sees one camera. Its name, serial number and user ID come from the settings. If the program opens the camera by one of these, set it to the value in the program's own settings.
+- Images are sent in name order, subfolders included, with numbers compared as numbers. bmp, png, jpg and tif are read and delivered as Mono8 frames. The first image sets the sensor width and the ROI height; images of another size are cropped or padded with black.
+- **Trigger**: with `--endpoint`, the stand-in connects to the VirtualVision text device at that address (`tcp.text`, server mode, line framing). While the program acquires with an external trigger (LINE1 to 8), a scenario `send` of `TRIGGER` delivers the next image, and the answer is `FRAME 3/6 name.bmp`. This stands for the sensor signal on the real line. `TRIGGER 5` sends the fifth image and `TRIGGER <file name>` sends that file.
+- When no frame can be sent, the answer is `NOFRAME <reason>`: `camera offline`, `camera not open`, `not grabbing`, `frame trigger off`, `trigger source is software` or `no image`.
+- When the program acquires with the trigger off, images keep coming every `continuousMs`. The program's own software trigger (`dvpTriggerFire`) follows the `softwareTrigger` setting.
+- **Camera faults**: `DISCONNECT` takes the camera offline (lost-connection events, `dvpIsOnline` false, gone from the device list), `RECONNECT` brings it back, and `FRAMELOST` raises a frame-lost event. Each is answered like `OK DISCONNECT`. `STATUS` answers with the current state, such as `STATUS online=1 open=1 grabbing=1 trigger=line3 images=6 next=2`.
+- Which image went out on which trigger, and every command received, is written to `dvp.vv.log` in the program folder.
+
+Scenario example (the camera device `cam` is a `tcp.text` server at `127.0.0.1:30200`):
+
+```jsonc
+{ "type": "send", "id": "Sensor: TRIGGER", "device": "cam", "payload": "TRIGGER" },
+{ "type": "waitMessage", "id": "Image acquired", "device": "cam", "startsWith": "FRAME", "timeoutMs": 10000 },
+{ "type": "waitTag", "id": "Inspection starts (VISION_READY OFF)", "device": "plc", "tag": "VISION_READY", "equalsValue": 0, "timeoutMs": 5000 }
+```
+
+| Setting (`--set`) | Default | Meaning |
+|---|---|---|
+| `softwareTrigger` | `next` | The program's software trigger: `next` sends the next image, `repeat` the current one again, `ignore` nothing |
+| `autoTriggerMs` | `0` | Above 0, triggers itself at this interval while acquiring with an external trigger (for use without VirtualVision) |
+| `continuousMs` | `200` | Frame interval when acquiring with the trigger off |
+| `loop` | `true` | Starts again from the first image after the last. With `false`, the answer is `NOFRAME no image` |
+| `pattern` | `*.bmp;*.png;*.jpg;*.jpeg;*.tif;*.tiff` | Files to read |
+| `recursive` | `true` | Include subfolders |
+| `model`, `friendlyName`, `serial`, `originalSerial`, `userId` | `DSR8KM`, `DSR8KM-169.254.92.100`, `GL81600005255`, same as serial, `VirtualVision` | The camera details the program sees |
+
+**Limits**
+- For 64-bit programs. If the program looks for the camera on the real network by IP or MAC address, that fails whatever the stand-in does, so leave those settings empty for testing.
+- Camera settings such as exposure, gain, line rate and ROI are stored and read back, but do not change the images. The trigger delay is applied.
+- What is implemented are the functions used for acquisition: finding and opening the device, stream and event callbacks, starting and stopping acquisition, triggers, exposure, gain, ROI, line rate and enumerated settings. A program that calls a missing function stops there with `EntryPointNotFoundException`.
+- Inspection libraries (VisionPro and so on) are not replaced. Their licenses and runtimes must be on the PC.
+- To build from source, run `tools/dvp/build.ps1` on a PC with the Visual Studio C++ build tools. The output is `artifacts/dvp/x64/DVPCamera64.dll`.
+
 ### Connecting MX Component programs (no code or setting changes)
 
 Programs that use MX Component (`ActUtlType`, `ActProgType`, 64-bit `ActUtlType64`, `ActProgType64`) connect to the virtual PLC without being rebuilt. A replacement DLL with the same interfaces connects to the virtual PLC over the MC protocol.

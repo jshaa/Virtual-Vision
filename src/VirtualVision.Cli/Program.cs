@@ -40,6 +40,9 @@ public static class Program
           vv realsense install <프로그램폴더> --frames <이미지폴더> [--set 키=값]...
           vv realsense uninstall <프로그램폴더>
           vv realsense status <프로그램폴더>
+          vv dvp install <프로그램폴더> --frames <이미지폴더> [--endpoint 127.0.0.1:30200] [--set 키=값]...
+          vv dvp uninstall <프로그램폴더>
+          vv dvp status <프로그램폴더>
           vv version
           vv diag [출력.zip] [--project 프로젝트.vvproj]
           vv license id
@@ -71,6 +74,9 @@ public static class Program
           vv realsense install <program-folder> --frames <image-folder> [--set key=value]...
           vv realsense uninstall <program-folder>
           vv realsense status <program-folder>
+          vv dvp install <program-folder> --frames <image-folder> [--endpoint 127.0.0.1:30200] [--set key=value]...
+          vv dvp uninstall <program-folder>
+          vv dvp status <program-folder>
           vv version
           vv diag [output.zip] [--project project.vvproj]
           vv license id
@@ -153,6 +159,8 @@ public static class Program
                 return CdioCommand(options);
             case "realsense" when options.Positional.Count == 2:
                 return RealSenseCommand(options);
+            case "dvp" when options.Positional.Count == 2:
+                return DvpCommand(options);
             default:
                 return Fail(Usage);
         }
@@ -709,6 +717,81 @@ public static class Program
                 status = VirtualVision.Infrastructure.Dio.CdioInstaller.Status(folder);
                 Console.WriteLine(Loc.F("폴더: {0} ({1})", status.Folder, status.Architecture));
                 Console.WriteLine(status.Installed ? Loc.F("VirtualVision cdio.dll 설치됨, 연결: {0}", status.Endpoint ?? VirtualVision.Infrastructure.Dio.CdioInstaller.DefaultEndpoint) : Loc.T("설치되어 있지 않습니다."));
+                return 0;
+            default:
+                return Fail(Usage);
+        }
+    }
+
+    /// <summary>
+    /// Puts VirtualVision's DVPCamera64.dll next to a program built against the Do3think DVP2 SDK (use a copy of the program),
+    /// so it receives image files as camera frames; takes it out, or reports how a folder stands.
+    /// </summary>
+    private static int DvpCommand(Options options)
+    {
+        var folder = Path.GetFullPath(options.Positional[1]);
+        if (!Directory.Exists(folder))
+        {
+            return Fail(Loc.F("폴더가 없습니다: {0}", folder));
+        }
+
+        VirtualVision.Infrastructure.Camera.DvpStatus status;
+        switch (options.Positional[0])
+        {
+            case "install":
+                if (options.Frames is null || !Directory.Exists(options.Frames))
+                {
+                    return Fail(Loc.T("--frames에 이미지 폴더를 지정하세요."));
+                }
+
+                var source = VirtualVision.Infrastructure.Camera.DvpInstaller.FindSource();
+                if (source is null)
+                {
+                    return Fail(Loc.T("DVPCamera64.dll 대체본을 찾을 수 없습니다. 개발 환경이면 tools/dvp/build.ps1로 먼저 빌드하세요."));
+                }
+
+                var settings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["frames"] = Path.GetFullPath(options.Frames) };
+                if (options.Endpoint is { Length: > 0 } endpoint)
+                {
+                    settings["endpoint"] = endpoint;
+                }
+
+                foreach (var (key, value) in options.Settings)
+                {
+                    settings[key] = value;
+                }
+
+                status = VirtualVision.Infrastructure.Camera.DvpInstaller.Install(folder, source, settings);
+                Console.WriteLine(Loc.F("설치했습니다: 프로그램이 카메라 대신 {0}의 이미지를 받습니다.", settings["frames"]));
+                Console.WriteLine(settings.TryGetValue("endpoint", out var trigger)
+                    ? Loc.F("트리거: 카메라가 외부(라인) 트리거로 취득 중일 때 {0}의 텍스트 장치가 TRIGGER를 보내면 다음 이미지를 보냅니다.", trigger)
+                    : Loc.T("트리거: 프로그램의 소프트웨어 트리거마다 다음 이미지를 보냅니다. 외부 트리거를 VirtualVision에서 주려면 --endpoint를 주세요."));
+                if (status.OriginalKept)
+                {
+                    Console.WriteLine(Loc.F("원래 있던 DVPCamera64.dll은 {0}으로 보관했고, 제거하면 되돌립니다.", VirtualVision.Infrastructure.Camera.DvpInstaller.BackupName));
+                }
+
+                Console.WriteLine(Loc.F("어떤 이미지가 언제 전달됐는지는 {0}에 기록됩니다.", Path.Combine(folder, VirtualVision.Infrastructure.Camera.DvpInstaller.LogName)));
+                return 0;
+            case "uninstall":
+                status = VirtualVision.Infrastructure.Camera.DvpInstaller.Uninstall(folder);
+                Console.WriteLine(status.Installed ? Loc.T("제거하지 못했습니다.") : Loc.T("제거했습니다."));
+                return status.Installed ? 1 : 0;
+            case "status":
+                status = VirtualVision.Infrastructure.Camera.DvpInstaller.Status(folder);
+                Console.WriteLine(Loc.F("폴더: {0}", status.Folder));
+                if (!status.Installed)
+                {
+                    Console.WriteLine(Loc.T("설치되어 있지 않습니다."));
+                    return 0;
+                }
+
+                Console.WriteLine(Loc.F("VirtualVision DVPCamera64.dll 대체본 설치됨, 이미지: {0}", status.Settings.TryGetValue("frames", out var frames) ? frames : "-"));
+                foreach (var (key, value) in status.Settings.Where(s => !s.Key.Equals("frames", StringComparison.OrdinalIgnoreCase)))
+                {
+                    Console.WriteLine($"  {key}={value}");
+                }
+
                 return 0;
             default:
                 return Fail(Usage);

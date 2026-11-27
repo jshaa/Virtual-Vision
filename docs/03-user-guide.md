@@ -397,6 +397,49 @@ vv realsense uninstall <프로그램 폴더>
 
 어느 검사가 어느 이미지를 받았는지는 프로그램 폴더의 `realsense.vv.log`에 남습니다. 대체본은 .NET Framework 4.8 프로그램용입니다.
 
+### DVP2 카메라 프로그램 연결 (코드 수정 없음)
+
+Do3think DVP2 SDK(`DVPCamera64.dll`, .NET 래퍼 `DVPCameraCS64.dll`)로 카메라를 다루는 프로그램은 카메라 없이 이미지 폴더의 이미지를 카메라 영상으로 받습니다. DSR8K 같은 라인 스캔 카메라를 쓰는 검사 프로그램이 대상입니다. **프로그램 사본 폴더**에 VirtualVision의 `DVPCamera64.dll`을 넣습니다. 원래 DLL은 `DVPCamera64.dll.vv-original`로 보관했다가 제거할 때 되돌립니다.
+
+```
+vv dvp install <프로그램 폴더> --frames <이미지 폴더> [--endpoint 127.0.0.1:30200] [--set 키=값]...
+vv dvp status <프로그램 폴더>
+vv dvp uninstall <프로그램 폴더>
+```
+
+- 프로그램에는 카메라 한 대가 보입니다. 이름, 시리얼, 사용자 ID는 설정으로 정합니다. 프로그램이 이 값 중 하나로 카메라를 열면 프로그램 설정과 같은 값으로 맞춥니다.
+- 이미지는 하위 폴더까지 포함해 이름 순서로 보냅니다. 숫자는 숫자로 비교합니다. bmp, png, jpg, tif를 읽고 Mono8 프레임으로 전달합니다. 첫 이미지의 크기가 센서 폭과 ROI 높이가 되고, 크기가 다른 이미지는 잘라 내거나 검게 채웁니다.
+- **트리거**: `--endpoint`를 주면 대체 DLL이 그 주소의 VirtualVision 텍스트 장치(`tcp.text`, 서버 모드, 줄 단위)에 접속합니다. 프로그램이 외부 트리거(LINE1~8)로 취득 중일 때 시나리오의 `send`로 `TRIGGER`를 보내면 다음 이미지를 보내고 `FRAME 3/6 name.bmp`로 답합니다. 실제 라인의 센서 신호에 해당합니다. `TRIGGER 5`는 다섯 번째, `TRIGGER 파일이름`은 그 파일을 보냅니다.
+- 보낼 수 없으면 `NOFRAME 이유`로 답합니다: `camera offline`, `camera not open`, `not grabbing`, `frame trigger off`, `trigger source is software`, `no image`.
+- 프로그램이 트리거를 끄고 취득하면 `continuousMs` 간격으로 이미지를 계속 보냅니다. 프로그램 자신의 소프트웨어 트리거(`dvpTriggerFire`)는 `softwareTrigger` 설정을 따릅니다.
+- **카메라 이상 재현**: `DISCONNECT`는 카메라 연결 끊김(연결 끊김 이벤트, `dvpIsOnline` 거짓, 장치 목록에서 사라짐), `RECONNECT`는 복구, `FRAMELOST`는 프레임 손실 이벤트입니다. 각각 `OK DISCONNECT`처럼 답합니다. `STATUS`는 `STATUS online=1 open=1 grabbing=1 trigger=line3 images=6 next=2`처럼 현재 상태를 답합니다.
+- 어느 트리거에 어느 이미지를 보냈는지와 받은 명령은 프로그램 폴더의 `dvp.vv.log`에 남습니다.
+
+시나리오 예 (카메라 장치 `cam`이 `tcp.text` 서버 `127.0.0.1:30200`일 때):
+
+```jsonc
+{ "type": "send", "id": "센서 감지: TRIGGER", "device": "cam", "payload": "TRIGGER" },
+{ "type": "waitMessage", "id": "이미지 취득", "device": "cam", "startsWith": "FRAME", "timeoutMs": 10000 },
+{ "type": "waitTag", "id": "검사 시작 (VISION_READY OFF)", "device": "plc", "tag": "VISION_READY", "equalsValue": 0, "timeoutMs": 5000 }
+```
+
+| 설정 (`--set`) | 기본값 | 의미 |
+|---|---|---|
+| `softwareTrigger` | `next` | 프로그램의 소프트웨어 트리거: `next` 다음 이미지, `repeat` 현재 이미지 다시, `ignore` 무시 |
+| `autoTriggerMs` | `0` | 0보다 크면 외부 트리거로 취득 중일 때 이 간격으로 스스로 트리거(VirtualVision 없이 쓸 때) |
+| `continuousMs` | `200` | 트리거를 끄고 취득할 때 프레임 간격 |
+| `loop` | `true` | 마지막 이미지 뒤에 처음부터 다시. `false`면 `NOFRAME no image` |
+| `pattern` | `*.bmp;*.png;*.jpg;*.jpeg;*.tif;*.tiff` | 읽을 파일 |
+| `recursive` | `true` | 하위 폴더 포함 |
+| `model`, `friendlyName`, `serial`, `originalSerial`, `userId` | `DSR8KM`, `DSR8KM-169.254.92.100`, `GL81600005255`, 시리얼과 같음, `VirtualVision` | 프로그램에 보이는 카메라 정보 |
+
+**제한**
+- 64비트 프로그램용입니다. 프로그램이 IP 주소나 MAC 주소로 실제 네트워크에서 카메라를 찾으면 대체 DLL과 상관없이 실패하므로, 시험할 때는 그런 설정을 비워 둡니다.
+- 노출, 게인, 라인 레이트, ROI 같은 카메라 설정 값은 저장했다가 돌려주기만 하고 영상에는 반영하지 않습니다. 트리거 지연은 반영합니다.
+- 구현한 것은 영상 취득에 쓰는 함수입니다(장치 찾기와 열기, 스트림과 이벤트 콜백, 취득 시작과 정지, 트리거, 노출·게인·ROI·라인 레이트, 열거형 설정 값). 없는 함수를 부르는 프로그램은 그 지점에서 `EntryPointNotFoundException`으로 멈춥니다.
+- 검사 라이브러리(VisionPro 등)는 대신하지 않습니다. 그 라이선스와 런타임은 PC에 있어야 합니다.
+- 소스에서 빌드할 때는 Visual Studio C++ 빌드 도구가 있는 PC에서 `tools/dvp/build.ps1`을 실행합니다. 결과는 `artifacts/dvp/x64/DVPCamera64.dll`입니다.
+
 ### MX Component 프로그램 연결 (코드와 설정 수정 없음)
 
 MX Component(`ActUtlType`, `ActProgType`, 64비트 `ActUtlType64`, `ActProgType64`)를 쓰는 프로그램은 다시 빌드하지 않고 가상 PLC에 연결합니다. 같은 인터페이스를 가진 대체 DLL이 MC 프로토콜로 가상 PLC에 접속합니다.
