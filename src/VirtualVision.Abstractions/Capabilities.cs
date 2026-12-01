@@ -59,6 +59,21 @@ public interface IPlcText
     event Action<string, string>? TextChanged;
 }
 
+/// <summary>Number conversions shared by the PLC models.</summary>
+public static class PlcNumber
+{
+    /// <summary>
+    /// A float32 word pair's value as the decimal it was written as: 0.1 stored as float32 reads 0.1, not
+    /// 0.10000000149011612, so comparing it with the number a user typed finds them equal.
+    /// </summary>
+    /// <param name="value">The stored single-precision value.</param>
+    /// <returns>The shortest double that converts back to the same single.</returns>
+    public static double FromSingle(float value) =>
+        float.IsFinite(value)
+            ? double.Parse(value.ToString("R", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture)
+            : value;
+}
+
 /// <summary>Packs text into PLC words, two ASCII characters per word, as PLC string instructions store it.</summary>
 public static class PlcText
 {

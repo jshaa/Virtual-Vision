@@ -76,16 +76,17 @@ public sealed class SetTagStep : DeviceStep
 }
 
 /// <summary>
-/// Waits until a PLC tag meets a condition. With none of the comparison settings, it waits for <see cref="EqualsValue"/>;
-/// otherwise every setting given must hold at once. String tags take the text settings, other tags the numeric ones.
+/// Waits until a PLC tag meets a condition. Every setting given must hold at once, and at least one must be given, so a
+/// misspelled setting cannot turn the step into a wait for zero. String tags take the text settings, other tags the
+/// numeric ones.
 /// </summary>
 public sealed class WaitTagStep : DeviceStep
 {
     /// <summary>The tag name.</summary>
     public string Tag { get; set; } = string.Empty;
 
-    /// <summary>The value to wait for, when no other comparison is set.</summary>
-    public double EqualsValue { get; set; }
+    /// <summary>The value to wait for.</summary>
+    public double? EqualsValue { get; set; }
 
     /// <summary>The value must be at least this.</summary>
     public double? AtLeast { get; set; }
@@ -111,9 +112,9 @@ public sealed class WaitTagStep : DeviceStep
     /// <summary>For a string tag: the text must contain this.</summary>
     public string? Contains { get; set; }
 
-    /// <summary>True when any numeric comparison other than <see cref="EqualsValue"/> is set.</summary>
+    /// <summary>True when any numeric comparison is set.</summary>
     [JsonIgnore]
-    public bool HasNumericCondition => AtLeast is not null || AtMost is not null || NotEquals is not null || BitsSet is not null || BitsClear is not null;
+    public bool HasNumericCondition => EqualsValue is not null || AtLeast is not null || AtMost is not null || NotEquals is not null || BitsSet is not null || BitsClear is not null;
 
     /// <summary>True when any text comparison is set.</summary>
     [JsonIgnore]
@@ -124,13 +125,9 @@ public sealed class WaitTagStep : DeviceStep
     /// <returns>True when it holds.</returns>
     public bool Holds(double value)
     {
-        if (!HasNumericCondition)
-        {
-            return value.Equals(EqualsValue);
-        }
-
         var bits = double.IsFinite(value) ? (long)value : 0;
-        return (AtLeast is not { } min || value >= min)
+        return (EqualsValue is not { } equal || value.Equals(equal))
+            && (AtLeast is not { } min || value >= min)
             && (AtMost is not { } max || value <= max)
             && (NotEquals is not { } other || !value.Equals(other))
             && (BitsSet is not { } set || (bits & set) == set)
@@ -174,9 +171,9 @@ public sealed class WaitTagStep : DeviceStep
             return string.Join(", ", parts);
         }
 
-        if (!HasNumericCondition)
+        if (EqualsValue is { } equal)
         {
-            return $"= {N(EqualsValue)}";
+            parts.Add($"= {N(equal)}");
         }
 
         if (AtLeast is { } min)

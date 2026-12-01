@@ -221,6 +221,67 @@ public sealed class MxShimTests : IDisposable
         Assert.Equal(NotOpen, code);
     }
 
+    /// <summary>"D100.3" names bit 3 of D100 (bit 0 to F, hexadecimal), as programs whose PLC handshake lives in data registers use it.</summary>
+    [MxShimFact]
+    public async Task BitsOfWordDevices_ReadAndWriteOneBit_AndLeaveTheOthers()
+    {
+        var (engine, host, plc, _) = await Start();
+        try
+        {
+            var mx = NewUtl();
+            mx.Open(out var code);
+            Assert.Equal(0, code);
+            mx.SetDevice("D300", 0b1000_0000_0000_0001, out code);
+            Assert.Equal(0, code);
+
+            mx.SetDevice("D300.3", 1, out code);
+            Assert.Equal(0, code);
+            mx.SetDevice("D300.0", 0, out code);
+            Assert.Equal(0, code);
+            mx.GetDevice("D300", out var word, out code);
+            Assert.Equal((0, 0b1000_0000_0000_1000), (code, word));
+            mx.GetDevice("D300.F", out var bitF, out code);
+            Assert.Equal((0, 1), (code, bitF));
+            mx.GetDevice("d300.e", out var bitE, out code);
+            Assert.Equal((0, 0), (code, bitE));
+
+            // A bit device has no bits inside, and a bit number is one hexadecimal digit.
+            mx.GetDevice("M100.1", out _, out code);
+            Assert.Equal(DeviceName, code);
+            mx.GetDevice("D300.10", out _, out code);
+            Assert.Equal(DeviceName, code);
+
+            // Lists take whole devices only.
+            mx.ReadDeviceRandom("D300.3", 1, new int[1], out code);
+            Assert.Equal(NotSupported, code);
+            mx.Close(out _);
+        }
+        finally
+        {
+            await Stop(engine, host);
+        }
+    }
+
+    [Fact]
+    public void BitOfWordTag_ReadsAndWritesOneBitOfTheWord()
+    {
+        using var engine = new SimulationEngine();
+        var host = new DeviceHost(engine);
+        var plc = new VirtualMelsecPlc("plc", new MelsecOptions { Tags = [new MelsecTagOptions { Name = "Ready", Address = "D13201.8", Type = "bool" }] });
+        host.Add(plc);
+        host.StartDevices();
+        plc.Memory.Words("D")[13201] = 0x0001;
+
+        plc.WriteTag("Ready", 1);
+
+        Assert.Equal(0x0101, plc.Memory.Words("D")[13201]);
+        Assert.Equal(1, plc.ReadTag("Ready"));
+        plc.Memory.Words("D")[13201] = 0x0001;
+        Assert.Equal(0, plc.ReadTag("Ready"));
+        Assert.Throws<ArgumentException>(() => new VirtualMelsecPlc("p", new MelsecOptions { Tags = [new MelsecTagOptions { Name = "T", Address = "M10.1", Type = "bool" }] }));
+        Assert.Throws<ArgumentException>(() => new VirtualMelsecPlc("p", new MelsecOptions { Tags = [new MelsecTagOptions { Name = "T", Address = "D10.G", Type = "bool" }] }));
+    }
+
     [MxShimFact]
     public async Task SingleDevices_ReadAndWrite_TheVirtualPlc()
     {

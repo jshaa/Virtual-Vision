@@ -45,6 +45,9 @@ namespace mx
 
         /// <summary>K-digit count (1 to 8) on a bit device, 0 when there is none.</summary>
         int digits = 0;
+
+        /// <summary>A bit of a word device ("D100.F", bit 0 to F in hexadecimal), -1 when the whole word is meant.</summary>
+        int bit = -1;
     };
 
     /// <summary>Parses a device string.</summary>

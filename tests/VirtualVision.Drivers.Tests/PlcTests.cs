@@ -33,6 +33,82 @@ public sealed class PlcTests
         return (engine, host, plc);
     }
 
+    [Fact]
+    public void Float32Tag_ReadsBackTheDecimalItWasWrittenAs()
+    {
+        var (engine, _, plc) = Create();
+        using (engine)
+        {
+            plc.WriteTag("Temp", 0.1);
+
+            Assert.Equal(0.1, plc.ReadTag("Temp"));
+        }
+    }
+
+    [Fact]
+    public void AHandlerThatWritesBack_DoesNotReorderWhatLaterHandlersSee()
+    {
+        var (engine, _, plc) = Create();
+        using (engine)
+        {
+            plc.TagChanged += (tag, value) =>
+            {
+                if (tag == "Run" && value == 1)
+                {
+                    plc.WriteTag("Run", 0);
+                }
+            };
+            var seen = new List<double>();
+            plc.TagChanged += (tag, value) =>
+            {
+                if (tag == "Run")
+                {
+                    seen.Add(value);
+                }
+            };
+
+            plc.WriteTag("Run", 1);
+
+            Assert.Equal([1.0, 0.0], seen);
+        }
+    }
+
+    [Fact]
+    public void Reset_ReportsTheTagsItChanged()
+    {
+        var (engine, _, plc) = Create();
+        using (engine)
+        {
+            plc.WriteTag("Speed", 7);
+            plc.WriteTag("Run", 1);
+            var changes = new List<(string, double)>();
+            plc.TagChanged += (t, v) => changes.Add((t, v));
+
+            plc.Reset();
+
+            Assert.Equal([("Run", 0.0), ("Speed", -5.0)], changes);
+        }
+    }
+
+    [Fact]
+    public void Fault_NoResponse_StillCompletesTheRequest_WithoutAReplyOrDisconnect()
+    {
+        var (engine, host, plc) = Create();
+        using (engine)
+        {
+            host.Faults("plc").Arm(new FaultSpec("modbus-no-response", Count: 1));
+            var replies = new List<ModbusReply>();
+
+            plc.HandleRequest([3, 0, 100, 0, 1], replies.Add);
+            plc.HandleRequest([3, 0, 100, 0, 1], replies.Add);
+            engine.RunUntil();
+
+            Assert.Equal(2, replies.Count);
+            Assert.Equal(new ModbusReply(null, Disconnect: false), replies[0]);
+            Assert.NotNull(replies[1].Pdu);
+        }
+    }
+
     [Theory]
     [InlineData("Run", 0)]
     [InlineData("Speed", -5)]

@@ -296,7 +296,22 @@ namespace mx
             return code::DeviceName;
         }
 
-        const std::wstring number = text.substr(index + matchLength);
+        std::wstring number = text.substr(index + matchLength);
+
+        // A bit of a word device, as in "D100.F": the word's number, a dot and one hexadecimal bit number.
+        const size_t dot = number.find(L'.');
+        if (dot != std::wstring::npos)
+        {
+            const std::wstring bitText = number.substr(dot + 1);
+            number = number.substr(0, dot);
+            if (match->isBit || device.digits > 0 || number.empty() || bitText.size() != 1 || !std::iswxdigit(bitText[0]))
+            {
+                return code::DeviceName;
+            }
+
+            device.bit = std::iswdigit(bitText[0]) ? bitText[0] - L'0' : bitText[0] - L'A' + 10;
+        }
+
         const int radix = match->isHex ? 16 : 10;
         DWORD value = 0;
         for (const wchar_t c : number)
@@ -914,7 +929,13 @@ namespace mx
         devices.resize(static_cast<size_t>(size));
         for (size_t i = 0; i < devices.size(); ++i)
         {
-            const LONG result = ParseDevice(entries[i], devices[i]);
+            LONG result = ParseDevice(entries[i], devices[i]);
+            if (result == code::Ok && devices[i].bit >= 0)
+            {
+                // Bits of word devices are read and written one at a time (GetDevice, SetDevice), not in lists.
+                result = code::NotSupported;
+            }
+
             if (result != code::Ok)
             {
                 if (result == code::NotSupported)
@@ -1159,11 +1180,13 @@ namespace mx
 
     LONG Core::ReadOne(const Device& device, DWORD& value)
     {
+        Device word = device;
+        word.bit = -1;
         std::vector<DWORD> values;
-        const LONG result = ReadRandom(std::vector<Device>{ device }, values);
+        const LONG result = ReadRandom(std::vector<Device>{ word }, values);
         if (result == code::Ok)
         {
-            value = values[0];
+            value = device.bit >= 0 ? (values[0] >> device.bit) & 1u : values[0];
         }
 
         return result;
@@ -1171,7 +1194,24 @@ namespace mx
 
     LONG Core::WriteOne(const Device& device, DWORD value)
     {
-        return WriteRandom(std::vector<Device>{ device }, std::vector<DWORD>{ value });
+        if (device.bit < 0)
+        {
+            return WriteRandom(std::vector<Device>{ device }, std::vector<DWORD>{ value });
+        }
+
+        // A bit of a word: read the word, change the bit, write the word back.
+        Device word = device;
+        word.bit = -1;
+        DWORD current = 0;
+        const LONG result = ReadOne(word, current);
+        if (result != code::Ok)
+        {
+            return result;
+        }
+
+        const DWORD mask = 1u << device.bit;
+        const DWORD updated = value != 0 ? (current | mask) : (current & ~mask);
+        return WriteRandom(std::vector<Device>{ word }, std::vector<DWORD>{ updated & 0xFFFFu });
     }
 
     LONG Core::GetDevice(BSTR text, LONG* data)

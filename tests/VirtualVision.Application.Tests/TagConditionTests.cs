@@ -22,6 +22,7 @@ public sealed class TagConditionTests
                     { "tags": [
                         { "name": "Count", "address": "holding:10", "type": "int16" },
                         { "name": "Status", "address": "holding:11", "type": "uint16" },
+                        { "name": "Level", "address": "holding:30", "type": "float32" },
                         { "name": "Code", "address": "holding:20", "type": "string", "length": 8 }
                     ] }
                     """)!.AsObject(),
@@ -102,6 +103,73 @@ public sealed class TagConditionTests
             new WaitTagStep { Id = "four", Device = "plc", Tag = "Count", EqualsValue = 5, TimeoutMs = 100 }));
 
         Assert.Equal("four", Assert.Single(result.Failures).FailedStep);
+    }
+
+    [Fact]
+    public void WaitTag_EqualsValueWithAnotherComparison_MustHoldBoth()
+    {
+        // At most 10 alone would pass at 4; equalsValue 5 must not be dropped once another comparison is given.
+        var (result, _) = Run(Scenario(
+            new SetTagStep { Device = "plc", Tag = "Count", Value = 4 },
+            new WaitTagStep { Id = "five", Device = "plc", Tag = "Count", EqualsValue = 5, AtMost = 10, TimeoutMs = 100 }));
+
+        Assert.Equal("five", Assert.Single(result.Failures).FailedStep);
+    }
+
+    [Fact]
+    public void WaitTag_OnAFloat32Tag_MatchesTheDecimalThatWasWritten()
+    {
+        var (result, _) = Run(Scenario(
+            new SetTagStep { Device = "plc", Tag = "Level", Value = 0.1 },
+            new WaitTagStep { Device = "plc", Tag = "Level", EqualsValue = 0.1, TimeoutMs = 100 }));
+
+        Assert.Empty(result.Failures);
+    }
+
+    [Fact]
+    public void AFailedSetup_StopsTheOtherBranchesOfAParallelStep()
+    {
+        var scenario = Scenario(new DelayStep { Ms = 1 });
+        scenario.Setup =
+        [
+            Together(
+                [new WaitTagStep { Device = "plc", Tag = "Count", EqualsValue = 1, TimeoutMs = 100 }],
+                [new DelayStep { Ms = 500 }, new SetTagStep { Device = "plc", Tag = "Status", Value = 7 }]),
+        ];
+        var session = SimulationSession.Create(Line(), ScenarioTests.Registry());
+        try
+        {
+            var result = session.RunToCompletion(scenario);
+            session.Engine.RunUntil(); // The engine runs on after a run in vv serve and in the app.
+
+            Assert.StartsWith("초기화 실패", result.StoppedEarly, StringComparison.Ordinal);
+            Assert.Equal(0, session.Host.GetCapability<VirtualVision.Abstractions.IPlcMemory>("plc").ReadTag("Status"));
+        }
+        finally
+        {
+            session.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+
+    [Fact]
+    public void WaitTag_WithoutAnyCondition_IsRejected_NotTreatedAsWaitingForZero()
+    {
+        var errors = Validate(Scenario(new WaitTagStep { Id = "nothing", Device = "plc", Tag = "Count" }));
+
+        Assert.Contains("nothing: 기다릴 조건이 없습니다. equalsValue, atLeast, equalsText 등을 하나 이상 쓰세요.", errors);
+    }
+
+    [Fact]
+    public void AMisspelledSetting_IsAnError_NotSilentlyIgnored()
+    {
+        const string json = """
+            { "schema": "vv.scenario/1", "name": "t",
+              "steps": [ { "type": "waitTag", "device": "plc", "tag": "Count", "equalValue": 1 } ] }
+            """;
+
+        var ex = Assert.Throws<DefinitionException>(() => ScenarioDefinition.Parse(json, "typo.json"));
+
+        Assert.Contains("equalValue", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]

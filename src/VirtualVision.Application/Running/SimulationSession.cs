@@ -1,6 +1,7 @@
 using System.Text.Json;
 using VirtualVision.Abstractions;
 using VirtualVision.Application.Projects;
+using VirtualVision.Application.Rules;
 using VirtualVision.Application.Scenarios;
 using VirtualVision.Engine;
 using VirtualVision.Infrastructure.Plugins;
@@ -52,6 +53,9 @@ public sealed class SimulationSession : IAsyncDisposable
     /// <summary>The scenario currently or most recently run.</summary>
     public ScenarioRunner? CurrentRunner { get; private set; }
 
+    /// <summary>The project's rules, running from creation until disposal; null when the project has none.</summary>
+    public RuleRunner? Rules { get; private set; }
+
     /// <summary>
     /// Operates the program under test for launch, ui, waitLog and stopProgram steps. Set only where the engine runs in
     /// real time; left null, scenarios with those steps are refused.
@@ -95,6 +99,11 @@ public sealed class SimulationSession : IAsyncDisposable
             }
         }
 
+        if (errors.Count == 0 && project.Rules is { Count: > 0 } rules)
+        {
+            errors.AddRange(RuleRunner.Validate(rules, host));
+        }
+
         if (errors.Count > 0)
         {
             engine.Dispose();
@@ -102,7 +111,14 @@ public sealed class SimulationSession : IAsyncDisposable
         }
 
         host.StartDevices();
-        return new SimulationSession(project, engine, host);
+        var session = new SimulationSession(project, engine, host);
+        if (project.Rules is { Count: > 0 })
+        {
+            session.Rules = new RuleRunner(engine, host, project.Rules);
+            session.Rules.Start();
+        }
+
+        return session;
     }
 
     /// <summary>Starts a scenario. Call on the engine thread, or while the engine is not yet running.</summary>

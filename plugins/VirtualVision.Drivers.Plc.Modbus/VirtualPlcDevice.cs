@@ -58,6 +58,8 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IPlcText, 
     private readonly PlcOptions _options;
     private readonly Dictionary<string, Tag> _tags = new(StringComparer.Ordinal);
     private readonly List<Tag> _tagOrder = [];
+    private bool _refreshing;
+    private bool _refreshAgain;
     private readonly bool[] _coils = new bool[AddressSpace];
     private readonly bool[] _discretes = new bool[AddressSpace];
     private readonly ushort[] _holding = new ushort[AddressSpace];
@@ -93,7 +95,7 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IPlcText, 
             new ManualCommand("reset", "리셋", []),
         ];
 
-        ApplyInitialValues();
+        ApplyInitialValues(remember: true);
     }
 
     /// <inheritdoc />
@@ -151,7 +153,9 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IPlcText, 
     /// <inheritdoc />
     public override void Reset()
     {
-        ApplyInitialValues();
+        // The last published values are kept, so the refresh below reports every tag the reset changed. Rules and
+        // waits that track edges would otherwise miss them and stay out of step with memory.
+        ApplyInitialValues(remember: false);
         Context.Faults.Clear();
         base.Reset();
         RefreshTags();
@@ -199,7 +203,10 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IPlcText, 
         var faults = Context.Faults;
         if (faults.TryFire("modbus-no-response", out _))
         {
-            return; // The client's own timeout is what is being tested.
+            // Drops this one reply and keeps the connection. The client's own timeout is what is being tested; never
+            // calling reply would leave the connection waiting forever.
+            reply(new ModbusReply(null, Disconnect: false));
+            return;
         }
 
         if (faults.TryFire("modbus-disconnect", out _))
@@ -259,7 +266,9 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IPlcText, 
         return false;
     }
 
-    private void ApplyInitialValues()
+    /// <summary>Clears memory and writes the tags' initial values.</summary>
+    /// <param name="remember">True to take the new values as already published; false to leave that to the next refresh.</param>
+    private void ApplyInitialValues(bool remember)
     {
         Array.Clear(_coils);
         Array.Clear(_discretes);
@@ -269,16 +278,52 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IPlcText, 
         {
             if (tag.IsText)
             {
-                tag.LastText = ReadString(tag);
+                if (remember)
+                {
+                    tag.LastText = ReadString(tag);
+                }
+
                 continue;
             }
 
             WriteRaw(tag, tag.Initial);
-            tag.LastValue = ReadRaw(tag);
+            if (remember)
+            {
+                tag.LastValue = ReadRaw(tag);
+            }
         }
     }
 
+    /// <summary>
+    /// Publishes every change since the last refresh. A handler that writes memory while being told of a change does not
+    /// refresh inside the notification: that would tell later handlers of the newer value first and then the older one.
+    /// The outer refresh goes round again instead, so every handler sees the changes in the order they happened.
+    /// </summary>
     private void RefreshTags()
+    {
+        if (_refreshing)
+        {
+            _refreshAgain = true;
+            return;
+        }
+
+        _refreshing = true;
+        try
+        {
+            do
+            {
+                _refreshAgain = false;
+                RefreshOnce();
+            }
+            while (_refreshAgain);
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    private void RefreshOnce()
     {
         foreach (var tag in _tagOrder)
         {
@@ -352,7 +397,7 @@ public sealed class VirtualPlcDevice : VirtualDeviceBase, IPlcMemory, IPlcText, 
             case "int32":
                 return (int)Combine(words, tag.Offset);
             case "float32":
-                return BitConverter.UInt32BitsToSingle(Combine(words, tag.Offset));
+                return PlcNumber.FromSingle(BitConverter.UInt32BitsToSingle(Combine(words, tag.Offset)));
             default:
                 throw new InvalidOperationException($"Unknown tag type '{tag.Type}'.");
         }

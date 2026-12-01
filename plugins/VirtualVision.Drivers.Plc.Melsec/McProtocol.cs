@@ -260,6 +260,12 @@ public static class McProtocol
 
     private static void Execute(ushort command, ushort subcommand, Reader reader, Writer writer, MelsecMemory memory, string modelName, ref bool wrote)
     {
+        // Checked first: a request refused with an end code must leave memory as it was.
+        if (subcommand is not (0 or 1 or 2 or 3))
+        {
+            throw new McProtocolException(McEndCode.UnsupportedCommand, $"Subcommand {subcommand:X4} is not supported.");
+        }
+
         var extended = subcommand is 0x0002 or 0x0003;
         var bitUnit = subcommand is 0x0001 or 0x0003;
         switch (command)
@@ -284,11 +290,6 @@ public static class McProtocol
                 break;
             default:
                 throw new McProtocolException(McEndCode.UnsupportedCommand, $"Command {command:X4}/{subcommand:X4} is not supported.");
-        }
-
-        if (subcommand is not (0 or 1 or 2 or 3))
-        {
-            throw new McProtocolException(McEndCode.UnsupportedCommand, $"Subcommand {subcommand:X4} is not supported.");
         }
     }
 
@@ -430,9 +431,11 @@ public static class McProtocol
 
     private static void RandomWrite(Reader reader, MelsecMemory memory, bool bitUnit, bool extended)
     {
+        // Every point is read and checked before any is written, so a refused request changes nothing, as on a PLC.
         if (bitUnit)
         {
             int count = reader.ReadByteCount();
+            var points = new List<(string Device, int Start, bool Value)>(count);
             for (var i = 0; i < count; i++)
             {
                 var (device, start) = reader.ReadDevice(extended);
@@ -442,15 +445,21 @@ public static class McProtocol
                 }
 
                 CheckRange(device, start, 1, memory);
-                memory.Bits(device)[start] = reader.ReadBitFlag();
+                points.Add((device, start, reader.ReadBitFlag(wide: extended)));
             }
 
             reader.EnsureEnd();
+            foreach (var (device, start, value) in points)
+            {
+                memory.Bits(device)[start] = value;
+            }
+
             return;
         }
 
         int wordCount = reader.ReadByteCount();
         int dwordCount = reader.ReadByteCount();
+        var words = new List<(string Device, int Start, ushort Value)>(wordCount + (2 * dwordCount));
         for (var i = 0; i < wordCount + dwordCount; i++)
         {
             var (device, start) = reader.ReadDevice(extended);
@@ -461,17 +470,28 @@ public static class McProtocol
                 if (MelsecMemory.IsBitDevice(device))
                 {
                     CheckRange(device, start + (part * 16), 16, memory);
-                    UnpackWord(memory.Bits(device), start + (part * 16), value);
+                    words.Add((device, start + (part * 16), value));
                 }
                 else
                 {
                     CheckRange(device, start + part, 1, memory);
-                    memory.Words(device)[start + part] = value;
+                    words.Add((device, start + part, value));
                 }
             }
         }
 
         reader.EnsureEnd();
+        foreach (var (device, start, value) in words)
+        {
+            if (MelsecMemory.IsBitDevice(device))
+            {
+                UnpackWord(memory.Bits(device), start, value);
+            }
+            else
+            {
+                memory.Words(device)[start] = value;
+            }
+        }
     }
 
     private static ushort PackWord(bool[] bits, int start)
@@ -523,16 +543,23 @@ public static class McProtocol
             return (byte)ReadHex(2);
         }
 
-        public bool ReadBitFlag()
+        /// <summary>Reads the ON/OFF value of one point of a random write in bit units.</summary>
+        /// <param name="wide">
+        /// True for the iQ-R form (subcommand 0003), where the value takes two bytes (four characters in ASCII); the Q/L
+        /// form (0001) takes one byte (two characters).
+        /// </param>
+        public bool ReadBitFlag(bool wide)
         {
             if (isBinary)
             {
-                // A bit in a random write takes one byte, followed by a reserved byte on some models: 0x01 means on.
-                Require(1);
-                return data[_position++] != 0;
+                var size = wide ? 2 : 1;
+                Require(size);
+                var on = data[_position] != 0 || (wide && data[_position + 1] != 0);
+                _position += size;
+                return on;
             }
 
-            return ReadHex(2) != 0;
+            return ReadHex(wide ? 4 : 2) != 0;
         }
 
         public bool[] ReadBits(int points)

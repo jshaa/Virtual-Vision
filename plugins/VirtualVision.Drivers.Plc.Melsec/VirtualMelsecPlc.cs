@@ -64,6 +64,8 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IPlcText, 
     private readonly List<Tag> _tags = [];
     private readonly Dictionary<string, Tag> _byName = new(StringComparer.Ordinal);
     private readonly bool[] _lastInputs;
+    private bool _refreshing;
+    private bool _refreshAgain;
     private readonly bool[] _lastOutputs;
 
     /// <summary>Creates the device.</summary>
@@ -102,7 +104,7 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IPlcText, 
             new ManualCommand("read-device", "디바이스 읽기", [new ManualParameter("address", "주소", ManualParameterKind.Text, "D0")]),
             new ManualCommand("reset", "리셋", []),
         ];
-        ApplyInitialValues();
+        ApplyInitialValues(remember: true);
     }
 
     /// <inheritdoc />
@@ -188,7 +190,9 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IPlcText, 
     /// <inheritdoc />
     public override void Reset()
     {
-        ApplyInitialValues();
+        // The last published values are kept, so the refresh below reports every tag and channel the reset changed.
+        // Rules and waits that track edges would otherwise miss them and stay out of step with memory.
+        ApplyInitialValues(remember: false);
         Context.Faults.Clear();
         base.Reset();
         Refresh();
@@ -244,7 +248,10 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IPlcText, 
         var faults = Context.Faults;
         if (faults.TryFire("mc-no-response", out _))
         {
-            return; // The client's own timeout is what is being tested.
+            // Drops this one reply and keeps the connection, as a PLC that missed a frame does. The client's own timeout
+            // is what is being tested; never calling reply would leave the connection waiting forever.
+            reply(null, false);
+            return;
         }
 
         if (faults.TryFire("mc-disconnect", out _))
@@ -304,26 +311,67 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IPlcText, 
         return false;
     }
 
-    private void ApplyInitialValues()
+    /// <summary>Clears memory and writes the tags' initial values.</summary>
+    /// <param name="remember">True to take the new values as already published; false to leave that to the next refresh.</param>
+    private void ApplyInitialValues(bool remember)
     {
         _memory.Clear();
         foreach (var tag in _tags)
         {
             if (tag.IsText)
             {
-                tag.LastText = ReadString(tag);
+                if (remember)
+                {
+                    tag.LastText = ReadString(tag);
+                }
+
                 continue;
             }
 
             Write(tag, tag.Initial);
-            tag.LastValue = Read(tag);
+            if (remember)
+            {
+                tag.LastValue = Read(tag);
+            }
         }
 
-        _memory.Bits("X").AsSpan(0, _lastInputs.Length).CopyTo(_lastInputs);
-        _memory.Bits("Y").AsSpan(0, _lastOutputs.Length).CopyTo(_lastOutputs);
+        if (remember)
+        {
+            _memory.Bits("X").AsSpan(0, _lastInputs.Length).CopyTo(_lastInputs);
+            _memory.Bits("Y").AsSpan(0, _lastOutputs.Length).CopyTo(_lastOutputs);
+        }
     }
 
+    /// <summary>
+    /// Publishes every change since the last refresh. A handler that writes memory while being told of a change does not
+    /// refresh inside the notification: that would tell later handlers of the newer value first and then the older one.
+    /// The outer refresh goes round again instead, so every handler sees the changes in the order they happened.
+    /// </summary>
     private void Refresh()
+    {
+        if (_refreshing)
+        {
+            _refreshAgain = true;
+            return;
+        }
+
+        _refreshing = true;
+        try
+        {
+            do
+            {
+                _refreshAgain = false;
+                RefreshOnce();
+            }
+            while (_refreshAgain);
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    private void RefreshOnce()
     {
         foreach (var tag in _tags)
         {
@@ -399,6 +447,11 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IPlcText, 
         }
 
         var words = _memory.Words(tag.Device);
+        if (tag.Bit >= 0)
+        {
+            return (words[tag.Number] >> tag.Bit) & 1;
+        }
+
         switch (tag.Type)
         {
             case "bool":
@@ -408,7 +461,7 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IPlcText, 
             case "int32":
                 return (int)Combine(words, tag.Number);
             case "float32":
-                return BitConverter.UInt32BitsToSingle(Combine(words, tag.Number));
+                return PlcNumber.FromSingle(BitConverter.UInt32BitsToSingle(Combine(words, tag.Number)));
             default:
                 return (short)words[tag.Number];
         }
@@ -423,6 +476,13 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IPlcText, 
         }
 
         var words = _memory.Words(tag.Device);
+        if (tag.Bit >= 0)
+        {
+            var mask = (ushort)(1 << tag.Bit);
+            words[tag.Number] = value != 0 ? (ushort)(words[tag.Number] | mask) : (ushort)(words[tag.Number] & ~mask);
+            return;
+        }
+
         switch (tag.Type)
         {
             case "bool":
@@ -470,6 +530,9 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IPlcText, 
         public int Length { get; } = length;
 
         public bool LowByteFirst { get; } = lowByteFirst;
+
+        /// <summary>The bit of a word device ("D100.F"), or -1 for the whole word.</summary>
+        public int Bit { get; private set; } = -1;
 
         public bool IsText => Type == "string";
 
@@ -522,14 +585,29 @@ public sealed class VirtualMelsecPlc : VirtualDeviceBase, IPlcMemory, IPlcText, 
                 throw new ArgumentException($"'{Address}' uses an unsupported device '{device}'.");
             }
 
+            // A bit of a word device, as in "D100.F": the word, a dot and one hexadecimal bit number. It reads as 0 or 1.
+            var numberText = text[length..];
+            var bit = -1;
+            var dot = numberText.IndexOf('.', StringComparison.Ordinal);
+            if (dot >= 0)
+            {
+                var bitText = numberText[(dot + 1)..];
+                numberText = numberText[..dot];
+                if (!MelsecMemory.IsWordDevice(device) || bitText.Length != 1 || !int.TryParse(bitText, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out bit))
+                {
+                    throw new ArgumentException($"'{Address}' is not a bit of a word device. Use a form like D100.F (bit 0 to F).");
+                }
+            }
+
             var style = MelsecMemory.IsHexAddressed(device) ? NumberStyles.HexNumber : NumberStyles.None;
-            if (!int.TryParse(text[length..], style, CultureInfo.InvariantCulture, out var number) || number >= 65535)
+            if (!int.TryParse(numberText, style, CultureInfo.InvariantCulture, out var number) || number >= 65535)
             {
                 throw new ArgumentException($"'{Address}' has an invalid number. X, Y, B and W are hexadecimal.");
             }
 
             Device = device;
             Number = number;
+            Bit = bit;
             return this;
         }
     }

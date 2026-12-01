@@ -144,6 +144,100 @@ public sealed class MelsecTests
         Assert.False(memory.Bits("M")[6]);
     }
 
+    private static ushort EndCode(byte[] response) => (ushort)(response[9] | (response[10] << 8));
+
+    [Fact]
+    public void BatchWrite_WithAnUnsupportedSubcommand_IsRefusedBeforeWriting()
+    {
+        var memory = new MelsecMemory();
+
+        var response = Send(memory, Hex("50 00 00 FF FF 03 00 0E 00 10 00 01 14 80 00 64 00 00 A8 01 00 34 12"));
+
+        Assert.Equal(McEndCode.UnsupportedCommand, EndCode(response));
+        Assert.Equal(0, memory.Words("D")[100]);
+    }
+
+    [Fact]
+    public void RandomWrite_WithOnePointOutOfRange_WritesNoPoint()
+    {
+        var memory = new MelsecMemory();
+
+        // D100 = 1 and D65536 = 2 (one past the end): refused as a whole, as a PLC does.
+        var response = Send(memory, Hex("50 00 00 FF FF 03 00 14 00 10 00 02 14 00 00 02 00 64 00 00 A8 01 00 00 00 01 A8 02 00"));
+
+        Assert.Equal(McEndCode.DeviceOutOfRange, EndCode(response));
+        Assert.Equal(0, memory.Words("D")[100]);
+    }
+
+    [Fact]
+    public void RandomWriteBits_WithAnInvalidLaterPoint_WritesNoPoint()
+    {
+        var memory = new MelsecMemory();
+
+        // M5 on, then D6 in bit units, which is refused.
+        var response = Send(memory, Hex("50 00 00 FF FF 03 00 0D 00 10 00 02 14 01 00 02 05 00 00 90 01 06 00 00 A8 01"));
+
+        Assert.Equal(McEndCode.UnsupportedCommand, EndCode(response));
+        Assert.False(memory.Bits("M")[5]);
+    }
+
+    /// <summary>The iQ-R form of a random bit write (subcommand 0003) gives each ON/OFF value two bytes.</summary>
+    [Theory]
+    [InlineData("01 00", true)]
+    [InlineData("00 00", false)]
+    public void RandomWriteBits_IqRForm_TakesTwoBytesPerValue(string value, bool expected)
+    {
+        var memory = new MelsecMemory();
+        memory.Bits("M")[10] = !expected;
+
+        var response = Send(memory, Hex("50 00 00 FF FF 03 00 0F 00 10 00 02 14 03 00 01 0A 00 00 00 90 00 " + value));
+
+        Assert.Equal(McEndCode.Ok, EndCode(response));
+        Assert.Equal(expected, memory.Bits("M")[10]);
+    }
+
+    [Fact]
+    public void Float32Tag_ReadsBackTheDecimalItWasWrittenAs()
+    {
+        var (engine, _, plc) = Create();
+        using (engine)
+        {
+            plc.WriteTag("Temp", 0.1);
+
+            Assert.Equal(0.1, plc.ReadTag("Temp"));
+        }
+    }
+
+    [Fact]
+    public void AHandlerThatWritesBack_DoesNotReorderWhatLaterHandlersSee()
+    {
+        var (engine, _, plc) = Create();
+        using (engine)
+        {
+            // The first handler clears Run as soon as it is set, as a self-resetting pulse does.
+            plc.TagChanged += (tag, value) =>
+            {
+                if (tag == "Run" && value == 1)
+                {
+                    plc.WriteTag("Run", 0);
+                }
+            };
+            var seen = new List<double>();
+            plc.TagChanged += (tag, value) =>
+            {
+                if (tag == "Run")
+                {
+                    seen.Add(value);
+                }
+            };
+
+            plc.WriteTag("Run", 1);
+
+            Assert.Equal([1.0, 0.0], seen);
+            Assert.Equal(0, plc.ReadTag("Run"));
+        }
+    }
+
     [Fact]
     public void Binary4E_EchoesTheSerialNumber()
     {
@@ -327,6 +421,45 @@ public sealed class MelsecTests
         }
     }
 
+    [Fact]
+    public void Reset_ReportsEveryTagAndChannelItChanged()
+    {
+        var (engine, _, plc) = Create();
+        using (engine)
+        {
+            plc.WriteTag("Speed", 7);
+            plc.WriteTag("Run", 1);
+            plc.SetInput(3, true);
+            var changes = new List<(string, double)>();
+            var levels = new List<(bool, int, bool)>();
+            plc.TagChanged += (t, v) => changes.Add((t, v));
+            plc.LevelChanged += (o, c, l) => levels.Add((o, c, l));
+
+            plc.Reset();
+
+            // Edge-tracking rules and waits must see the return to the initial values, or they stay out of step.
+            Assert.Contains(("Speed", -5.0), changes);
+            Assert.Contains(("Run", 0.0), changes);
+            Assert.Equal([(false, 3, false)], levels);
+            Assert.DoesNotContain(changes, c => c.Item1 is "Count" or "Temp");
+        }
+    }
+
+    [Fact]
+    public void Reset_WithNothingChanged_ReportsNothing()
+    {
+        var (engine, _, plc) = Create();
+        using (engine)
+        {
+            var changes = 0;
+            plc.TagChanged += (_, _) => changes++;
+
+            plc.Reset();
+
+            Assert.Equal(0, changes);
+        }
+    }
+
     private static async Task<(SimulationEngine, DeviceHost, VirtualMelsecPlc, McProtocolFace)> StartOverTcp()
     {
         var engine = new SimulationEngine();
@@ -404,6 +537,37 @@ public sealed class MelsecTests
                 await stream.ReadExactlyAsync(response);
                 Assert.Equal(Hex("D0 00 00 FF FF 03 00 04 00 00 00 FB FF"), response);
             }
+        }
+        finally
+        {
+            await Shutdown(engine, host);
+        }
+    }
+
+    /// <summary>A PLC that misses one frame still answers the next on the same connection, so a client that retries recovers.</summary>
+    [Fact]
+    public async Task Fault_NoResponse_DropsOneReply_AndKeepsTheConnectionAnswering()
+    {
+        var (engine, host, _, face) = await StartOverTcp();
+        try
+        {
+            await engine.InvokeAsync(() =>
+            {
+                host.Faults("plc").Arm(new FaultSpec("mc-no-response", Count: 1));
+                return true;
+            });
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, face.BoundPort);
+            var stream = client.GetStream();
+            var frame = Hex("50 00 00 FF FF 03 00 0C 00 10 00 01 04 00 00 64 00 00 A8 01 00");
+
+            await stream.WriteAsync(frame);
+            await stream.WriteAsync(frame);
+            var response = new byte[13];
+            await stream.ReadExactlyAsync(response).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(Hex("D0 00 00 FF FF 03 00 04 00 00 00 FB FF"), response);
+            Assert.Equal(0, client.Available);
         }
         finally
         {

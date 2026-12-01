@@ -122,6 +122,12 @@ public sealed class ProjectDefinition
 
     /// <summary>The placed devices.</summary>
     public List<DeviceDefinition> Devices { get; set; } = [];
+
+    /// <summary>
+    /// Reactions that run by themselves while the project runs, such as a virtual PLC answering a request bit. Null (the
+    /// default) is left out of the file, so projects without rules are written as before.
+    /// </summary>
+    public List<VirtualVision.Application.Rules.RuleDefinition>? Rules { get; set; }
 }
 
 /// <summary>A project or scenario file that could not be used, with every problem found.</summary>
@@ -143,7 +149,11 @@ public sealed class DefinitionException : Exception
 /// <summary>Shared JSON settings for all files users edit by hand.</summary>
 public static class DefinitionJson
 {
-    /// <summary>Options for project and scenario files: comments and trailing commas allowed, Korean text kept readable.</summary>
+    /// <summary>
+    /// Options for project and scenario files: comments and trailing commas allowed, Korean text kept readable. A setting
+    /// the format does not know is an error, so a misspelling such as "equalValue" is reported instead of silently
+    /// falling back to a default.
+    /// </summary>
     public static JsonSerializerOptions Options { get; } = Create();
 
     private static JsonSerializerOptions Create()
@@ -154,6 +164,7 @@ public static class DefinitionJson
             ReadCommentHandling = JsonCommentHandling.Skip,
             AllowTrailingCommas = true,
             AllowOutOfOrderMetadataProperties = true,
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         };

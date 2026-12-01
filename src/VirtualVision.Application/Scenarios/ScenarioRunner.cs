@@ -198,6 +198,10 @@ public sealed class ScenarioRunner
 
         IsFinished = true;
         _currentActivity = "종료";
+
+        // Whatever ended the run, nothing it started may go on acting on the devices: a failed setup, for one, can leave
+        // the other branches of a parallel step running.
+        CancelActiveRuns();
         if (_programs is not null)
         {
             _programs.ExitedUnexpectedly -= OnProgramExitedOffEngine;
@@ -1214,6 +1218,11 @@ public static class ScenarioValidator
                 CheckTagKind(CheckTag(Capability<IPlcMemory>(s.Device, name, host, errors), s.Tag, name, errors), s.Tag, s.Text is not null, name, errors);
                 break;
             case WaitTagStep s:
+                if (!s.HasTextCondition && !s.HasNumericCondition)
+                {
+                    errors.Add(Loc.F("{0}: 기다릴 조건이 없습니다. equalsValue, atLeast, equalsText 등을 하나 이상 쓰세요.", name));
+                }
+
                 if (s.HasTextCondition && s.HasNumericCondition)
                 {
                     errors.Add(Loc.F("{0}: 숫자 조건과 문자열 조건을 함께 쓸 수 없습니다.", name));
