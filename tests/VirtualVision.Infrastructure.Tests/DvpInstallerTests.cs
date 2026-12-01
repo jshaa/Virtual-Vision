@@ -13,9 +13,13 @@ public sealed class DvpInstallerTests : IDisposable
     {
         Directory.CreateDirectory(Path.Combine(_root, "program"));
         Directory.CreateDirectory(Path.Combine(_root, "source"));
+        Directory.CreateDirectory(Path.Combine(_root, "images"));
+        File.WriteAllBytes(Path.Combine(_root, "images", "1.bmp"), [0]);
     }
 
     private string Program => Path.Combine(_root, "program");
+
+    private Dictionary<string, string> Settings => new() { ["frames"] = Path.Combine(_root, "images") };
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
@@ -33,13 +37,14 @@ public sealed class DvpInstallerTests : IDisposable
         var vendor = Path.Combine(Program, DvpInstaller.DllName);
         File.WriteAllText(vendor, "DVP2 SDK runtime");
         File.WriteAllText(Path.Combine(Program, "DVPCameraCS64.dll"), "SDK .NET wrapper");
-        var settings = new Dictionary<string, string> { ["frames"] = @"D:\images\4000", ["endpoint"] = "127.0.0.1:30200" };
+        var settings = Settings;
+        settings["endpoint"] = "127.0.0.1:30200";
 
         var installed = DvpInstaller.Install(Program, Ours(), settings);
 
         Assert.True(installed.Installed);
         Assert.True(installed.OriginalKept);
-        Assert.Equal(@"D:\images\4000", installed.Settings["frames"]);
+        Assert.Equal(Path.Combine(_root, "images"), installed.Settings["frames"]);
         Assert.Equal("127.0.0.1:30200", installed.Settings["endpoint"]);
         Assert.Equal("DVP2 SDK runtime", File.ReadAllText(Path.Combine(Program, DvpInstaller.BackupName)));
 
@@ -62,7 +67,7 @@ public sealed class DvpInstallerTests : IDisposable
         File.WriteAllText(Path.Combine(Program, DvpInstaller.DllName), "a newer SDK runtime");
         File.WriteAllText(Path.Combine(Program, DvpInstaller.BackupName), "an older SDK runtime");
 
-        Assert.Throws<IOException>(() => DvpInstaller.Install(Program, Ours(), new Dictionary<string, string>()));
+        Assert.Throws<IOException>(() => DvpInstaller.Install(Program, Ours(), Settings));
         Assert.Equal("a newer SDK runtime", File.ReadAllText(Path.Combine(Program, DvpInstaller.DllName)));
     }
 
@@ -77,5 +82,73 @@ public sealed class DvpInstallerTests : IDisposable
         Assert.False(status.Installed);
         Assert.Equal("DVP2 SDK runtime", File.ReadAllText(Path.Combine(Program, DvpInstaller.DllName)));
         Assert.Equal("frames=mine", File.ReadAllText(Path.Combine(Program, DvpInstaller.SettingsName)));
+    }
+
+    [Fact]
+    public void InvalidSourceAndInjectedSettings_NeverMoveTheVendorDll()
+    {
+        var vendor = Path.Combine(Program, DvpInstaller.DllName);
+        File.WriteAllText(vendor, "original runtime");
+        Assert.Throws<IOException>(() => DvpInstaller.Install(Program, Path.Combine(_root, "missing.dll"), Settings));
+        var injected = Settings;
+        injected["model"] = "DSR8KM\nmode=real";
+        Assert.Throws<ArgumentException>(() => DvpInstaller.Install(Program, Ours(), injected));
+        Assert.Equal("original runtime", File.ReadAllText(vendor));
+        Assert.False(File.Exists(Path.Combine(Program, DvpInstaller.BackupName)));
+    }
+
+    [Fact]
+    public void RealMode_RequiresAnX64Vendor_AndCanBeUpdatedAndRestored()
+    {
+        var settings = Settings;
+        settings["mode"] = "real";
+        Assert.Throws<IOException>(() => DvpInstaller.Install(Program, Ours(), settings));
+        var original = new byte[134];
+        original[0] = (byte)'M'; original[1] = (byte)'Z';
+        BitConverter.GetBytes(128).CopyTo(original, 60);
+        BitConverter.GetBytes(0x4550).CopyTo(original, 128);
+        original[132] = 0x64; original[133] = 0x86;
+        var target = Path.Combine(Program, DvpInstaller.DllName);
+        File.WriteAllBytes(target, original);
+        var installed = DvpInstaller.Install(Program, Ours(), settings);
+        Assert.Equal("real", installed.Settings["mode"]);
+        Assert.Equal("exact", installed.Settings["sizePolicy"]);
+        Assert.True(DvpInstaller.Install(Program, Ours(), settings).Installed);
+        Assert.False(DvpInstaller.Uninstall(Program).Installed);
+        Assert.Equal(original, File.ReadAllBytes(target));
+    }
+
+    [Fact]
+    public void UpdatingLockedSettings_RollsBackTheDll_AndKeepsTheOriginalBackup()
+    {
+        File.WriteAllText(Path.Combine(Program, DvpInstaller.DllName), "vendor");
+        var source = Ours();
+        DvpInstaller.Install(Program, source, Settings);
+        var target = Path.Combine(Program, DvpInstaller.DllName);
+        var before = File.ReadAllBytes(target);
+        var settingsPath = Path.Combine(Program, DvpInstaller.SettingsName);
+        var oldSettings = File.ReadAllText(settingsPath);
+        File.AppendAllText(source, "updated adapter");
+        using (var held = File.Open(settingsPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var error = Record.Exception(() => DvpInstaller.Install(Program, source, Settings));
+            Assert.True(error is IOException or UnauthorizedAccessException, error?.ToString());
+        }
+        Assert.Equal(before, File.ReadAllBytes(target));
+        Assert.Equal(oldSettings, File.ReadAllText(settingsPath));
+        Assert.Equal("vendor", File.ReadAllText(Path.Combine(Program, DvpInstaller.BackupName)));
+        Assert.Empty(Directory.EnumerateFiles(Program, "*.tmp-*"));
+    }
+
+    [Fact]
+    public void EmptyImageFolder_OrInvalidMode_IsRejectedBeforeInstallation()
+    {
+        var settings = Settings;
+        settings["mode"] = "unknown";
+        Assert.Throws<ArgumentException>(() => DvpInstaller.Install(Program, Ours(), settings));
+        settings["mode"] = "virtual";
+        File.Delete(Path.Combine(_root, "images", "1.bmp"));
+        Assert.Throws<ArgumentException>(() => DvpInstaller.Install(Program, Ours(), settings));
+        Assert.False(File.Exists(Path.Combine(Program, DvpInstaller.DllName)));
     }
 }

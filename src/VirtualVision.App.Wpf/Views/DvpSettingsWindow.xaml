@@ -1,0 +1,47 @@
+<Window x:Class="VirtualVision.Views.DvpSettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:VirtualVision.Localization"
+        Title="{l:T 'DVP 영상 대체'}" Width="760" Height="650" MinHeight="540" MinWidth="660"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Style="{StaticResource {x:Type Window}}">
+    <DockPanel Margin="20">
+        <Button DockPanel.Dock="Bottom" Content="{l:T '닫기'}" IsCancel="True" HorizontalAlignment="Right" MinWidth="90" Margin="0,12,0,0" />
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <TextBlock Text="{l:T '카메라 연결을 유지하고 검사 영상만 바꿉니다'}" Style="{StaticResource SectionTitle}" TextWrapping="Wrap" />
+                <TextBlock Text="{l:T '실카메라 모드에서는 원본 SDK로 카메라를 연결·설정·취득합니다. 취득한 프레임의 영상만 아래 폴더의 이미지로 대체하며, 조명은 기존 프로그램의 실제 연결을 그대로 사용합니다.'}" TextWrapping="Wrap" Margin="0,6,0,14" />
+                <TextBlock Text="{l:T '대상 프로그램 실행 폴더'}" FontWeight="SemiBold" />
+                <DockPanel Margin="0,4,0,12">
+                    <Button DockPanel.Dock="Right" Content="{l:T '찾아보기'}" Click="Program_Click" Margin="8,0,0,0" />
+                    <TextBox Text="{Binding ProgramFolder, UpdateSourceTrigger=LostFocus}" AutomationProperties.AutomationId="DvpProgramFolder" />
+                </DockPanel>
+                <TextBlock Text="{l:T '대체 이미지 폴더'}" FontWeight="SemiBold" />
+                <DockPanel Margin="0,4,0,12">
+                    <Button DockPanel.Dock="Right" Content="{l:T '찾아보기'}" Click="Frames_Click" Margin="8,0,0,0" />
+                    <TextBox Text="{Binding FramesFolder, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DvpFramesFolder" />
+                </DockPanel>
+                <TextBlock Text="{l:T '동작 모드'}" FontWeight="SemiBold" />
+                <ComboBox ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}" DisplayMemberPath="DisplayName" Margin="0,4,0,12" AutomationProperties.AutomationId="DvpMode" />
+                <TextBlock Text="{l:T '영상 크기 처리'}" FontWeight="SemiBold" />
+                <ComboBox ItemsSource="{Binding SizePolicies}" SelectedItem="{Binding SizePolicy}" DisplayMemberPath="DisplayName" Margin="0,4,0,4" />
+                <TextBlock Text="{l:T '크기를 맞출 때는 좌측 상단 기준으로 자르거나 검정으로 채웁니다. 영상 배율은 바꾸지 않습니다.'}" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,0,0,12" />
+                <WrapPanel>
+                    <CheckBox Content="{l:T '마지막 이미지 이후 처음부터 반복'}" IsChecked="{Binding Loop}" Margin="0,0,20,10" />
+                    <CheckBox Content="{l:T '하위 폴더 포함'}" IsChecked="{Binding Recursive}" Margin="0,0,0,10" />
+                </WrapPanel>
+                <DockPanel IsEnabled="{Binding IsVirtual}" Margin="0,0,0,12">
+                    <TextBlock DockPanel.Dock="Left" Text="{l:T '가상 카메라 모델'}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <ComboBox ItemsSource="{Binding Models}" SelectedItem="{Binding Model}" Width="160" HorizontalAlignment="Left" />
+                </DockPanel>
+                <TextBlock Text="{l:T '이미지는 이름의 숫자 순서로 전달합니다(2 → 3 → 10). 대상 프로그램을 종료한 뒤 적용하고 다시 실행하세요. 적용은 즉시 저장됩니다.'}" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" />
+                <WrapPanel Margin="0,12,0,8">
+                    <Button Content="{l:T '적용'}" Command="{Binding ApplyCommand}" Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="DvpApply" />
+                    <Button Content="{l:T '원본 SDK 복원'}" Command="{Binding RemoveCommand}" Margin="8,0,0,0" />
+                    <Button Content="{l:T '상태 읽기'}" Command="{Binding ReadStatusCommand}" Margin="8,0,0,0" />
+                </WrapPanel>
+                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.AutomationId="DvpStatus" />
+                <TextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="{StaticResource Danger}" Margin="0,6,0,0" />
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

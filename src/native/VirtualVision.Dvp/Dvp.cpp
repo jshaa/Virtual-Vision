@@ -2,11 +2,13 @@
 //
 // Placed next to a program that drives a DVP2 camera, it is loaded instead of the SDK's DLL, by the SDK's .NET wrapper
 // (DVPCameraCS64.dll) and by the program's own DllImports alike. It shows one camera, and its frames are the image files
-// of a folder, in name order with numbers compared as numbers, converted to Mono8. Function names, parameters, structures
-// and status codes follow the installed SDK header (DVPCamera.h), so the program runs unchanged; no camera is touched.
+// of a folder, in natural name order, converted to Mono8, BGR24 or RGB24. In mode=real the kept vendor DLL handles all
+// device operations; only processed-frame pixels are replaced. The camera's size, identity, frame id and timing stay real.
 //
 // Settings come from dvp.vv.ini next to this DLL (key=value, UTF-8); VV_DVP_FRAMES overrides frames.
 //   frames=<folder>            images, subfolders included (recursive=false for the top folder only)
+//   mode=virtual|real          real forwards to DVPCamera64.dll.vv-original; it never creates synthetic frames
+//   sizePolicy=fit|exact       crop/pad to the camera size, or reject different-sized images (real defaults to exact)
 //   pattern=*.bmp;*.png        file patterns (default bmp, png, jpg, jpeg, tif, tiff)
 //   endpoint=host:port         a VirtualVision text device (tcp.text, server, line framing) that sends the commands below
 //   softwareTrigger=next       dvpTriggerFire: next image, repeat the current one, or ignore
@@ -27,6 +29,7 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <wincodec.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <atomic>
@@ -38,9 +41,13 @@
 #include <cstring>
 #include <cwctype>
 #include <deque>
+#include <limits>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace
@@ -60,8 +67,13 @@ namespace
     constexpr int32_t StatusDeviceIsDisconnected = -1104;
 
     constexpr int32_t FormatMono = 0;           // dvpImageFormat::FORMAT_MONO
+    constexpr int32_t FormatBgr24 = 10;
+    constexpr int32_t FormatRgb24 = 14;
     constexpr int32_t Bits8 = 0;                // dvpBits::BITS_8
     constexpr int32_t StreamMono8 = 30;         // dvpStreamFormat::S_MONO8
+    constexpr int32_t StreamBgr24 = 10;
+    constexpr int32_t StreamRgb24 = 14;
+    constexpr uint64_t MaxFrameBytes = 512ull * 1024 * 1024;
     constexpr int32_t StateStopped = 0;         // dvpStreamState
     constexpr int32_t StateStarted = 2;
     constexpr int32_t EventDisconnected = 2;    // dvpEvent
@@ -102,6 +114,29 @@ namespace
         float fStep, fMin, fMax, fDefault;
         uint32_t reserved[32];
     };
+
+    struct IntDescr
+    {
+        int32_t iStep, iMin, iMax, iDefault;
+        uint32_t reserved[32];
+    };
+
+    struct BufferConfig
+    {
+        int32_t mode = 1;
+        uint32_t uQueueSize = 4;
+        bool bDropNew = true, bLite = true;
+        uint32_t reserved[32] = {};
+    };
+    static_assert(sizeof(BufferConfig) == 140 && offsetof(BufferConfig, reserved) == 12, "dvpBufferConfig ABI");
+
+    struct FrameCount
+    {
+        uint32_t uFrameCount, uFrameDrop, uFrameIgnore, uFrameError, uFrameOK, uFrameOut, uFrameResend, uFrameProc;
+        float fFrameRate, fProcRate;
+        uint32_t reserved[32];
+    };
+    static_assert(sizeof(FrameCount) == 168 && sizeof(IntDescr) == 144, "DVP counter/descriptor ABI");
 
     struct EnumDescr
     {
@@ -162,12 +197,16 @@ namespace
         std::wstring pick; // empty: the next image
         bool answer;       // VirtualVision waits for a reply
         uint64_t ticket;   // VvDvpCommand waits for this request's answer
+        uint64_t generation = 0;
     };
 
     struct Settings
     {
         std::wstring folder;
         std::wstring frames;
+        bool real = false;
+        bool exactSize = false;
+        bool valid = true;
         std::vector<std::wstring> patterns;
         bool recursive = true;
         std::string endpoint;
@@ -184,7 +223,7 @@ namespace
 
     // Everything the camera is, guarded by Gate. Callbacks run outside Gate, under CallbackGate.
     std::mutex Gate;
-    std::mutex CallbackGate;
+    std::recursive_mutex CallbackGate;
     std::mutex LogGate;
     std::once_flag Started;
     Settings Config;
@@ -208,20 +247,36 @@ namespace
     int32_t Height = 4000;
     int32_t RoiHeight = 4000;
     uint64_t FrameId = 0;
+    uint64_t Generation = 0;
+    BufferConfig Buffers;
+    FrameCount Counts{};
     std::vector<StreamRegistration> StreamCallbacks;
     std::vector<EventRegistration> EventCallbacks;
     std::deque<Request> Requests;
     std::condition_variable RequestsReady;
     std::atomic<SOCKET> Reply{ INVALID_SOCKET };
     uint64_t Tickets = 0;
-    uint64_t AnsweredTicket = 0;
-    std::string AnsweredText;
+    std::unordered_map<uint64_t, std::string> TicketAnswers;
+    std::unordered_set<uint64_t> TicketWaiters;
     std::condition_variable Answered;
-    std::thread::id DelivererId;
+    HMODULE RealModule = nullptr;
     const auto StartTime = std::chrono::steady_clock::now();
 
     const char* const LineNames[] = { "Line1", "Line2", "Line3", "Line4" };
     const char* const TriggerNames[] = { "Software", "Line1", "Line2", "Line3", "Line4", "Line5", "Line6", "Line7", "Line8" };
+
+    template <typename T, typename... Args>
+    int32_t RealCall(const char* name, Args... args)
+    {
+        if (RealModule == nullptr) return StatusFailed;
+        auto address = GetProcAddress(RealModule, name);
+        T proc = nullptr;
+        static_assert(sizeof proc == sizeof address, "function pointer size");
+        memcpy(&proc, &address, sizeof proc);
+        return proc == nullptr ? StatusNotSupported : proc(args...);
+    }
+
+#define VV_FORWARD_REAL(name, ...) Start(); if (Config.real) return RealCall<decltype(&name)>(#name, __VA_ARGS__)
 
     std::string Utf8(const std::wstring& text)
     {
@@ -349,7 +404,8 @@ namespace
             }
         }
 
-        return (x.size() - i) < (y.size() - j);
+        const auto a = x.size() - i, b = y.size() - j;
+        return a != b ? a < b : x < y;
     }
 
     // A file name pattern with * and ?, ignoring case.
@@ -407,7 +463,7 @@ namespace
             std::wstring path = relative.empty() ? name : relative + L"\\" + name;
             if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
             {
-                if (Config.recursive)
+                if (Config.recursive && !(entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
                 {
                     Collect(directory + L"\\" + name, path, names);
                 }
@@ -430,6 +486,7 @@ namespace
 
     void ReadSettings()
     {
+        bool sizePolicySet = false;
         Config.folder = DllFolder();
         FILE* file = nullptr;
         if (_wfopen_s(&file, (Config.folder + L"\\dvp.vv.ini").c_str(), L"rb") == 0 && file != nullptr)
@@ -469,6 +526,8 @@ namespace
                 }
 
                 if (key == "frames") Config.frames = Wide(value);
+                else if (key == "mode") { Config.real = Lower(value) == "real"; if (Lower(value) != "real" && Lower(value) != "virtual") Config.valid = false; }
+                else if (key == "sizepolicy") { Config.exactSize = Lower(value) == "exact"; sizePolicySet = true; if (Lower(value) != "exact" && Lower(value) != "fit") Config.valid = false; }
                 else if (key == "pattern")
                 {
                     std::string piece;
@@ -499,6 +558,7 @@ namespace
             }
         }
 
+        if (Config.real && !sizePolicySet) Config.exactSize = true;
         wchar_t frames[MAX_PATH * 4];
         DWORD length = GetEnvironmentVariableW(L"VV_DVP_FRAMES", frames, static_cast<DWORD>(std::size(frames)));
         if (length > 0 && length < std::size(frames))
@@ -523,33 +583,46 @@ namespace
         }
     }
 
-    // Decodes an image file to Mono8 of the camera's size: cropped or padded with black, top-left aligned, like a line
-    // scan camera whose frame height is set. Runs on a thread with COM initialised.
-    bool LoadMono8(IWICImagingFactory* factory, const std::wstring& path, int32_t width, int32_t height, std::vector<uint8_t>& pixels,
+    bool ImageLayout(int32_t width, int32_t height, int32_t format, UINT& stride, size_t& bytes)
+    {
+        if (width <= 0 || height <= 0 || (format != FormatMono && format != FormatBgr24 && format != FormatRgb24)) return false;
+        const uint64_t row = static_cast<uint64_t>(width) * (format == FormatMono ? 1u : 3u);
+        const uint64_t total = row * static_cast<uint64_t>(height);
+        if (total > MaxFrameBytes || row > UINT_MAX || total > UINT_MAX) return false;
+        stride = static_cast<UINT>(row);
+        bytes = static_cast<size_t>(total);
+        return true;
+    }
+
+    // Packed rows, no rescaling: calibrated pixel distances remain unchanged.
+    bool LoadImage(IWICImagingFactory* factory, const std::wstring& path, int32_t width, int32_t height, int32_t format, std::vector<uint8_t>& pixels,
         UINT& sourceWidth, UINT& sourceHeight)
     {
-        IWICBitmapDecoder* decoder = nullptr;
-        IWICBitmapFrameDecode* frame = nullptr;
-        IWICFormatConverter* converter = nullptr;
+        UINT stride = 0;
+        size_t bytes = 0;
+        if (!ImageLayout(width, height, format, stride, bytes)) return false;
+        Microsoft::WRL::ComPtr<IWICBitmapDecoder> decoder;
+        Microsoft::WRL::ComPtr<IWICBitmapFrameDecode> frame;
+        Microsoft::WRL::ComPtr<IWICFormatConverter> converter;
         bool ok = false;
-        if (SUCCEEDED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder))
-            && SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&sourceWidth, &sourceHeight))
-            && SUCCEEDED(factory->CreateFormatConverter(&converter))
-            && SUCCEEDED(converter->Initialize(frame, GUID_WICPixelFormat8bppGray, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)))
+        if (SUCCEEDED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, decoder.GetAddressOf()))
+            && SUCCEEDED(decoder->GetFrame(0, frame.GetAddressOf())) && SUCCEEDED(frame->GetSize(&sourceWidth, &sourceHeight))
+            && (!Config.exactSize || (sourceWidth == static_cast<UINT>(width) && sourceHeight == static_cast<UINT>(height)))
+            && SUCCEEDED(factory->CreateFormatConverter(converter.GetAddressOf()))
+            && SUCCEEDED(converter->Initialize(frame.Get(), format == FormatMono ? GUID_WICPixelFormat8bppGray :
+                format == FormatBgr24 ? GUID_WICPixelFormat24bppBGR : GUID_WICPixelFormat24bppRGB,
+                WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)))
         {
-            pixels.assign(static_cast<size_t>(width) * static_cast<size_t>(height), 0);
+            pixels.assign(bytes, 0);
             UINT copyWidth = std::min<UINT>(sourceWidth, static_cast<UINT>(width));
             UINT copyHeight = std::min<UINT>(sourceHeight, static_cast<UINT>(height));
             if (copyWidth > 0 && copyHeight > 0)
             {
                 WICRect rect{ 0, 0, static_cast<INT>(copyWidth), static_cast<INT>(copyHeight) };
-                ok = SUCCEEDED(converter->CopyPixels(&rect, static_cast<UINT>(width), static_cast<UINT>(pixels.size()), pixels.data()));
+                ok = SUCCEEDED(converter->CopyPixels(&rect, stride, static_cast<UINT>(pixels.size()), pixels.data()));
             }
         }
 
-        if (converter) converter->Release();
-        if (frame) frame->Release();
-        if (decoder) decoder->Release();
         return ok;
     }
 
@@ -575,7 +648,7 @@ namespace
                 IWICBitmapFrameDecode* frame = nullptr;
                 UINT w = 0, h = 0;
                 if (SUCCEEDED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder))
-                    && SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&w, &h)) && w > 0 && h > 0)
+                    && SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&w, &h)) && w > 0 && w <= INT32_MAX && h > 0)
                 {
                     Width = static_cast<int32_t>(w);
                     Height = RoiHeight = static_cast<int32_t>(std::min<UINT>(h, 65535));
@@ -612,8 +685,7 @@ namespace
         {
             {
                 std::lock_guard<std::mutex> lock(Gate);
-                AnsweredTicket = request.ticket;
-                AnsweredText = text;
+                if (TicketWaiters.find(request.ticket) != TicketWaiters.end()) TicketAnswers[request.ticket] = text;
             }
 
             Answered.notify_all();
@@ -622,11 +694,21 @@ namespace
 
     void Enqueue(Request request)
     {
+        std::vector<Request> discarded;
         {
             std::lock_guard<std::mutex> lock(Gate);
-            Requests.push_back(std::move(request));
+            request.generation = Generation;
+            const size_t capacity = Buffers.mode == 0 ? 1u : Buffers.uQueueSize;
+            if (Requests.size() >= capacity)
+            {
+                ++Counts.uFrameCount;
+                ++Counts.uFrameDrop;
+                if (Buffers.bDropNew) discarded.push_back(std::move(request));
+                else { discarded.push_back(std::move(Requests.front())); Requests.pop_front(); Requests.push_back(std::move(request)); }
+            }
+            else Requests.push_back(std::move(request));
         }
-
+        for (const auto& item : discarded) Answer(item, "NOFRAME buffer full");
         RequestsReady.notify_one();
     }
 
@@ -666,7 +748,13 @@ namespace
         }
         else if (std::all_of(request.pick.begin(), request.pick.end(), iswdigit))
         {
-            index = _wtoi(request.pick.c_str()) - 1;
+            uint64_t number = 0;
+            for (wchar_t digit : request.pick)
+            {
+                if (digit < L'0' || digit > L'9' || number > Images.size()) return -1;
+                number = number * 10 + static_cast<unsigned>(digit - L'0');
+            }
+            index = number > 0 && number <= Images.size() ? static_cast<int>(number - 1) : -1;
         }
         else
         {
@@ -716,27 +804,27 @@ namespace
     }
 
     // A fault in the program's handler must not end acquisition. No C++ objects here, so __try is allowed.
-    bool CallStream(const StreamRegistration& receiver, Frame* frame, void* pixels)
+    int32_t CallStream(const StreamRegistration& receiver, Frame* frame, void* pixels)
     {
         __try
         {
-            receiver.proc(CameraHandle, receiver.event, receiver.context, frame, pixels);
-            return true;
+            return receiver.proc(CameraHandle, receiver.event, receiver.context, frame, pixels);
         }
         __except (EXCEPTION_EXECUTE_HANDLER)
         {
-            return false;
+            return 0;
         }
     }
 
+    #include "DvpReal.inc"
+
     void Deliverer()
     {
-        DelivererId = std::this_thread::get_id();
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         IWICImagingFactory* factory = nullptr;
         CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
         int cachedIndex = -1;
-        int32_t cachedWidth = 0, cachedHeight = 0;
+        int32_t cachedWidth = 0, cachedHeight = 0, cachedFormat = -1;
         std::vector<uint8_t> pixels;
         UINT sourceWidth = 0, sourceHeight = 0;
         for (;;)
@@ -755,24 +843,27 @@ namespace
                 continue;
             }
 
-            std::unique_lock<std::mutex> callbacks(CallbackGate);
+            std::unique_lock<std::recursive_mutex> callbacks(CallbackGate);
             std::vector<StreamRegistration> receivers;
             int index;
-            int32_t width, height;
+            int32_t width, height, format;
             double exposure, delayUs;
             float gain;
             std::string refusal;
             {
                 std::lock_guard<std::mutex> lock(Gate);
-                refusal = Refusal(request.source);
+                refusal = request.generation != Generation ? "acquisition changed" : Refusal(request.source);
                 index = refusal.empty() ? Choose(request) : -1;
                 if (refusal.empty() && index < 0)
                 {
                     refusal = "no image";
+                    ++Counts.uFrameCount;
+                    ++Counts.uFrameError;
                 }
 
                 receivers = StreamCallbacks;
                 width = Width;
+                format = TargetFormat == StreamMono8 ? FormatMono : TargetFormat == StreamBgr24 ? FormatBgr24 : FormatRgb24;
                 height = RoiHeight;
                 exposure = Exposure;
                 gain = Gain;
@@ -794,14 +885,32 @@ namespace
 
             if (request.source != Source::Continuous && delayUs > 0)
             {
-                std::this_thread::sleep_for(std::chrono::microseconds(static_cast<long long>(delayUs)));
+                std::unique_lock<std::mutex> lock(Gate);
+                RequestsReady.wait_for(lock, std::chrono::microseconds(static_cast<long long>(delayUs)), [&request] {
+                    return request.generation != Generation || !Grabbing;
+                });
             }
 
-            if (index != cachedIndex || width != cachedWidth || height != cachedHeight)
             {
-                if (factory == nullptr || !LoadMono8(factory, Config.frames + L"\\" + Images[static_cast<size_t>(index)], width, height, pixels, sourceWidth, sourceHeight))
+                std::lock_guard<std::mutex> lock(Gate);
+                if (request.generation != Generation || !Grabbing)
+                {
+                    callbacks.unlock();
+                    // Answer takes Gate as well, so call it after leaving this scope.
+                    refusal = "acquisition changed";
+                }
+            }
+            if (!refusal.empty()) { Answer(request, "NOFRAME " + refusal); continue; }
+
+            if (index != cachedIndex || width != cachedWidth || height != cachedHeight || format != cachedFormat)
+            {
+                bool loaded = false;
+                try { loaded = factory != nullptr && LoadImage(factory, Config.frames + L"\\" + Images[static_cast<size_t>(index)], width, height, format, pixels, sourceWidth, sourceHeight); }
+                catch (const std::exception& error) { Log(std::string("image decode failed: ") + error.what()); }
+                if (!loaded)
                 {
                     cachedIndex = -1;
+                    { std::lock_guard<std::mutex> lock(Gate); ++Counts.uFrameCount; ++Counts.uFrameError; }
                     callbacks.unlock();
                     Log("cannot read " + Utf8(Images[static_cast<size_t>(index)]));
                     Answer(request, "NOFRAME cannot read " + Utf8(Images[static_cast<size_t>(index)]));
@@ -811,19 +920,22 @@ namespace
                 cachedIndex = index;
                 cachedWidth = width;
                 cachedHeight = height;
+                cachedFormat = format;
             }
 
             Frame frame{};
-            frame.format = FormatMono;
+            frame.format = format;
             frame.bits = Bits8;
             frame.uBytes = static_cast<uint32_t>(pixels.size());
             frame.iWidth = width;
             frame.iHeight = height;
             {
                 std::lock_guard<std::mutex> lock(Gate);
-                frame.uFrameID = ++FrameId;
+                if (request.generation != Generation || !Grabbing) refusal = "acquisition changed";
+                else { frame.uFrameID = ++FrameId; ++Counts.uFrameCount; ++Counts.uFrameOK; }
             }
 
+            if (!refusal.empty()) { callbacks.unlock(); Answer(request, "NOFRAME " + refusal); continue; }
             frame.uTimestamp = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - StartTime).count());
             frame.fExposure = exposure;
             frame.fAGain = gain;
@@ -836,14 +948,22 @@ namespace
                 ? " (image " + std::to_string(sourceWidth) + "x" + std::to_string(sourceHeight) + " fitted)" : std::string();
             Log("frame " + std::to_string(frame.uFrameID) + ": " + std::to_string(index + 1) + "/" + std::to_string(Images.size()) + " " + name + " "
                 + std::to_string(width) + "x" + std::to_string(height) + note + " (trigger: " + SourceName(request.source) + ")");
+            bool accepted = !receivers.empty();
             for (const auto& receiver : receivers)
             {
-                if (!CallStream(receiver, &frame, pixels.data()))
+                if (CallStream(receiver, &frame, pixels.data()) <= 0)
                 {
-                    Log("the program's frame callback raised an exception");
+                    accepted = false;
+                    Log("the program's frame callback rejected the frame or raised an exception");
                 }
             }
 
+            {
+                std::lock_guard<std::mutex> lock(Gate);
+                ++Counts.uFrameProc;
+                if (!receivers.empty()) ++Counts.uFrameOut;
+                if (!accepted) ++Counts.uFrameIgnore;
+            }
             callbacks.unlock();
             Answer(request, summary + name);
         }
@@ -851,6 +971,7 @@ namespace
 
     void RaiseEvent(int32_t event)
     {
+        std::lock_guard<std::recursive_mutex> callbacks(CallbackGate);
         std::vector<EventRegistration> receivers;
         {
             std::lock_guard<std::mutex> lock(Gate);
@@ -868,7 +989,6 @@ namespace
             }
         }
 
-        std::lock_guard<std::mutex> callbacks(CallbackGate);
         uint8_t variant[256] = {};
         for (const auto& receiver : receivers)
         {
@@ -879,6 +999,8 @@ namespace
     std::string Command(const std::string& line)
     {
         std::string text = Trim(line);
+        if (Config.real) return Lower(text) == "status" ? "STATUS mode=real images=" + std::to_string(Images.size()) :
+            "ERROR real mode accepts camera frames only";
         std::string word = text.substr(0, text.find(' '));
         std::string verb = Lower(word);
         std::string argument = Trim(text.substr(word.size()));
@@ -927,7 +1049,8 @@ namespace
             std::lock_guard<std::mutex> lock(Gate);
             std::string trigger = !TriggerOn ? "off" : TriggerSource == TriggerSoftware ? "software" : "line" + std::to_string(TriggerSource);
             return "STATUS online=" + std::to_string(Online) + " open=" + std::to_string(Open) + " grabbing=" + std::to_string(Grabbing)
-                + " trigger=" + trigger + " images=" + std::to_string(Images.size()) + " next=" + std::to_string(Next + 1);
+                + " trigger=" + trigger + " images=" + std::to_string(Images.size()) + " next=" + std::to_string(Next + 1)
+                + " queued=" + std::to_string(Requests.size());
         }
 
         return text.empty() ? std::string() : "ERROR unknown command " + word;
@@ -1043,6 +1166,21 @@ namespace
     {
         std::call_once(Started, [] {
             ReadSettings();
+            if (!Config.valid) { Config.real = true; Log("invalid mode or sizePolicy; device calls are disabled"); return; }
+            // Detached virtual workers and SDK callbacks must never point into an unloaded DLL.
+            HMODULE pinned = nullptr;
+            GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                reinterpret_cast<LPCWSTR>(&DllFolder), &pinned);
+            if (Config.real)
+            {
+                const auto vendor = Config.folder + L"\\DVPCamera64.dll.vv-original";
+                RealModule = LoadLibraryExW(vendor.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+                if (RealModule != nullptr && GetProcAddress(RealModule, "VvDvpVersion") != nullptr)
+                { FreeLibrary(RealModule); RealModule = nullptr; }
+                Log(RealModule ? "mode=real: vendor SDK loaded; processed-frame pixels will be replaced" :
+                    "mode=real: original SDK could not be loaded; device calls will fail (no virtual fallback)");
+                return;
+            }
             MeasureFirstImage();
             Log("start: " + std::to_string(Images.size()) + " images from " + (Config.frames.empty() ? std::string("(no frames setting)") : Utf8(Config.frames))
                 + ", camera " + Config.model + " \"" + Config.friendlyName + "\" " + std::to_string(Width) + "x" + std::to_string(Height)
@@ -1070,7 +1208,7 @@ namespace
     }
 
     template <typename T>
-    int32_t Get(uint32_t handle, T* target, T value)
+    int32_t Get(uint32_t handle, T* target, const T& value)
     {
         Start();
         if (target == nullptr) return StatusParameterInvalid;
@@ -1099,12 +1237,12 @@ extern "C"
 {
     const char* VvDvpVersion()
     {
-        return "VirtualVision stand-in for DVPCamera64.dll 1";
+        return "VirtualVision stand-in for DVPCamera64.dll 2";
     }
 
     int32_t dvpRefresh(uint32_t* count)
     {
-        Start();
+        VV_FORWARD_REAL(dvpRefresh, count);
         if (count == nullptr) return StatusParameterInvalid;
         std::lock_guard<std::mutex> lock(Gate);
         *count = Online ? 1 : 0;
@@ -1113,7 +1251,7 @@ extern "C"
 
     int32_t dvpEnum(uint32_t index, CameraInfo* info)
     {
-        Start();
+        VV_FORWARD_REAL(dvpEnum, index, info);
         if (info == nullptr) return StatusParameterInvalid;
         std::lock_guard<std::mutex> lock(Gate);
         if (!Online || index != 0) return StatusNoDeviceFound;
@@ -1135,6 +1273,7 @@ extern "C"
 
     int32_t dvpOpenByName(const char* name, int32_t mode, uint32_t* handle)
     {
+        VV_FORWARD_REAL(dvpOpenByName, name, mode, handle);
         (void)mode;
         Start();
         if (name == nullptr || handle == nullptr) return StatusParameterInvalid;
@@ -1156,17 +1295,15 @@ extern "C"
     int32_t dvpClose(uint32_t handle)
     {
         Start();
-        // Wait for a callback in flight, unless the program closes from inside one.
-        std::unique_lock<std::mutex> callbacks(CallbackGate, std::defer_lock);
-        if (std::this_thread::get_id() != DelivererId)
-        {
-            callbacks.lock();
-        }
+        if (Config.real) return CloseReal(handle);
+        std::lock_guard<std::recursive_mutex> callbacks(CallbackGate);
 
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
         Open = false;
         Grabbing = false;
+        ++Generation;
+        RequestsReady.notify_all();
         StreamCallbacks.clear();
         EventCallbacks.clear();
         Log("close");
@@ -1175,7 +1312,7 @@ extern "C"
 
     int32_t dvpIsOnline(uint32_t handle, bool* online)
     {
-        Start();
+        VV_FORWARD_REAL(dvpIsOnline, handle, online);
         if (online == nullptr) return StatusParameterInvalid;
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
@@ -1186,6 +1323,7 @@ extern "C"
     int32_t dvpRegisterStreamCallback(uint32_t handle, StreamCallback proc, int32_t event, void* context)
     {
         Start();
+        if (Config.real) return RegisterRealStream(handle, proc, event, context);
         if (proc == nullptr) return StatusParameterInvalid;
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
@@ -1196,6 +1334,8 @@ extern "C"
     int32_t dvpUnregisterStreamCallback(uint32_t handle, StreamCallback proc, int32_t event, void* context)
     {
         Start();
+        if (Config.real) return UnregisterRealStream(handle, proc, event, context);
+        std::lock_guard<std::recursive_mutex> callbacks(CallbackGate);
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
         StreamCallbacks.erase(std::remove_if(StreamCallbacks.begin(), StreamCallbacks.end(), [&](const StreamRegistration& r) {
@@ -1207,6 +1347,7 @@ extern "C"
     int32_t dvpRegisterEventCallback(uint32_t handle, EventCallback proc, int32_t event, void* context)
     {
         Start();
+        if (Config.real) return RegisterRealEvent(handle, proc, event, context, false);
         if (proc == nullptr) return StatusParameterInvalid;
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
@@ -1217,6 +1358,8 @@ extern "C"
     int32_t dvpUnregisterEventCallback(uint32_t handle, EventCallback proc, int32_t event, void* context)
     {
         Start();
+        if (Config.real) return RegisterRealEvent(handle, proc, event, context, true);
+        std::lock_guard<std::recursive_mutex> callbacks(CallbackGate);
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
         EventCallbacks.erase(std::remove_if(EventCallbacks.begin(), EventCallbacks.end(), [&](const EventRegistration& r) {
@@ -1228,12 +1371,16 @@ extern "C"
     int32_t dvpStart(uint32_t handle)
     {
         Start();
+        if (Config.real) return StartReal(handle);
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
         if (!Online) return StatusDeviceIsDisconnected;
         if (!Grabbing)
         {
+            if (Images.empty()) { Log("acquisition refused: no replacement images"); return StatusFailed; }
             Grabbing = true;
+            ++Generation;
+            Counts = {};
             std::string trigger = !TriggerOn ? "off (free running)" : TriggerSource == TriggerSoftware ? "software" : "line" + std::to_string(TriggerSource);
             Log("grab started, " + std::to_string(Width) + "x" + std::to_string(RoiHeight) + ", frame trigger " + trigger);
         }
@@ -1243,21 +1390,20 @@ extern "C"
 
     int32_t dvpStop(uint32_t handle)
     {
-        Start();
-        std::lock_guard<std::mutex> lock(Gate);
-        if (!Valid(handle)) return StatusInvalidHandle;
-        if (Grabbing)
+        VV_FORWARD_REAL(dvpStop, handle);
         {
-            Grabbing = false;
-            Log("grab stopped");
+            std::lock_guard<std::mutex> lock(Gate);
+            if (!Valid(handle)) return StatusInvalidHandle;
+            if (Grabbing) { Grabbing = false; ++Generation; Log("grab stopped"); }
         }
-
-        return StatusOk;
+        RequestsReady.notify_all();
+        std::lock_guard<std::recursive_mutex> callbacks(CallbackGate);
+        return StatusOk; // No callback from this acquisition can start after return.
     }
 
     int32_t dvpGetStreamState(uint32_t handle, int32_t* state)
     {
-        Start();
+        VV_FORWARD_REAL(dvpGetStreamState, handle, state);
         if (state == nullptr) return StatusParameterInvalid;
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
@@ -1267,7 +1413,7 @@ extern "C"
 
     int32_t dvpTriggerFire(uint32_t handle)
     {
-        Start();
+        VV_FORWARD_REAL(dvpTriggerFire, handle);
         {
             std::lock_guard<std::mutex> lock(Gate);
             if (!Valid(handle)) return StatusInvalidHandle;
@@ -1281,12 +1427,13 @@ extern "C"
 
     int32_t dvpGetTriggerState(uint32_t handle, bool* on)
     {
+        VV_FORWARD_REAL(dvpGetTriggerState, handle, on);
         return Get(handle, on, TriggerOn);
     }
 
     int32_t dvpSetTriggerState(uint32_t handle, bool on)
     {
-        Start();
+        VV_FORWARD_REAL(dvpSetTriggerState, handle, on);
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
         TriggerOn = on;
@@ -1295,12 +1442,13 @@ extern "C"
 
     int32_t dvpGetTriggerSource(uint32_t handle, int32_t* source)
     {
+        VV_FORWARD_REAL(dvpGetTriggerSource, handle, source);
         return Get(handle, source, TriggerSource);
     }
 
     int32_t dvpSetTriggerSource(uint32_t handle, int32_t source)
     {
-        Start();
+        VV_FORWARD_REAL(dvpSetTriggerSource, handle, source);
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
         if (source < 0 || source > 8) return StatusParameterInvalid;
@@ -1310,12 +1458,13 @@ extern "C"
 
     int32_t dvpGetTriggerDelay(uint32_t handle, double* delay)
     {
+        VV_FORWARD_REAL(dvpGetTriggerDelay, handle, delay);
         return Get(handle, delay, TriggerDelayUs);
     }
 
     int32_t dvpSetTriggerDelay(uint32_t handle, double delay)
     {
-        Start();
+        VV_FORWARD_REAL(dvpSetTriggerDelay, handle, delay);
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
         if (!(delay >= 0 && delay <= 1000000)) return StatusOutOfBound;
@@ -1325,7 +1474,7 @@ extern "C"
 
     int32_t dvpGetTriggerDelayDescr(uint32_t handle, DoubleDescr* descr)
     {
-        Start();
+        VV_FORWARD_REAL(dvpGetTriggerDelayDescr, handle, descr);
         if (descr == nullptr) return StatusParameterInvalid;
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
@@ -1335,12 +1484,13 @@ extern "C"
 
     int32_t dvpGetExposure(uint32_t handle, double* exposure)
     {
+        VV_FORWARD_REAL(dvpGetExposure, handle, exposure);
         return Get(handle, exposure, Exposure);
     }
 
     int32_t dvpSetExposure(uint32_t handle, double exposure)
     {
-        Start();
+        VV_FORWARD_REAL(dvpSetExposure, handle, exposure);
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
         if (!(exposure >= 1 && exposure <= 1000000)) return StatusOutOfBound;
@@ -1350,7 +1500,7 @@ extern "C"
 
     int32_t dvpGetExposureDescr(uint32_t handle, DoubleDescr* descr)
     {
-        Start();
+        VV_FORWARD_REAL(dvpGetExposureDescr, handle, descr);
         if (descr == nullptr) return StatusParameterInvalid;
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
@@ -1360,12 +1510,13 @@ extern "C"
 
     int32_t dvpGetAnalogGain(uint32_t handle, float* gain)
     {
+        VV_FORWARD_REAL(dvpGetAnalogGain, handle, gain);
         return Get(handle, gain, Gain);
     }
 
     int32_t dvpSetAnalogGain(uint32_t handle, float gain)
     {
-        Start();
+        VV_FORWARD_REAL(dvpSetAnalogGain, handle, gain);
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
         if (!(gain >= 1 && gain <= 16)) return StatusOutOfBound;
@@ -1375,7 +1526,7 @@ extern "C"
 
     int32_t dvpGetAnalogGainDescr(uint32_t handle, FloatDescr* descr)
     {
-        Start();
+        VV_FORWARD_REAL(dvpGetAnalogGainDescr, handle, descr);
         if (descr == nullptr) return StatusParameterInvalid;
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
@@ -1389,12 +1540,13 @@ extern "C"
 
     int32_t dvpGetAeOperation(uint32_t handle, int32_t* operation)
     {
+        VV_FORWARD_REAL(dvpGetAeOperation, handle, operation);
         return Get(handle, operation, AeOperation);
     }
 
     int32_t dvpSetAeOperation(uint32_t handle, int32_t operation)
     {
-        Start();
+        VV_FORWARD_REAL(dvpSetAeOperation, handle, operation);
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
         if (operation < 0 || operation > 2) return StatusParameterInvalid;
@@ -1404,27 +1556,29 @@ extern "C"
 
     int32_t dvpGetTargetFormat(uint32_t handle, int32_t* format)
     {
+        VV_FORWARD_REAL(dvpGetTargetFormat, handle, format);
         return Get(handle, format, TargetFormat);
     }
 
     int32_t dvpSetTargetFormat(uint32_t handle, int32_t format)
     {
-        Start();
+        VV_FORWARD_REAL(dvpSetTargetFormat, handle, format);
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
-        if (format != StreamMono8)
+        if (format != StreamMono8 && format != StreamBgr24 && format != StreamRgb24)
         {
-            Log("target format " + std::to_string(format) + " refused: the stand-in sends Mono8 only");
+            Log("target format " + std::to_string(format) + " refused: use Mono8, BGR24 or RGB24");
             return StatusNotSupported;
         }
 
+        if (Grabbing) return StatusDenied;
         TargetFormat = format;
         return StatusOk;
     }
 
     int32_t dvpGetRoi(uint32_t handle, Region* roi)
     {
-        Start();
+        VV_FORWARD_REAL(dvpGetRoi, handle, roi);
         if (roi == nullptr) return StatusParameterInvalid;
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
@@ -1436,18 +1590,21 @@ extern "C"
 
     int32_t dvpSetRoi(uint32_t handle, Region roi)
     {
-        Start();
+        VV_FORWARD_REAL(dvpSetRoi, handle, roi);
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
         if (Grabbing) return StatusDenied;
         if (roi.X != 0 || roi.Y != 0 || roi.W != Width || roi.H < 1 || roi.H > 65535) return StatusOutOfBound;
+        UINT stride = 0;
+        size_t bytes = 0;
+        if (!ImageLayout(roi.W, roi.H, TargetFormat == StreamMono8 ? FormatMono : FormatBgr24, stride, bytes)) return StatusOutOfBound;
         RoiHeight = roi.H;
         return StatusOk;
     }
 
     int32_t dvpGetRoiDescr(uint32_t handle, RegionDescr* descr)
     {
-        Start();
+        VV_FORWARD_REAL(dvpGetRoiDescr, handle, descr);
         if (descr == nullptr) return StatusParameterInvalid;
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
@@ -1462,12 +1619,13 @@ extern "C"
 
     int32_t dvpGetLineRate(uint32_t handle, double* rate)
     {
+        VV_FORWARD_REAL(dvpGetLineRate, handle, rate);
         return Get(handle, rate, LineRate);
     }
 
     int32_t dvpSetLineRate(uint32_t handle, double rate)
     {
-        Start();
+        VV_FORWARD_REAL(dvpSetLineRate, handle, rate);
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
         if (!(rate >= 1000 && rate <= 200000)) return StatusOutOfBound;
@@ -1477,7 +1635,7 @@ extern "C"
 
     int32_t dvpGetLineRateDescr(uint32_t handle, DoubleDescr* descr)
     {
-        Start();
+        VV_FORWARD_REAL(dvpGetLineRateDescr, handle, descr);
         if (descr == nullptr) return StatusParameterInvalid;
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
@@ -1487,7 +1645,7 @@ extern "C"
 
     int32_t dvpGetBoolValue(uint32_t handle, const char* key, bool* value)
     {
-        Start();
+        VV_FORWARD_REAL(dvpGetBoolValue, handle, key, value);
         if (value == nullptr) return StatusParameterInvalid;
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
@@ -1498,7 +1656,7 @@ extern "C"
 
     int32_t dvpSetBoolValue(uint32_t handle, const char* key, bool value)
     {
-        Start();
+        VV_FORWARD_REAL(dvpSetBoolValue, handle, key, value);
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
         if (!Named(key, "LineTrigEnable")) return StatusNotExist;
@@ -1508,7 +1666,7 @@ extern "C"
 
     int32_t dvpGetEnumValue(uint32_t handle, const char* key, uint32_t* current, uint32_t values[64], uint32_t* count)
     {
-        Start();
+        VV_FORWARD_REAL(dvpGetEnumValue, handle, key, current, values, count);
         if (current == nullptr || values == nullptr || count == nullptr) return StatusParameterInvalid;
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
@@ -1539,7 +1697,7 @@ extern "C"
 
     int32_t dvpGetEnumDescr(uint32_t handle, const char* key, uint32_t index, EnumDescr* descr)
     {
-        Start();
+        VV_FORWARD_REAL(dvpGetEnumDescr, handle, key, index, descr);
         if (descr == nullptr) return StatusParameterInvalid;
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
@@ -1569,12 +1727,13 @@ extern "C"
 
     int32_t dvpGetEnumNameValue(uint32_t handle, const char* key, uint32_t index, EnumDescr* descr)
     {
+        VV_FORWARD_REAL(dvpGetEnumNameValue, handle, key, index, descr);
         return dvpGetEnumDescr(handle, key, index, descr);
     }
 
     int32_t dvpSetEnumValueByString(uint32_t handle, const char* key, const char* value)
     {
-        Start();
+        VV_FORWARD_REAL(dvpSetEnumValueByString, handle, key, value);
         if (value == nullptr) return StatusParameterInvalid;
         std::lock_guard<std::mutex> lock(Gate);
         if (!Valid(handle)) return StatusInvalidHandle;
@@ -1609,25 +1768,64 @@ extern "C"
         return StatusNotExist;
     }
 
+    int32_t dvpGetBufferConfig(uint32_t handle, BufferConfig* config)
+    {
+        VV_FORWARD_REAL(dvpGetBufferConfig, handle, config);
+        return Get(handle, config, Buffers);
+    }
+
+    int32_t dvpSetBufferConfig(uint32_t handle, BufferConfig config)
+    {
+        VV_FORWARD_REAL(dvpSetBufferConfig, handle, config);
+        std::lock_guard<std::mutex> lock(Gate);
+        if (!Valid(handle)) return StatusInvalidHandle;
+        if (Grabbing) return StatusDenied;
+        if ((config.mode != 0 && config.mode != 1) || config.uQueueSize < 1 || config.uQueueSize > 64) return StatusOutOfBound;
+        memset(config.reserved, 0, sizeof config.reserved);
+        Buffers = config;
+        return StatusOk;
+    }
+
+    int32_t dvpGetBufferQueueSizeDescr(uint32_t handle, IntDescr* descr)
+    {
+        VV_FORWARD_REAL(dvpGetBufferQueueSizeDescr, handle, descr);
+        if (descr == nullptr) return StatusParameterInvalid;
+        std::lock_guard<std::mutex> lock(Gate);
+        if (!Valid(handle)) return StatusInvalidHandle;
+        memset(descr, 0, sizeof *descr);
+        descr->iStep = 1; descr->iMin = 1; descr->iMax = 64; descr->iDefault = 4;
+        return StatusOk;
+    }
+
+    int32_t dvpGetFrameCount(uint32_t handle, FrameCount* counts)
+    {
+        VV_FORWARD_REAL(dvpGetFrameCount, handle, counts);
+        return Get(handle, counts, Counts);
+    }
+
     // For tests and tools: the same commands VirtualVision sends, answered the same way. TRIGGER waits for its frame.
     int32_t VvDvpCommand(const char* line, char* answer, uint32_t size)
     {
         Start();
         if (line == nullptr || answer == nullptr || size == 0) return StatusParameterInvalid;
         std::string text = Trim(line);
+        if (Config.real) { Copy(answer, size, Command(text)); return StatusOk; }
         std::string reply;
-        if (Lower(text.substr(0, 7)) == "trigger")
+        if (Lower(text.substr(0, text.find(' '))) == "trigger")
         {
             uint64_t ticket;
             {
                 std::lock_guard<std::mutex> lock(Gate);
                 ticket = ++Tickets;
+                TicketWaiters.insert(ticket);
             }
 
             Enqueue(Request{ Source::Line, false, Wide(Trim(text.substr(7))), false, ticket });
             std::unique_lock<std::mutex> lock(Gate);
-            reply = Answered.wait_for(lock, std::chrono::seconds(30), [ticket] { return AnsweredTicket >= ticket; })
-                ? AnsweredText : std::string("NOFRAME timeout");
+            const bool received = Answered.wait_for(lock, std::chrono::seconds(30), [ticket] { return TicketAnswers.find(ticket) != TicketAnswers.end(); });
+            reply = received ? std::move(TicketAnswers.at(ticket)) : std::string("NOFRAME timeout");
+            TicketAnswers.erase(ticket);
+            TicketWaiters.erase(ticket);
         }
         else
         {

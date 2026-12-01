@@ -1,0 +1,75 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    VirtualVision's stand-in for the Teledyne DALSA Sapera LT .NET classes (DALSA.SaperaLT.SapClassBasic.dll). Placed
+    next to a program built against Sapera, it serves image files as camera frames, so the program's capture and inspection
+    sequence runs without a camera or frame grabber.
+
+    The real assembly is strong-named. The stand-in carries the same name, version and public key, so the program binds
+    to it unchanged; it cannot carry DALSA's signature, so it is delay-signed and then marked as signed (MarkSigned below).
+    .NET Framework does not check strong-name signatures of assemblies a full-trust program loads from its own folder, so
+    the program loads it. This works only while the real assembly is not in the GAC.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>DALSA.SaperaLT.SapClassBasic</AssemblyName>
+    <RootNamespace>DALSA.SaperaLT.SapClassBasic</RootNamespace>
+    <AssemblyVersion>8.60.0.2120</AssemblyVersion>
+    <FileVersion>8.60.0.2120</FileVersion>
+    <Description>VirtualVision stand-in for DALSA.SaperaLT.SapClassBasic.dll: frames from image files.</Description>
+    <SignAssembly>true</SignAssembly>
+    <DelaySign>true</DelaySign>
+    <AssemblyOriginatorKeyFile>sapera.public.snk</AssemblyOriginatorKeyFile>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <!-- The public API mirrors Sapera's names; its documentation is Sapera's. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+
+  <!-- Sets the strong-name-signed flag on the delay-signed assembly right after compiling, before anything copies it. -->
+  <UsingTask TaskName="MarkStrongNameSigned" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Path ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var data = File.ReadAllBytes(Path);
+        int pe = BitConverter.ToInt32(data, 0x3C);
+        int sections = BitConverter.ToUInt16(data, pe + 6);
+        int optionalSize = BitConverter.ToUInt16(data, pe + 20);
+        int optional = pe + 24;
+        int directories = optional + (BitConverter.ToUInt16(data, optional) == 0x10B ? 96 : 112);
+        int clrRva = BitConverter.ToInt32(data, directories + 14 * 8);
+        int cor = -1;
+        for (int i = 0; i < sections; i++)
+        {
+            int s = optional + optionalSize + i * 40;
+            int virtualSize = BitConverter.ToInt32(data, s + 8), virtualAddress = BitConverter.ToInt32(data, s + 12);
+            int rawSize = BitConverter.ToInt32(data, s + 16), rawPointer = BitConverter.ToInt32(data, s + 20);
+            if (clrRva >= virtualAddress && clrRva < virtualAddress + Math.Max(virtualSize, rawSize))
+            {
+                cor = clrRva - virtualAddress + rawPointer;
+            }
+        }
+
+        if (cor < 0 || BitConverter.ToInt32(data, cor + 36) == 0)
+        {
+            Log.LogError("MarkStrongNameSigned: " + Path + " is not a delay-signed .NET assembly.");
+            return false;
+        }
+
+        int flags = BitConverter.ToInt32(data, cor + 16) | 0x8;
+        BitConverter.GetBytes(flags).CopyTo(data, cor + 16);
+        File.WriteAllBytes(Path, data);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="MarkSigned" AfterTargets="CoreCompile" Condition="Exists('@(IntermediateAssembly->'%(FullPath)')')">
+    <MarkStrongNameSigned Path="@(IntermediateAssembly->'%(FullPath)')" />
+  </Target>
+</Project>

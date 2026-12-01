@@ -93,6 +93,9 @@ public sealed class AppSettings
     /// <summary>The screen language: ko, en, or auto to follow the Windows display language. Applied at the next start.</summary>
     public string Language { get; set; } = "auto";
 
+    /// <summary>Last external program folder edited in the DVP image substitution screen.</summary>
+    public string DvpProgramFolder { get; set; } = string.Empty;
+
     /// <summary>Which version of the terms of use was accepted (see TermsGate), or null when none was.</summary>
     public string? TermsAccepted { get; set; }
 

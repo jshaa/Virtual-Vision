@@ -4,7 +4,9 @@
 # this script. `vv dvp install` reports when the DLL is missing.
 [CmdletBinding()]
 param(
-    [ValidateSet('Release', 'Debug')] [string] $Configuration = 'Release'
+    [ValidateSet('Release', 'Debug')] [string] $Configuration = 'Release',
+    # Builds the deterministic vendor test double used by the real-camera proxy tests. Never packaged.
+    [switch]$BuildTestVendor
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,13 +29,26 @@ $obj = Join-Path $root 'artifacts\obj\dvp\x64'
 New-Item -ItemType Directory -Force $out, $obj | Out-Null
 
 $script = Join-Path $obj 'build.cmd'
-@"
+$testCommands = ''
+if ($BuildTestVendor) {
+    $testOut = Join-Path $root 'artifacts\dvp-tests\x64'
+    New-Item -ItemType Directory -Force $testOut | Out-Null
+    $testSource = Join-Path $root 'tests\native\DvpVendorStub.cpp'
+    $testCommands = @"
+cl /nologo /c /utf-8 /W4 /WX /EHsc /std:c++17 $optimize /DWIN32_LEAN_AND_MEAN /DNOMINMAX /Fo"$obj\DvpVendorStub.obj" "$testSource" || exit /b 1
+link /nologo /DLL /OUT:"$testOut\DvpVendorStub.dll" "$obj\DvpVendorStub.obj" || exit /b 1
+"@
+}
+$commandText = @"
 @echo off
+chcp 65001 >nul
 call "$vcvars" x64 >nul || exit /b 1
 cd /d "$source" || exit /b 1
 cl /nologo /c /utf-8 /W4 /WX /EHsc /std:c++17 $optimize /DWIN32_LEAN_AND_MEAN /DNOMINMAX /Fo"$obj\\" Dvp.cpp || exit /b 1
 link /nologo /DLL /DEF:Dvp.def /OUT:"$out\DVPCamera64.dll" "$obj\Dvp.obj" ws2_32.lib ole32.lib windowscodecs.lib || exit /b 1
-"@ | Set-Content -Path $script -Encoding ASCII
+$testCommands
+"@
+[System.IO.File]::WriteAllText($script, ($commandText -replace "`r?`n", "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
 
 Write-Host 'Building x64...'
 & cmd.exe /c $script

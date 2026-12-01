@@ -26,6 +26,10 @@ param(
     [switch]$SkipCdio,
     # Build without the Intel RealSense stand-in (Intel.RealSense.dll that streams image files).
     [switch]$SkipRealSense,
+    # Build without the DALSA Sapera stand-in (DALSA.SaperaLT.SapClassBasic.dll that streams image files).
+    [switch]$SkipSapera,
+    # Build without the DVP2 SDK adapter (virtual camera or real-camera image substitution).
+    [switch]$SkipDvp,
     # Package even though the terms (legal/test-terms or, for release, legal/terms) are drafts. Never hand such a package to anyone.
     [switch]$AllowDraftTerms,
     # Also build an MSI installer (installer/VirtualVision.Installer.wixproj): Program Files, Start menu, .vvproj files,
@@ -67,14 +71,21 @@ function Test-PythonModule([string]$python, [string]$module) {
 function Remove-Tree([string]$path) {
     if (-not $path -or -not (Test-Path $path)) { return }
     $full = (Resolve-Path $path).Path
-    cmd /c "rd /s /q `"\\?\$full`""
+    $outputRoot = [System.IO.Path]::GetFullPath($Output).TrimEnd('\') + '\'
+    if (-not $full.StartsWith($outputRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to remove a folder outside the package output: $full"
+    }
+    Remove-Item -LiteralPath $full -Recurse -Force
     if (Test-Path $full) { throw "Could not remove $full" }
 }
 
 # --- Checks before building ------------------------------------------------------------------------------------------
 Step 'Checking inputs'
-if ((git status --porcelain) -ne $null) { Write-Warning 'The working tree has uncommitted changes. The package will not match its commit.' }
-if ($BuildNumber -lt 0) { $BuildNumber = [int](git rev-list --count HEAD) }
+if (Test-Path -LiteralPath (Join-Path $root '.git')) {
+    if ((git status --porcelain) -ne $null) { Write-Warning 'The working tree has uncommitted changes. The package will not match its commit.' }
+    if ($BuildNumber -lt 0) { $BuildNumber = [int](git rev-list --count HEAD) }
+}
+elseif ($BuildNumber -lt 0) { throw 'Pass -BuildNumber when building from a source archive without .git.' }
 # Each channel ships its own terms: test builds legal/test-terms, release builds legal/terms (the sales terms).
 $termsName = if ($Channel -eq 'test') { 'test-terms' } else { 'terms' }
 foreach ($terms in "legal\$termsName.ko.txt", "legal\$termsName.en.txt") {
@@ -108,6 +119,11 @@ if (-not $SkipCdio) {
     }
 }
 
+if (-not $SkipDvp) {
+    Step 'Building the DVP2 camera adapter (needs Visual Studio with C++)'
+    Run 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'tools\dvp\build.ps1'))
+}
+
 # No debug symbols, API documentation files or resource folders for languages the product does not offer.
 $stamp = @('-p:DebugType=none', '-p:GenerateDocumentationFile=false', '-p:SatelliteResourceLanguages=en%3Bko', "-p:VvChannel=$Channel", "-p:VvBuildNumber=$BuildNumber", "-p:VvTestDays=$TestDays")
 if ($TestExpires -ne '') { $stamp += "-p:VvTestExpires=$TestExpires" }
@@ -127,7 +143,11 @@ foreach ($project in 'src\VirtualVision.App.Wpf\VirtualVision.App.Wpf.csproj', '
 $version = (Run (Join-Path $staging 'vv.exe') @('version') | Select-Object -First 1) -replace '^VirtualVision ', '' -replace ' \(.*$', ''
 $package = Join-Path $Output "VirtualVision-$version"
 Remove-Tree $package
-Move-Item $staging $package
+if (-not ([System.IO.Path]::GetFullPath($staging)).StartsWith($Output.TrimEnd('\') + '\', [System.StringComparison]::OrdinalIgnoreCase) -or
+    -not ([System.IO.Path]::GetFullPath($package)).StartsWith($Output.TrimEnd('\') + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Package paths must stay inside the output folder.'
+}
+Move-Item -LiteralPath $staging -Destination $package
 
 Step 'Copying plugins, samples and SDK'
 Copy-Item -Recurse (Join-Path $root 'artifacts\plugins') (Join-Path $package 'plugins') -Force
@@ -163,6 +183,21 @@ if (-not $SkipRealSense) {
     Run 'dotnet' @('build', (Join-Path $root 'src\VirtualVision.RealSense\VirtualVision.RealSense.csproj'), '-c', 'Release', '-nologo', '-v', 'q', '-p:DebugType=none', '-p:GenerateDocumentationFile=false')
     New-Item -ItemType Directory -Force (Join-Path $package 'realsense') | Out-Null
     Copy-Item (Join-Path $root 'src\VirtualVision.RealSense\bin\Release\net48\Intel.RealSense.dll') (Join-Path $package 'realsense') -Force
+}
+
+if (-not $SkipSapera) {
+    Step 'Building and copying the DALSA Sapera stand-in (frames from image files)'
+    Run 'dotnet' @('build', (Join-Path $root 'src\VirtualVision.Sapera\VirtualVision.Sapera.csproj'), '-c', 'Release', '-nologo', '-v', 'q', '-p:DebugType=none', '-p:GenerateDocumentationFile=false')
+    New-Item -ItemType Directory -Force (Join-Path $package 'sapera') | Out-Null
+    Copy-Item (Join-Path $root 'src\VirtualVision.Sapera\bin\Release\net48\DALSA.SaperaLT.SapClassBasic.dll') (Join-Path $package 'sapera') -Force
+}
+
+if (-not $SkipDvp) {
+    Step 'Copying the DVP2 camera adapter'
+    $dvpDestination = Join-Path $package 'dvp\x64'
+    New-Item -ItemType Directory -Force $dvpDestination | Out-Null
+    Copy-Item -LiteralPath (Join-Path $root 'artifacts\dvp\x64\DVPCamera64.dll') -Destination $dvpDestination -Force
+    if (-not (Test-Path -LiteralPath (Join-Path $dvpDestination 'DVPCamera64.dll'))) { throw 'The DVP2 adapter is missing from the package.' }
 }
 
 # --- CAD converter runtime -------------------------------------------------------------------------------------------

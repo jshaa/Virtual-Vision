@@ -760,10 +760,13 @@ public static partial class SourceAnalyzer
     [
         ("^cdio", "Contec DIO (API-DIO)", "vv cdio install + io.virtual", true),
         ("^Act(Utl|Prog)Type|MXComponent|ActMulti", "MELSEC MX Component", "vv mx install", true),
+        ("^DVPCamera", "Do3think DVP2", "Settings > DVP image substitution / vv dvp install --frames <images>", true),
         ("^mc2xxstd|^ssc", "Mitsubishi SSCNET motion", "-", false),
         ("^AXL|^AXT|Ajinextek", "Ajinextek motion (AXL)", "-", false),
         ("FLImaging", "FLImaging vision", "-", false),
         ("Cognex|VisionPro|ViDi", "Cognex VisionPro / ViDi", "-", false),
+        // The .NET classes are replaced by VirtualVision's; a program calling Sapera's C/C++ API directly is not covered.
+        ("^DALSA\\.SaperaLT\\.SapClassBasic$", "Teledyne DALSA Sapera (.NET)", "vv sapera install --frames <images>", true),
         ("DALSA|Sapera", "Teledyne DALSA Sapera", "-", false),
         // The .NET wrapper is replaced by VirtualVision's; a program calling librealsense (realsense2.dll) itself is not covered.
         ("^Intel\\.RealSense$", "Intel RealSense (.NET wrapper)", "vv realsense install --frames <images>", true),

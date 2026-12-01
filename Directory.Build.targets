@@ -27,4 +27,12 @@
     </ItemGroup>
     <Copy SourceFiles="@(VvPluginFile)" DestinationFiles="@(VvPluginFile->'$(OutDir)plugins\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
+
+  <!-- Native builds are explicit; when present, keep the GUI/CLI and dotnet publish usable outside the checkout. -->
+  <Target Name="CopyVvDvpAdapter" AfterTargets="Build" Condition="'$(IsVvHost)' == 'true' and Exists('$(RepoRoot)artifacts\dvp\x64\DVPCamera64.dll')">
+    <Copy SourceFiles="$(RepoRoot)artifacts\dvp\x64\DVPCamera64.dll" DestinationFolder="$(OutDir)dvp\x64" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishVvDvpAdapter" AfterTargets="Publish" Condition="'$(IsVvHost)' == 'true' and Exists('$(RepoRoot)artifacts\dvp\x64\DVPCamera64.dll')">
+    <Copy SourceFiles="$(RepoRoot)artifacts\dvp\x64\DVPCamera64.dll" DestinationFolder="$(PublishDir)dvp\x64" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

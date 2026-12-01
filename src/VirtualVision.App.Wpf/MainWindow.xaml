@@ -62,7 +62,10 @@
                     </MenuItem>
                 </Menu>
                 <Menu DockPanel.Dock="Right" Background="Transparent" VerticalAlignment="Top" Margin="4,2,0,0">
-                    <MenuItem Header="{l:T '설정'}" Padding="8,4" Command="{Binding Settings.OpenCommand}" />
+                    <MenuItem Header="{l:T '설정'}" Padding="8,4">
+                        <MenuItem Header="{l:T '기본 설정'}" Command="{Binding Settings.OpenCommand}" />
+                        <MenuItem Header="{l:T 'DVP 영상 대체'}" Command="{Binding Dvp.OpenCommand}" />
+                    </MenuItem>
                 </Menu>
                 <!-- Docked, not wrapped: the clock stays on the first row however wide the labels are. -->
                 <TextBlock DockPanel.Dock="Right" Text="{Binding SimTimeText}" FontFamily="Consolas" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Top" Margin="10,5,4,0" />

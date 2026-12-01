@@ -435,6 +435,9 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     /// <summary>The settings window. Set once at startup.</summary>
     public SettingsViewModel? Settings { get; set; }
 
+    /// <summary>Per-program DVP image substitution settings. Set once at startup.</summary>
+    public DvpSettingsViewModel? Dvp { get; set; }
+
     /// <summary>The help menu. Set once at startup.</summary>
     public HelpViewModel? Help { get; set; }
 

@@ -44,3 +44,7 @@ EXPORTS
     dvpSetEnumValueByString
     VvDvpVersion
     VvDvpCommand
+    dvpGetBufferConfig
+    dvpSetBufferConfig
+    dvpGetBufferQueueSizeDescr
+    dvpGetFrameCount

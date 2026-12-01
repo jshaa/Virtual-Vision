@@ -146,6 +146,8 @@ public partial class App : System.Windows.Application
         shell.CopyText = helpActions.Copy;
         shell.MxRoutes = ReadMxRoutes;
         shell.Settings = new SettingsViewModel(settings, () => SaveSettings(settings), _paths, helpActions);
+        shell.Dvp = new DvpSettingsViewModel(settings, () => SaveSettings(settings), view =>
+            new DvpSettingsWindow(view) { Owner = MainWindow }.ShowDialog());
         shell.Help = new HelpViewModel(
             product,
             edition.Summary + Environment.NewLine + license.Current.Message,
