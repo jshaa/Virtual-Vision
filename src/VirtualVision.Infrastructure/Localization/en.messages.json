@@ -1,5 +1,6 @@
 {
   "초기화 실패: {0}": "Setup failed: {0}",
+  "규칙 '{0}': 같은 시각에 {1}번 넘게 실행되어 이 규칙을 멈췄습니다. 지연이 0인 동작으로 규칙이 자기 자신이나 서로를 계속 부르지 않는지 확인하세요.": "Rule '{0}': stopped after firing more than {1} times at the same instant. Check that rules do not keep calling themselves or each other through zero-length delays.",
   "중단 메시지 수신: {0}": "Abort message received: {0}",
   "사이클 제한 시간 {0}ms 초과": "Cycle time limit of {0} ms exceeded",
   "실패로 중단: {0}": "Stopped on failure: {0}",
@@ -57,5 +58,6 @@
   "{0}: 나오면 안 되는 로그가 나왔습니다: {1}": "{0}: a log line that must not appear did: {1}",
   "{0}: 오면 안 되는 메시지가 왔습니다: {1}": "{0}: a message that must not arrive did: {1}",
   "{0}: 정규식 검사가 너무 오래 걸립니다: {1}": "{0}: the regular expression takes too long: {1}",
-  "{0}: MX Component를 쓰는 프로그램이지만 이번 실행에서 MX Component 호출이 가상 PLC로 연결되지 않아 시작하지 않았습니다. 그대로 시작하면 실제 PLC에 접속할 수 있습니다. 원인: {1}": "{0}: not started, because it uses MX Component and MX Component calls are not connected to the virtual PLC in this run. Started anyway, it could reach a real PLC. Reason: {1}"
+  "{0}: MX Component를 쓰는 프로그램이지만 이번 실행에서 MX Component 호출이 가상 PLC로 연결되지 않아 시작하지 않았습니다. 그대로 시작하면 실제 PLC에 접속할 수 있습니다. 원인: {1}": "{0}: not started, because it uses MX Component and MX Component calls are not connected to the virtual PLC in this run. Started anyway, it could reach a real PLC. Reason: {1}",
+  "규칙 '{0}': {1}": "Rule '{0}': {1}"
 }

@@ -249,7 +249,7 @@ On the **Scenario** tab, **Steps** builds a scenario without writing JSON. Start
 |---|---|---|
 | `delay` | `ms` | Waits for a time |
 | `setTag` | `device`, `tag`, `value` or `text` | Writes a PLC tag. `text` for a string tag |
-| `waitTag` | `device`, `tag`, `equalsValue` or the conditions below | Waits for a tag value. Numeric conditions: `atLeast`, `atMost`, `notEquals`, `bitsSet` (every bit of the mask on), `bitsClear` (every bit off). String tag conditions: `equalsText`, `startsWith`, `contains`. With several conditions, all must hold |
+| `waitTag` | `device`, `tag`, `equalsValue` or the conditions below | Waits for a tag value. Numeric conditions: `atLeast`, `atMost`, `notEquals`, `bitsSet` (every bit of the mask on), `bitsClear` (every bit off). String tag conditions: `equalsText`, `startsWith`, `contains`. With several conditions, all must hold. A step with no condition is a validation error |
 | `trigger` | `device`, `expect` (optional: ok, ng) | Triggers the camera and waits for the frame. A different result is NG |
 | `home` | `device`, `axis` | Homes an axis |
 | `move` | `device`, `targets`, `velocityMmPerS`, `accelerationMmPerS2` | Moves. Several axes move in a straight line |
@@ -268,7 +268,7 @@ On the **Scenario** tab, **Steps** builds a scenario without writing JSON. Start
 
 Common fields: `id` (name in reports), `timeoutMs`, `startsCycle`.
 
-**PLC tag types**: in a virtual PLC's `tags`, `type` is one of `bool`, `int16`, `uint16`, `int32`, `float32` and `string`. A `string` is text kept in consecutive words, such as a model code, barcode or lot number, and needs `length` (characters). Example: `{ "name": "Model", "address": "D500", "type": "string", "length": 20 }`. Each word holds two ASCII characters, unused characters are filled with 0, and reading stops at the first 0. The character order inside a word is set by `byteOrder`: `low-first` by default for MELSEC (as MELSEC string instructions store it), `high-first` by default for Modbus (the usual Modbus register order). Modbus strings can use only `holding` or `input` registers. String tags read as NaN through gRPC `ReadTags` and `WatchTags` and cannot be written over gRPC; scenarios and the screen handle them as text.
+**PLC tag types**: in a virtual PLC's `tags`, `type` is one of `bool`, `int16`, `uint16`, `int32`, `float32` and `string`. A `string` is text kept in consecutive words, such as a model code, barcode or lot number, and needs `length` (characters). Example: `{ "name": "Model", "address": "D500", "type": "string", "length": 20 }`. Each word holds two ASCII characters, unused characters are filled with 0, and reading stops at the first 0. The character order inside a word is set by `byteOrder`: `low-first` by default for MELSEC (as MELSEC string instructions store it), `high-first` by default for Modbus (the usual Modbus register order). Modbus strings can use only `holding` or `input` registers. A MELSEC `bool` tag can be one bit of a word device: `"address": "D13200.1"` (bit 0 to F, hexadecimal), for programs whose PLC handshake lives in bits of D registers. String tags read as NaN through gRPC `ReadTags` and `WatchTags` and cannot be written over gRPC; scenarios and the screen handle them as text.
 
 **Program steps**: `launch`, `ui`, `waitLog` and `stopProgram` start and operate the program being tested (the customer's vision or control program). They work through window messages without changing the program, so they suit programs built on standard Windows controls, such as WinForms and MFC. They handle a real process, so they run only in **real time** (`vv serve --mode realtime`, or a real-time run from the screen); `vv run` refuses them. Runs that use them are outside the same-seed, same-result guarantee.
 
@@ -322,6 +322,56 @@ Failure reasons and device messages are recorded in Korean, so that the same see
 | Text TCP | `merge-outbound` | The next message sent is written in one write with the message after it, or alone if none follows within magnitude ms (1000 when 0). text: only that message |
 
 Common fields: `probability` (chance each time), `count` (number of times, unlimited when absent). Probabilities are seeded, so runs reproduce.
+
+### Rules: devices that react by themselves
+
+Rules are reactions that run all the time while the project runs, independent of any scenario. Use them to make a virtual PLC answer like a real one (a done bit after a request bit, a heartbeat, an echo) and to connect devices (a PLC bit triggers a camera, PLC registers move an axis). Scenarios are then left with the flow being tested.
+
+**There is no editing screen yet.** Write them in `"rules"` of the project file (`.vvproj`). The file format is unchanged, so a project without rules is written as before.
+
+```json
+"rules": [
+  { "id": "inspection done",
+    "when": { "type": "tag", "device": "plc1", "tag": "Insp.Req", "equalsValue": 1 },
+    "delayMs": 200,
+    "then": [ { "type": "setTag", "device": "plc1", "tag": "Insp.Done", "value": 1 } ] },
+  { "id": "heartbeat",
+    "when": { "type": "every", "ms": 500 },
+    "then": [ { "type": "addTag", "device": "plc1", "tag": "Heartbeat", "value": 1, "modulo": 32768 } ] },
+  { "id": "positioning module",
+    "when": { "type": "tag", "device": "plc1", "tag": "Axis.Start", "equalsValue": 1 },
+    "then": [
+      { "type": "move", "device": "gantry", "targetsFromTags": { "X": "plc1:Axis.TargetX", "Y": "plc1:Axis.TargetY" }, "velocityMmPerS": 500 },
+      { "type": "setTag", "device": "plc1", "tag": "Axis.Done", "value": 1 } ] }
+]
+```
+
+The third example works like a Mitsubishi positioning module (RD77 and similar): the PC writes target positions and a start bit to the PLC, the axis moves, and the done bit comes on when it arrives. No ladder runs; the PLC only behaves that way as the PC program sees it.
+
+| when type | Fields | When |
+|---|---|---|
+| `tag` | `device`, `tag`, a condition (`equalsValue`, `atLeast`, `atMost`, `notEquals`, `bitsSet`, `bitsClear`; for a string tag `equalsText`, `startsWith`, `contains`) | When the condition turns from false to true; not again while it stays true. A condition already true when the run starts does not fire |
+| `io` | `device`, `channel`, `output` (default false: an input), `level` (default true) | When that point changes to that level |
+| `message` | `device`, one of `equals`, `startsWith`, `contains`, `matches` | When the text device receives a matching message |
+| `every` | `ms` | Every `ms` after the run starts |
+
+| then type | Fields | Action |
+|---|---|---|
+| `delay` | `ms` | Waits before the next action |
+| `setTag` | `device`, `tag`, `value` or `text` | Writes a tag |
+| `addTag` | `device`, `tag`, `value` (default 1), `modulo` (optional) | Adds to a numeric tag; with `modulo` the result wraps from 0 up to below it |
+| `copyTag` | `device`, `tag`, `fromTag`, `fromDevice` (optional, the same device by default) | Copies another tag (numbers to numbers or text to text) |
+| `setIo` | `device`, `channel`, `output` (default true), `level` (default true) | Writes IO |
+| `send`, `inject` | `device`, `payload` | Sends a message, or handles one as received |
+| `trigger` | `device` | Triggers the camera; the next action runs once the frame is ready |
+| `home` | `device`, `axis` | Homes; the next action runs once done |
+| `move` | `device`, `targets` or `targetsFromTags` (`"device:tag"`), `velocityMmPerS`, `accelerationMmPerS2` | Moves; the next action runs on arrival. `targetsFromTags` reads the tags when the move starts |
+
+- `delayMs` is the time from the trigger to the first action. `"enabled": false` keeps a rule in the file but turns it off.
+- Rules run in simulation time, so the same seed gives the same result. The trace records `rule.fire <id>`.
+- When an action fails (a move refused, a trigger rejected and so on), the trace records a `rule.error` warning and the rest of that rule stops. The scenario cycle does not fail by itself, so check results with the scenario's `waitTag` and similar steps.
+- Rules that keep firing one another without a delay are stopped at the 32nd and leave a `rule.error`.
+- When a run starts, its rules' devices, tags, axes and channels are checked; if anything is wrong the run does not start and every problem is listed. Opening a project does not check them.
 
 ## 5. Connecting external programs
 
@@ -402,9 +452,57 @@ The program sees one camera (`deviceName`, `serial`). Color frames are the files
 
 `realsense.vv.log` in the program's folder records which image each inspection received. The stand-in is for .NET Framework 4.8 programs.
 
+### Connecting a DALSA Sapera camera program (no code changes)
+
+A program that drives a camera through the Teledyne DALSA Sapera LT .NET classes (`DALSA.SaperaLT.SapClassBasic.dll`) can receive the images of a folder as camera frames, without a camera or frame grabber. Put VirtualVision's `DALSA.SaperaLT.SapClassBasic.dll` in **a copy of the program's folder**. The original DLL is kept as `DALSA.SaperaLT.SapClassBasic.dll.vv-original` and put back on uninstall.
+
+```
+vv sapera install <program-folder> --frames <image-folder> [--endpoint 127.0.0.1:30100] [--set key=value]...
+vv sapera status <program-folder>
+vv sapera uninstall <program-folder>
+```
+
+- Images are sent in name order, subfolders included, with numbers compared as numbers (`OK (2)` before `OK (10)`). bmp, png, jpg and tif are read and delivered as RGB8888 (BGRX) frames.
+- **Triggers**: with `--endpoint`, the DLL connects to a VirtualVision text device at that address (`tcp.text`, server mode, line framing). Each `TRIGGER` sent with a scenario `send` step delivers the next image and is answered `FRAME 3/114 NG\3.bmp`, or `NOFRAME not grabbing` when the program is not grabbing. `TRIGGER 5` sends the fifth image, `TRIGGER NG\3.bmp` that file. This stands for the line's sensor trigger.
+- The program's own software trigger (`SoftwareTrigger`) is not answered to VirtualVision; the `softwareTrigger` setting decides what it does.
+- `sapera.vv.log` in the program's folder records which image each frame carried.
+
+| Setting (`--set`) | Default | Meaning |
+|---|---|---|
+| `softwareTrigger` | `next` | The program's software trigger: `next` the next image, `repeat` the current one again (the first one before any, without moving on), `ignore` nothing. Use `repeat` for programs that take and discard a frame while starting |
+| `autoTriggerMs` | `0` | Above 0, triggers by itself at this interval while grabbing (without VirtualVision) |
+| `loop` | `true` | Starts again from the first image after the last. `false` answers `NOFRAME no image` |
+| `pattern` | `*.bmp;*.png;*.jpg;*.jpeg;*.tif;*.tiff` | Files to read |
+| `recursive` | `true` | Include subfolders |
+
+**Limits**
+- The DLL has the real one's name, version and public key, but not DALSA's signature. .NET Framework does not check the signatures of assemblies a full-trust program loads from its own folder, so it loads. On a PC where the Sapera DLL is in the GAC, the GAC copy wins and frames do not arrive (check whether `sapera.vv.log` appears).
+- Implemented are the main members of the acquisition classes (SapLocation, SapAcquisition, SapAcqDevice, SapBuffer, SapBufferWithTrash, SapBufferRoi, SapTransfer, SapAcqToBuf, SapXferPair, SapColorConversion, SapProcessing, SapPerformance and others). A program calling a missing member stops there with a `MissingMethodException`.
+- Camera feature values (`SetFeatureValue`) are recorded, not applied to the images. For 64-bit .NET Framework programs.
+- Inspection libraries (VisionPro, ViDi and so on) are not replaced: their licenses and runtimes must be on the PC.
+
 ### Connecting a DVP2 camera program (no code changes)
 
-Programs that drive a camera through the Do3think DVP2 SDK (`DVPCamera64.dll`, with the .NET wrapper `DVPCameraCS64.dll`) receive the images in a folder as camera frames, with no camera attached. This covers inspection programs that use line scan cameras such as the DSR8K. Put VirtualVision's `DVPCamera64.dll` in **a copy of the program's folder**. The original DLL is kept as `DVPCamera64.dll.vv-original` and put back on uninstall.
+Programs using the Do3think DVP2 SDK (`DVPCamera64.dll`, with the .NET wrapper `DVPCameraCS64.dll`) can receive file images through either a **real-camera connection** or a **virtual camera**. The original DLL is kept as `DVPCamera64.dll.vv-original` and restored on uninstall.
+
+#### Configure real-camera image substitution on screen
+
+1. Close the inspection program and open **Settings → DVP image substitution** in VirtualVision.
+2. Select the executable folder containing the program and its original `DVPCamera64.dll`. Apply separately to the ColorMonitoring and MonoInspect executable folders.
+3. Select the image folder and **Real camera + file image substitution**. The default size policy rejects images that differ from the camera ROI. The crop/black-pad option preserves pixel scale and aligns at the top left.
+4. Choose looping and subfolder options, click **Apply**, and restart the inspection program. **Read status** reloads each program's settings. **Restore original SDK** removes substitution.
+
+In `mode=real`, discovery, identity, connection, configuration, triggers, acquisition, buffer configuration, and frame counters are forwarded to the original SDK. Only real `STREAM_EVENT_PROCESSED` callbacks receive substitute pixels. Files follow natural numeric name order (2, 3, 10). Camera dimensions, frame ids, timestamps, exposure, and trigger ids are preserved. Multiple callbacks for one frame receive the same substitute image. Lighting keeps the inspection program's existing physical connection.
+
+Missing, unreadable, differently sized, or exhausted non-looping images never fall back to actual camera pixels. The frame is withheld, a frame-lost event is raised, and `dvp.vv.log` records the failure. Real mode does not run synthetic acquisition clocks or accept virtual `TRIGGER`/`DISCONNECT` commands. The camera driver and the inspection program's VisionPro runtime, license, and VPP remain required.
+
+The equivalent CLI setup is:
+
+```
+vv dvp install <program-folder> --frames <image-folder> --set mode=real --set sizePolicy=exact --set loop=true
+```
+
+The virtual behavior below applies only to CLI's default `mode=virtual` or the **Virtual camera + file images** screen option.
 
 ```
 vv dvp install <program-folder> --frames <image-folder> [--endpoint 127.0.0.1:30200] [--set key=value]...
@@ -413,7 +511,7 @@ vv dvp uninstall <program-folder>
 ```
 
 - The program sees one camera. Its name, serial number and user ID come from the settings. If the program opens the camera by one of these, set it to the value in the program's own settings.
-- Images are sent in name order, subfolders included, with numbers compared as numbers. bmp, png, jpg and tif are read and delivered as Mono8 frames. The first image sets the sensor width and the ROI height; images of another size are cropped or padded with black.
+- Images are sent in name order, subfolders included, with numbers compared as numbers. bmp, png, jpg and tif are delivered in the requested Mono8, BGR24, or RGB24 format. The first image sets the sensor width and ROI height. `sizePolicy=fit` crops/black-pads from the top left; `exact` rejects different sizes.
 - **Trigger**: with `--endpoint`, the stand-in connects to the VirtualVision text device at that address (`tcp.text`, server mode, line framing). While the program acquires with an external trigger (LINE1 to 8), a scenario `send` of `TRIGGER` delivers the next image, and the answer is `FRAME 3/6 name.bmp`. This stands for the sensor signal on the real line. `TRIGGER 5` sends the fifth image and `TRIGGER <file name>` sends that file.
 - When no frame can be sent, the answer is `NOFRAME <reason>`: `camera offline`, `camera not open`, `not grabbing`, `frame trigger off`, `trigger source is software` or `no image`.
 - When the program acquires with the trigger off, images keep coming every `continuousMs`. The program's own software trigger (`dvpTriggerFire`) follows the `softwareTrigger` setting.
@@ -444,6 +542,8 @@ Scenario example (the camera device `cam` is a `tcp.text` server at `127.0.0.1:3
 - What is implemented are the functions used for acquisition: finding and opening the device, stream and event callbacks, starting and stopping acquisition, triggers, exposure, gain, ROI, line rate and enumerated settings. A program that calls a missing function stops there with `EntryPointNotFoundException`.
 - Inspection libraries (VisionPro and so on) are not replaced. Their licenses and runtimes must be on the PC.
 - To build from source, run `tools/dvp/build.ps1` on a PC with the Visual Studio C++ build tools. The output is `artifacts/dvp/x64/DVPCamera64.dll`.
+- `dvpGetBufferConfig`, `dvpSetBufferConfig`, `dvpGetBufferQueueSizeDescr`, and `dvpGetFrameCount` are supported. The virtual FIFO keeps 1–64 pending requests and follows the configured drop-new/replace-old policy. Frames are limited to 512 MiB; buffer settings and output format change only while stopped. Real mode uses the vendor SDK's buffer configuration and counters.
+- Built native DLLs are copied into `dvp/x64` in GUI/CLI build and `dotnet publish` output. `build/publish.ps1` rebuilds and packages the DVP DLL by default; `-SkipDvp` excludes it.
 
 ### Connecting MX Component programs (no code or setting changes)
 
@@ -471,7 +571,7 @@ When it cannot connect (free edition, replacement DLL missing, a program using t
 | Connection target | `mxshim.ini`. `ActUtlType` is looked up by logical station number (`[station]`), `ActProgType` by `ActHostAddress` (`[host]`); otherwise `[default] endpoint` is used. When `[station]` is filled in, a station not in the list fails with `0xF0000002`, as on real hardware |
 | Programs running as administrator | They do not see a per-user registration. Install from an administrator command prompt with `--all-users` |
 | Status | `vv mx status`. Calls and unsupported calls are logged to `%LocalAppData%\VirtualVision\logs\mxshim-<date>.log` |
-| Supported | All device read and write functions (Block, Random, Get/Set, the `2` variants), K digit notation, `GetCpuType`, `EntryDeviceStatus`/`OnDeviceStatus`, controls placed on forms |
+| Supported | All device read and write functions (Block, Random, Get/Set, the `2` variants), K digit notation, bits of word devices (`D100.F`, in `GetDevice`/`SetDevice` only), `GetCpuType`, `EntryDeviceStatus`/`OnDeviceStatus`, controls placed on forms |
 | Not supported (returns `0xF0000007`, logged) | Buffer memory (`ReadBuffer`, `U\G`), FX/FY/FD, long timers such as LTN, direct addressing (`J\`), `CheckDeviceString`, `GetCpuListOnEther` |
 | Other differences | `SetCpuStatus` returns a CPU error code because the virtual PLC does not support remote RUN/STOP. The clock follows the PC clock. Octal X/Y of the FX series is not supported |
 

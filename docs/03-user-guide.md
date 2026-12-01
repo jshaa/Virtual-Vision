@@ -246,7 +246,7 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 |---|---|---|
 | `delay` | `ms` | 시간 대기 |
 | `setTag` | `device`, `tag`, `value` 또는 `text` | PLC 태그 쓰기. 문자열 태그는 `text` |
-| `waitTag` | `device`, `tag`, `equalsValue` 또는 아래 조건 | 태그 값 대기. 숫자 조건: `atLeast`(이상), `atMost`(이하), `notEquals`, `bitsSet`(마스크의 비트가 모두 켜짐), `bitsClear`(모두 꺼짐). 문자열 태그 조건: `equalsText`, `startsWith`, `contains`. 여러 조건을 주면 모두 만족해야 통과 |
+| `waitTag` | `device`, `tag`, `equalsValue` 또는 아래 조건 | 태그 값 대기. 숫자 조건: `atLeast`(이상), `atMost`(이하), `notEquals`, `bitsSet`(마스크의 비트가 모두 켜짐), `bitsClear`(모두 꺼짐). 문자열 태그 조건: `equalsText`, `startsWith`, `contains`. 여러 조건을 주면 모두 만족해야 통과. 조건을 하나도 주지 않으면 검증 오류 |
 | `trigger` | `device`, `expect`(선택: ok, ng) | 촬상 후 프레임 대기. 결과가 다르면 NG |
 | `home` | `device`, `axis` | 원점복귀 |
 | `move` | `device`, `targets`, `velocityMmPerS`, `accelerationMmPerS2` | 이동. 여러 축이면 직선 보간 |
@@ -265,7 +265,7 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 
 공통 필드: `id`(리포트 이름), `timeoutMs`, `startsCycle`.
 
-**PLC 태그 형식**: 가상 PLC의 `tags`에서 `type`은 `bool`, `int16`, `uint16`, `int32`, `float32`, `string` 중 하나입니다. `string`은 모델 코드, 바코드, 로트 번호처럼 연속된 워드에 든 문자열이며 `length`(글자 수)가 필요합니다. 예: `{ "name": "Model", "address": "D500", "type": "string", "length": 20 }`. 한 워드에 ASCII 두 글자가 들어가고, 글자 수가 남으면 0으로 채우며, 읽을 때는 첫 0까지만 읽습니다. 워드 안 글자 순서는 `byteOrder`로 정합니다: MELSEC은 기본 `low-first`(MELSEC 문자열 명령과 같음), Modbus는 기본 `high-first`(Modbus 레지스터의 일반적인 순서). Modbus의 문자열은 `holding`이나 `input` 레지스터에만 둘 수 있습니다. 문자열 태그는 gRPC `ReadTags`, `WatchTags`에서 NaN으로 보이고 gRPC로 쓸 수 없습니다. 시나리오와 화면에서만 문자열로 다룹니다.
+**PLC 태그 형식**: 가상 PLC의 `tags`에서 `type`은 `bool`, `int16`, `uint16`, `int32`, `float32`, `string` 중 하나입니다. `string`은 모델 코드, 바코드, 로트 번호처럼 연속된 워드에 든 문자열이며 `length`(글자 수)가 필요합니다. 예: `{ "name": "Model", "address": "D500", "type": "string", "length": 20 }`. 한 워드에 ASCII 두 글자가 들어가고, 글자 수가 남으면 0으로 채우며, 읽을 때는 첫 0까지만 읽습니다. 워드 안 글자 순서는 `byteOrder`로 정합니다: MELSEC은 기본 `low-first`(MELSEC 문자열 명령과 같음), Modbus는 기본 `high-first`(Modbus 레지스터의 일반적인 순서). Modbus의 문자열은 `holding`이나 `input` 레지스터에만 둘 수 있습니다. MELSEC은 워드 디바이스 안의 비트 하나를 `bool` 태그로 둘 수 있습니다: `"address": "D13200.1"`(비트 번호 0~F, 16진수). PLC 신호를 D 레지스터의 비트로 주고받는 프로그램에 씁니다. 문자열 태그는 gRPC `ReadTags`, `WatchTags`에서 NaN으로 보이고 gRPC로 쓸 수 없습니다. 시나리오와 화면에서만 문자열로 다룹니다.
 
 **대상 프로그램 단계**: `launch`, `ui`, `waitLog`, `stopProgram`은 시험하는 프로그램(고객의 비전·제어 프로그램)을 실행하고 조작합니다. 프로그램을 고치지 않고 창 메시지로 조작하므로 WinForms, MFC 등 표준 Windows 컨트롤을 쓰는 프로그램에 쓸 수 있습니다. 실제 프로세스를 다루므로 **실시간 실행**(`vv serve --mode realtime`, 화면의 실시간 실행)에서만 쓸 수 있고, `vv run`에서는 거부됩니다. 같은 시드라도 결과가 같다는 보장에서 빠집니다.
 
@@ -317,6 +317,56 @@ src/VirtualVision.Cli/bin/Debug/net10.0/vv.exe soak samples/line-a/line-a.vvproj
 | 텍스트 TCP | `merge-outbound` | 다음 송신 메시지를 그다음 메시지와 한 번에 씀. 다음 메시지가 magnitude ms(0이면 1000) 안에 없으면 혼자 씀. text: 그 메시지만 |
 
 공통 필드: `probability`(회당 확률), `count`(횟수, 없으면 무제한). 확률은 시드 기반이라 재현됩니다.
+
+### 규칙: 장비가 스스로 반응하게 하기
+
+규칙은 시나리오와 상관없이 프로젝트가 실행되는 동안 늘 동작하는 반응입니다. 가상 PLC가 실제 PLC처럼 응답하게 하거나(요청 비트에 완료 비트, 하트비트, 에코), 장비끼리 잇는 데(PLC 비트로 카메라 촬상, PLC 레지스터로 축 이동) 씁니다. 그러면 시나리오에는 시험하려는 흐름만 남습니다.
+
+**아직 화면 편집기가 없습니다.** 프로젝트 파일(`.vvproj`)의 `"rules"`에 직접 적습니다. 저장 형식은 그대로라 규칙이 없는 프로젝트는 예전과 같은 파일이 됩니다.
+
+```json
+"rules": [
+  { "id": "검사 완료 응답",
+    "when": { "type": "tag", "device": "plc1", "tag": "Insp.Req", "equalsValue": 1 },
+    "delayMs": 200,
+    "then": [ { "type": "setTag", "device": "plc1", "tag": "Insp.Done", "value": 1 } ] },
+  { "id": "하트비트",
+    "when": { "type": "every", "ms": 500 },
+    "then": [ { "type": "addTag", "device": "plc1", "tag": "Heartbeat", "value": 1, "modulo": 32768 } ] },
+  { "id": "위치결정 모듈",
+    "when": { "type": "tag", "device": "plc1", "tag": "Axis.Start", "equalsValue": 1 },
+    "then": [
+      { "type": "move", "device": "gantry", "targetsFromTags": { "X": "plc1:Axis.TargetX", "Y": "plc1:Axis.TargetY" }, "velocityMmPerS": 500 },
+      { "type": "setTag", "device": "plc1", "tag": "Axis.Done", "value": 1 } ] }
+]
+```
+
+세 번째 예는 Mitsubishi 위치결정 모듈(RD77 등)처럼 PC가 목표 위치와 기동 비트를 PLC에 쓰면 축이 움직이고 도착하면 완료 비트를 켜는 구성입니다. 래더는 실행하지 않고, PC 프로그램이 보기에 PLC가 그렇게 반응하도록 흉내 냅니다.
+
+| when의 type | 필드 | 언제 |
+|---|---|---|
+| `tag` | `device`, `tag`, 조건(`equalsValue`, `atLeast`, `atMost`, `notEquals`, `bitsSet`, `bitsClear`, 문자열 태그는 `equalsText`, `startsWith`, `contains`) | 조건이 거짓에서 참이 되는 순간. 계속 참인 동안은 다시 실행하지 않음. 실행을 시작할 때 이미 참이면 실행하지 않음 |
+| `io` | `device`, `channel`, `output`(기본 false: 입력), `level`(기본 true) | 그 점이 그 레벨로 바뀔 때 |
+| `message` | `device`, `equals`, `startsWith`, `contains`, `matches` 중 하나 | 텍스트 장비가 맞는 메시지를 받을 때 |
+| `every` | `ms` | 실행 시작 후 `ms`마다 |
+
+| then의 type | 필드 | 동작 |
+|---|---|---|
+| `delay` | `ms` | 다음 동작 전에 대기 |
+| `setTag` | `device`, `tag`, `value` 또는 `text` | 태그 쓰기 |
+| `addTag` | `device`, `tag`, `value`(기본 1), `modulo`(선택) | 숫자 태그에 더하기. `modulo`를 주면 0부터 그 값 미만으로 순환 |
+| `copyTag` | `device`, `tag`, `fromTag`, `fromDevice`(선택, 기본 같은 장비) | 다른 태그 값을 복사(숫자끼리 또는 문자열끼리) |
+| `setIo` | `device`, `channel`, `output`(기본 true), `level`(기본 true) | IO 쓰기 |
+| `send`, `inject` | `device`, `payload` | 메시지 송신, 받은 것으로 처리 |
+| `trigger` | `device` | 촬상. 프레임이 나온 뒤 다음 동작 |
+| `home` | `device`, `axis` | 원점복귀. 끝난 뒤 다음 동작 |
+| `move` | `device`, `targets` 또는 `targetsFromTags`(`"장비:태그"`), `velocityMmPerS`, `accelerationMmPerS2` | 이동. 도착한 뒤 다음 동작. `targetsFromTags`는 이동을 시작할 때 태그 값을 읽음 |
+
+- `delayMs`는 조건이 맞은 뒤 첫 동작까지의 시간입니다. `"enabled": false`면 규칙을 파일에 둔 채 끕니다.
+- 규칙은 시뮬레이션 시간으로 동작하므로 같은 시드면 결과가 같습니다. 트레이스에 `rule.fire 규칙이름`이 남습니다.
+- 동작이 실패하면(축 이동 거부, 촬상 거부 등) 트레이스에 `rule.error`가 경고로 남고 그 규칙의 나머지 동작은 멈춥니다. 시나리오 사이클은 실패하지 않으니, 결과는 시나리오의 `waitTag` 등으로 확인하세요.
+- 지연 없이 서로를 계속 부르는 규칙은 32번째에서 멈추고 `rule.error`를 남깁니다.
+- 실행을 시작할 때 규칙의 장비, 태그, 축, 채널을 검사하고, 틀리면 실행하지 않고 이유를 모두 알려 줍니다. 프로젝트를 열 때는 검사하지 않습니다.
 
 ## 5. 외부 프로그램 연동
 
@@ -397,9 +447,57 @@ vv realsense uninstall <프로그램 폴더>
 
 어느 검사가 어느 이미지를 받았는지는 프로그램 폴더의 `realsense.vv.log`에 남습니다. 대체본은 .NET Framework 4.8 프로그램용입니다.
 
+### DALSA Sapera 카메라 프로그램 연결 (코드 수정 없음)
+
+Teledyne DALSA Sapera LT의 .NET 클래스(`DALSA.SaperaLT.SapClassBasic.dll`)로 카메라를 다루는 프로그램은 카메라와 프레임 그래버 없이 이미지 폴더의 이미지를 카메라 영상으로 받습니다. **프로그램 사본 폴더**에 VirtualVision의 `DALSA.SaperaLT.SapClassBasic.dll`을 넣습니다. 원래 DLL은 `DALSA.SaperaLT.SapClassBasic.dll.vv-original`로 보관했다가 제거할 때 되돌립니다.
+
+```
+vv sapera install <프로그램 폴더> --frames <이미지 폴더> [--endpoint 127.0.0.1:30100] [--set 키=값]...
+vv sapera status <프로그램 폴더>
+vv sapera uninstall <프로그램 폴더>
+```
+
+- 이미지는 하위 폴더까지 포함해 이름 순서로 보냅니다. 숫자는 숫자로 비교합니다(`OK (2)`가 `OK (10)`보다 앞). bmp, png, jpg, tif를 읽고, 프로그램에는 RGB8888(BGRX) 프레임으로 전달합니다.
+- **트리거**: `--endpoint`를 주면 대체 DLL이 그 주소의 VirtualVision 텍스트 장치(`tcp.text`, 서버 모드, 줄 단위)에 접속합니다. 시나리오의 `send`로 `TRIGGER`를 보내면 다음 이미지를 보내고 `FRAME 3/114 NG\3.bmp`로 답합니다. 그랩 중이 아니면 `NOFRAME not grabbing`으로 답합니다. `TRIGGER 5`는 다섯 번째, `TRIGGER NG\3.bmp`는 그 파일을 보냅니다. 실제 라인의 센서 트리거에 해당합니다.
+- 프로그램 자신의 소프트웨어 트리거(`SoftwareTrigger`)에는 VirtualVision에 답하지 않습니다. 동작은 설정 `softwareTrigger`로 정합니다.
+- 어느 프레임에 어느 이미지를 보냈는지는 프로그램 폴더의 `sapera.vv.log`에 남습니다.
+
+| 설정 (`--set`) | 기본값 | 의미 |
+|---|---|---|
+| `softwareTrigger` | `next` | 프로그램의 소프트웨어 트리거: `next` 다음 이미지, `repeat` 현재 이미지 다시(처음엔 첫 이미지, 순서를 넘기지 않음), `ignore` 무시. 초기화 때 한 장 찍고 버리는 프로그램은 `repeat` |
+| `autoTriggerMs` | `0` | 0보다 크면 그랩 중에 이 간격으로 스스로 트리거(VirtualVision 없이 쓸 때) |
+| `loop` | `true` | 마지막 이미지 뒤에 처음부터 다시. `false`면 `NOFRAME no image` |
+| `pattern` | `*.bmp;*.png;*.jpg;*.jpeg;*.tif;*.tiff` | 읽을 파일 |
+| `recursive` | `true` | 하위 폴더 포함 |
+
+**제한**
+- 진짜 DLL과 같은 이름, 버전, 공개키를 쓰지만 DALSA의 서명은 없습니다. .NET Framework는 완전 신뢰 프로그램이 자기 폴더에서 읽는 어셈블리의 서명을 검사하지 않으므로 로드됩니다. Sapera DLL이 GAC에 설치된 PC에서는 GAC의 것이 먼저 쓰여 동작하지 않습니다(`vv sapera status`로 설치 여부만 보이므로, 영상이 오지 않으면 `sapera.vv.log`가 생겼는지 확인하세요).
+- 구현한 것은 영상 취득에 쓰는 클래스(SapLocation, SapAcquisition, SapAcqDevice, SapBuffer, SapBufferWithTrash, SapBufferRoi, SapTransfer, SapAcqToBuf, SapXferPair, SapColorConversion, SapProcessing, SapPerformance 등)의 주요 멤버입니다. 없는 멤버를 부르는 프로그램은 그 지점에서 `MissingMethodException`으로 멈춥니다.
+- 카메라 기능 값(`SetFeatureValue`)은 기록만 하고 영상에 반영하지 않습니다. 64비트 .NET Framework 프로그램용입니다.
+- 검사 라이브러리(VisionPro, ViDi 등)는 대신하지 않습니다. 그 라이선스와 런타임은 PC에 있어야 합니다.
+
 ### DVP2 카메라 프로그램 연결 (코드 수정 없음)
 
-Do3think DVP2 SDK(`DVPCamera64.dll`, .NET 래퍼 `DVPCameraCS64.dll`)로 카메라를 다루는 프로그램은 카메라 없이 이미지 폴더의 이미지를 카메라 영상으로 받습니다. DSR8K 같은 라인 스캔 카메라를 쓰는 검사 프로그램이 대상입니다. **프로그램 사본 폴더**에 VirtualVision의 `DVPCamera64.dll`을 넣습니다. 원래 DLL은 `DVPCamera64.dll.vv-original`로 보관했다가 제거할 때 되돌립니다.
+Do3think DVP2 SDK(`DVPCamera64.dll`, .NET 래퍼 `DVPCameraCS64.dll`)를 쓰는 프로그램의 영상을 파일 이미지로 대체합니다. **실카메라 연결을 유지하는 모드**와 **카메라 없이 가상으로 취득하는 모드**가 있습니다. 원래 DLL은 `DVPCamera64.dll.vv-original`로 보관했다가 제거할 때 되돌립니다.
+
+#### 화면에서 실카메라 영상 대체 설정
+
+1. 대상 검사 프로그램을 종료하고 VirtualVision의 **설정 → DVP 영상 대체**를 엽니다.
+2. 대상 프로그램의 `.exe`와 원본 `DVPCamera64.dll`이 있는 실행 폴더를 선택합니다. ColorMonitoring과 MonoInspect는 각자의 실행 폴더에 따로 적용합니다.
+3. 대체 이미지 폴더를 선택하고 **실카메라 연결 + 파일 영상 대체**를 고릅니다. 기본값인 **카메라와 크기가 다르면 오류**는 카메라 ROI와 같은 크기의 이미지만 허용합니다. 크기를 맞추려면 **카메라 크기로 자르기 / 검정 채우기**를 선택합니다. 배율 변경은 하지 않습니다.
+4. 반복과 하위 폴더 포함 여부를 정하고 **적용**을 누른 뒤 대상 프로그램을 다시 실행합니다. **상태 읽기**로 프로그램별 설정을 다시 불러오고 **원본 SDK 복원**으로 해제할 수 있습니다.
+
+실카메라 모드(`mode=real`)에서는 검색·식별·연결·설정·트리거·취득·프레임 계수 호출을 원본 SDK에 전달합니다. 실제 `STREAM_EVENT_PROCESSED` 프레임이 들어올 때만 자연수 이름 순서(2, 3, 10)의 파일 영상을 전달합니다. 원본의 크기, 프레임 번호, 타임스탬프, 노출과 트리거 번호를 유지하고 영상 바이트만 교체합니다. 같은 프레임을 여러 콜백이 받으면 같은 대체 영상을 받습니다. 조명은 기존 검사 프로그램으로 실제 연결합니다.
+
+이미지가 없거나 읽을 수 없거나, 크기 정책을 위반하거나, 반복을 끈 상태에서 파일을 모두 사용하면 실제 카메라 영상으로 되돌아가지 않습니다. 해당 프레임은 전달하지 않고 프레임 손실 이벤트와 `dvp.vv.log`에 원인을 남깁니다. 실카메라 모드에서는 `TRIGGER`, `DISCONNECT` 같은 가상 명령과 가상 취득 타이머를 사용하지 않습니다. VisionPro 런타임·라이선스·VPP 및 실제 카메라 드라이버는 그대로 필요합니다.
+
+CLI에서 같은 설정을 적용할 수도 있습니다:
+
+```
+vv dvp install <프로그램 폴더> --frames <이미지 폴더> --set mode=real --set sizePolicy=exact --set loop=true
+```
+
+아래의 가상 카메라 동작은 CLI 기본값(`mode=virtual`) 또는 화면에서 **가상 카메라 + 파일 영상**을 선택했을 때에만 적용됩니다.
 
 ```
 vv dvp install <프로그램 폴더> --frames <이미지 폴더> [--endpoint 127.0.0.1:30200] [--set 키=값]...
@@ -408,7 +506,7 @@ vv dvp uninstall <프로그램 폴더>
 ```
 
 - 프로그램에는 카메라 한 대가 보입니다. 이름, 시리얼, 사용자 ID는 설정으로 정합니다. 프로그램이 이 값 중 하나로 카메라를 열면 프로그램 설정과 같은 값으로 맞춥니다.
-- 이미지는 하위 폴더까지 포함해 이름 순서로 보냅니다. 숫자는 숫자로 비교합니다. bmp, png, jpg, tif를 읽고 Mono8 프레임으로 전달합니다. 첫 이미지의 크기가 센서 폭과 ROI 높이가 되고, 크기가 다른 이미지는 잘라 내거나 검게 채웁니다.
+- 이미지는 하위 폴더까지 포함해 이름 순서로 보냅니다. 숫자는 숫자로 비교합니다. bmp, png, jpg, tif를 읽고 프로그램이 선택한 Mono8·BGR24·RGB24 프레임으로 전달합니다. 첫 이미지의 크기가 센서 폭과 ROI 높이가 됩니다. `sizePolicy=fit`은 좌측 상단 기준으로 자르거나 검게 채우고 `exact`는 다른 크기를 거부합니다.
 - **트리거**: `--endpoint`를 주면 대체 DLL이 그 주소의 VirtualVision 텍스트 장치(`tcp.text`, 서버 모드, 줄 단위)에 접속합니다. 프로그램이 외부 트리거(LINE1~8)로 취득 중일 때 시나리오의 `send`로 `TRIGGER`를 보내면 다음 이미지를 보내고 `FRAME 3/6 name.bmp`로 답합니다. 실제 라인의 센서 신호에 해당합니다. `TRIGGER 5`는 다섯 번째, `TRIGGER 파일이름`은 그 파일을 보냅니다.
 - 보낼 수 없으면 `NOFRAME 이유`로 답합니다: `camera offline`, `camera not open`, `not grabbing`, `frame trigger off`, `trigger source is software`, `no image`.
 - 프로그램이 트리거를 끄고 취득하면 `continuousMs` 간격으로 이미지를 계속 보냅니다. 프로그램 자신의 소프트웨어 트리거(`dvpTriggerFire`)는 `softwareTrigger` 설정을 따릅니다.
@@ -439,6 +537,8 @@ vv dvp uninstall <프로그램 폴더>
 - 구현한 것은 영상 취득에 쓰는 함수입니다(장치 찾기와 열기, 스트림과 이벤트 콜백, 취득 시작과 정지, 트리거, 노출·게인·ROI·라인 레이트, 열거형 설정 값). 없는 함수를 부르는 프로그램은 그 지점에서 `EntryPointNotFoundException`으로 멈춥니다.
 - 검사 라이브러리(VisionPro 등)는 대신하지 않습니다. 그 라이선스와 런타임은 PC에 있어야 합니다.
 - 소스에서 빌드할 때는 Visual Studio C++ 빌드 도구가 있는 PC에서 `tools/dvp/build.ps1`을 실행합니다. 결과는 `artifacts/dvp/x64/DVPCamera64.dll`입니다.
+- `dvpGetBufferConfig`, `dvpSetBufferConfig`, `dvpGetBufferQueueSizeDescr`, `dvpGetFrameCount`를 지원합니다. 가상 FIFO는 1~64개의 대기 요청을 유지하며 가득 찼을 때 새 요청 폐기/오래된 요청 교체 설정을 따릅니다. 프레임은 512 MiB 이하이며 버퍼 설정과 출력 형식은 취득을 정지한 상태에서 바꿉니다. 실카메라 모드의 버퍼 설정·계수는 원본 SDK의 값을 사용합니다.
+- 네이티브 DLL이 빌드되어 있으면 GUI/CLI 빌드와 `dotnet publish` 출력의 `dvp/x64`에 복사됩니다. `build/publish.ps1`은 기본적으로 DVP DLL을 다시 빌드해 패키지에 포함합니다(`-SkipDvp`로 제외).
 
 ### MX Component 프로그램 연결 (코드와 설정 수정 없음)
 
@@ -466,7 +566,7 @@ MX Component(`ActUtlType`, `ActProgType`, 64비트 `ActUtlType64`, `ActProgType6
 | 연결 대상 | `mxshim.ini`. `ActUtlType`은 논리 국번(`[station]`), `ActProgType`은 `ActHostAddress`(`[host]`)로 찾고, 없으면 `[default] endpoint` 사용. `[station]`을 적으면 목록에 없는 국번은 실제처럼 `0xF0000002`로 실패 |
 | 관리자 권한 프로그램 | 사용자 단위 등록이 보이지 않습니다. 관리자 권한 명령창에서 `--all-users`로 설치 |
 | 상태 확인 | `vv mx status`. 호출 기록과 미지원 호출은 `%LocalAppData%\VirtualVision\logs\mxshim-날짜.log` |
-| 지원 | 디바이스 읽기/쓰기 전 함수(Block, Random, Get/Set, `2` 계열), K 자릿수 지정, `GetCpuType`, `EntryDeviceStatus`/`OnDeviceStatus`, 폼에 붙인 컨트롤 |
+| 지원 | 디바이스 읽기/쓰기 전 함수(Block, Random, Get/Set, `2` 계열), K 자릿수 지정, 워드 디바이스의 비트 지정(`D100.F`, `GetDevice`/`SetDevice`만), `GetCpuType`, `EntryDeviceStatus`/`OnDeviceStatus`, 폼에 붙인 컨트롤 |
 | 미지원 (`0xF0000007` 반환, 기록) | 버퍼 메모리(`ReadBuffer`, `U\G`), FX/FY/FD, LTN 등 롱 타이머, 직접 지정(`J\`), `CheckDeviceString`, `GetCpuListOnEther` |
 | 그 밖의 차이 | `SetCpuStatus`는 가상 PLC가 원격 RUN/STOP을 지원하지 않아 CPU 오류 코드를 돌려줍니다. 시계는 PC 시계 기준입니다. FX의 8진수 X/Y는 지원하지 않습니다 |
 
