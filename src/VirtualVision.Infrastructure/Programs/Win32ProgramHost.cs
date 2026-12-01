@@ -75,8 +75,10 @@ public sealed class Win32ProgramHost : IProgramHost
             }
 
             entry.Process.Refresh();
+            // While a program is still starting, Windows may call its first message box the main window; a message box
+            // (#32770) is never the main window for this purpose, so it is answered like any other dialog.
             var main = entry.Process.MainWindowHandle;
-            foreach (var window in NativeMethods.TopWindows(entry.Process.Id).Where(w => w != main))
+            foreach (var window in NativeMethods.TopWindows(entry.Process.Id).Where(w => w != main || NativeMethods.ClassName(w) == "#32770"))
             {
                 var children = NativeMethods.Children(window);
                 string Read(IntPtr h)
@@ -220,7 +222,36 @@ public sealed class Win32ProgramHost : IProgramHost
         }
 
         // Posted, not sent: a click handler that opens a modal dialog would otherwise hold this call until it closes.
-        if (!NativeMethods.PostMessage(window, NativeMethods.BmClick, IntPtr.Zero, IntPtr.Zero))
+        // A button takes BM_CLICK. Anything else used as a button (a WinForms Panel or PictureBox with a Click handler, a
+        // custom control) ignores it, so it gets a left press and release at its center, as a mouse would send.
+        bool posted;
+        if (NativeMethods.ClassName(window).Contains("BUTTON", StringComparison.OrdinalIgnoreCase))
+        {
+            posted = NativeMethods.PostMessage(window, NativeMethods.BmClick, IntPtr.Zero, IntPtr.Zero);
+        }
+        else
+        {
+            // WinForms raises Click on the release only when the control is the window under that point on screen, so
+            // the press goes to the deepest control there (a picture or label inside a panel button) and the program's
+            // window is brought to the front first if another window covers it.
+            NativeMethods.GetWindowRect(window, out var rect);
+            var point = new NativeMethods.Point { X = (rect.Left + rect.Right) / 2, Y = (rect.Top + rect.Bottom) / 2 };
+            bool Inside(IntPtr hit) => hit == window || NativeMethods.IsChild(window, hit);
+            var hit = NativeMethods.WindowFromPoint(point);
+            if (!Inside(hit))
+            {
+                NativeMethods.BringToFront(NativeMethods.GetAncestor(window, NativeMethods.GaRoot));
+                hit = NativeMethods.WindowFromPoint(point);
+            }
+
+            var target = Inside(hit) ? hit : window;
+            NativeMethods.ScreenToClient(target, ref point);
+            var at = (IntPtr)(((point.Y & 0xFFFF) << 16) | (point.X & 0xFFFF));
+            posted = NativeMethods.PostMessage(target, NativeMethods.WmLButtonDown, NativeMethods.MkLButton, at)
+                && NativeMethods.PostMessage(target, NativeMethods.WmLButtonUp, IntPtr.Zero, at);
+        }
+
+        if (!posted)
         {
             throw new ProgramControlException($"클릭을 보낼 수 없습니다: {control}");
         }
